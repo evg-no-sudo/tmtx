@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <QApplication>
 #include <QShortcut>
+#include <QAbstractButton>
 #include <QCoreApplication>
 #include <QFontMetricsF>
 #include <QHash>
@@ -59,6 +60,29 @@ constexpr int kSearchPopupShadowExtend = 10;
 constexpr int kSearchPopupWidthSlack = 12;
 
 /// Thin indeterminate progress bar (2px high, animated).
+class SearchScopeButton final : public QAbstractButton {
+public:
+    SearchScopeButton(QWidget *parent, const QString &label) : QAbstractButton(parent) {
+        setText(label);
+        setCheckable(true);
+        setCursor(Qt::PointingHandCursor);
+        setFocusPolicy(Qt::NoFocus);
+        hide();
+    }
+private:
+    void nextCheckState() override {} // Controlled by the current search scope.
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.fillRect(rect(), underMouse() && isEnabled() ? st::dialogsBgOver : st::windowBg);
+        p.setFont(st::semiboldFont);
+        p.setPen(isChecked() ? st::windowActiveTextFg : st::windowSubTextFg);
+        if (!isEnabled()) p.setOpacity(0.55);
+        p.drawText(rect(), Qt::AlignCenter, p.fontMetrics().elidedText(
+            text(), Qt::ElideRight, width() - 8));
+        if (isChecked()) p.fillRect(8, height() - 3, width() - 16, 3, st::windowActiveTextFg);
+    }
+};
+
 class FolderLoadingBar : public QWidget {
 public:
     FolderLoadingBar(QWidget *parent) : QWidget(parent) {
@@ -1468,6 +1492,13 @@ DialogsWidget::DialogsWidget(
             Qt::QueuedConnection);
     }
 
+    connect(_bridge, &ProtocolBridge::timelineSliceReady, this,
+        [this](const QString &room, quint64, bool ok, const TimelineSlice &slice) {
+            if (ok && _inner && isServerSearchActive() && _activeSearchRequestId) {
+                _inner->hideRedactedHits(room, slice);
+            }
+        });
+
 	// Receive search results for dialogs-wide and in-room message search.
 	QObject::connect(_bridge, &ProtocolBridge::searchPageReady, this, [this](const SearchPage &page) {
 		if (page.requestId != _activeSearchRequestId) {
@@ -1484,16 +1515,22 @@ DialogsWidget::DialogsWidget(
             }
             _searchNextToken = page.nextToken;
             _searchDone = page.done || page.nextToken.isEmpty();
+            if (_openFirstResult) {
+                _openFirstResult = false;
+                if (_inner->searchResultsCount()) navigateSearch(false);
+            }
         }
     });
     QObject::connect(_bridge, &ProtocolBridge::searchFailed, this, [this](quint64 requestId, const QString &) {
         if (requestId != _activeSearchRequestId) {
             return;
         }
+        _openFirstResult = false;
         _searchLoadingMore = false;
         _searchDone = true;
         _searchNextToken.clear();
         if (_inner && isServerSearchActive()) {
+            _inner->setSearchFailed();
             _inner->setSearchLoading(false);
         }
     });
@@ -1633,15 +1670,33 @@ DialogsWidget::DialogsWidget(
     applyInitialDialogsLoadState(_initialDialogsLoadState);
 }
 
+void DialogsWidget::setSearchRoomAvailable(bool available) {
+    _thisChatButton->setEnabled(available);
+}
+
 void DialogsWidget::setupSearchBar() {
+    _allChatsButton = new SearchScopeButton(this, tr("All chats"));
+    _thisChatButton = new SearchScopeButton(this, tr("This chat"));
+    _thisChatButton->setEnabled(false);
+    _allChatsButton->setToolTip(tr("With unencrypted chats, the server receives your query."));
+    _thisChatButton->setToolTip(tr("Encrypted chats are searched on this device."));
+    connect(_allChatsButton, &QAbstractButton::clicked, this, [this] { focusSearch(); });
+    connect(_thisChatButton, &QAbstractButton::clicked, this, &DialogsWidget::searchCurrentRoomRequested);
     _search = new Ui::InputField(
         this,
         st::dialogsFilter,
-        rpl::single(tr("Search")));
+        rpl::single(tr("Search chats and messages")));
     // Keep automatic focus assignment (app start, tab-chain fallbacks) away
     // from the search field; clicks and programmatic setFocus still reach it.
     _search->setFocusPolicy(Qt::ClickFocus);
 
+    for (auto key : { Qt::Key_Return, Qt::Key_Enter, Qt::Key_Down, Qt::Key_Up }) {
+        auto *shortcut = new QShortcut(QKeySequence(key), _search);
+        shortcut->setContext(Qt::WidgetShortcut);
+        connect(shortcut, &QShortcut::activated, this, [this, key] {
+            navigateSearch(key == Qt::Key_Up);
+        });
+    }
     _searchTimer = new QTimer(this);
     _searchTimer->setSingleShot(true);
     _searchTimer->setInterval(st::searchRequestDelay);
@@ -1700,6 +1755,8 @@ void DialogsWidget::setupSearchBar() {
                 }
             }
         }
+        _openFirstResult = false;
+        updateControlsGeometry();
         // When the search-scope banner is visible, it owns cancel UI.
         if (_chatSearchIn && _chatSearchIn->isVisible()) {
             return;
@@ -2105,7 +2162,7 @@ void DialogsWidget::updateChatSearchInPresentation() {
         : _searchInRoomName);
     _chatSearchIn->setRoomLabel(isMyMessages
         ? tr("My Messages")
-        : searchInPeerLabel(_searchInRoomIsDirect));
+        : _searchInRoomName.isEmpty() ? searchInPeerLabel(_searchInRoomIsDirect) : _searchInRoomName);
     _chatSearchIn->setRoomUseChatsIcon(isMyMessages);
     _chatSearchIn->setRoomAvatar(isMyMessages ? QString() : _searchInRoomAvatarUrl);
     if (isMyMessages) {
@@ -3102,31 +3159,8 @@ void DialogsWidget::applyRoomsResult(const QVector<RoomSummary> &rooms) {
     // The overlay is NOT lifted here — the list is built behind it and revealed
     // only once the sidebar has loaded too (maybeRevealInitialContent at the end
     // of this function), so folders/spaces never pop in after the rooms.
-    // Merge: if incoming rooms have empty lastMessage but cached version
-    // has one, preserve the cached message and timestamp for display
-    // until timeline sync provides fresh data.
+    // Rust distinguishes missing previews from redactions. Never restore stale Qt rows.
     auto merged = rooms;
-    if (_inner && _inner->rowCount() > 0) {
-        QHash<QString, int> existingByRoomId;
-        for (int i = 0; i < _inner->rowCount(); ++i) {
-            existingByRoomId.insert(_inner->roomIdAt(i), i);
-        }
-        for (auto &r : merged) {
-            if (r.lastMessage.isEmpty()) {
-                auto it = existingByRoomId.find(r.roomId);
-                if (it != existingByRoomId.end()) {
-                    const auto &existing = _inner->roomAt(*it);
-                    if (!existing.lastMessage().isEmpty()) {
-                        r.lastMessage = existing.lastMessage();
-                        r.lastSender = existing.lastSender();
-                        r.isLastMessageOutgoing = existing.isLastMessageOutgoing();
-                        r.lastMessageSendState = existing.lastMessageSendState();
-                        r.timestamp = existing.timestamp();
-                    }
-                }
-            }
-        }
-    }
     applyUnreadStateToRooms(merged);
     _inner->setRooms(merged);
 
@@ -3521,6 +3555,11 @@ void DialogsWidget::focusSearch(const QString &query) {
     }
     if (isMessageSearchActive()) {
         clearSearchInChat();
+        const auto text = _search->text().trimmed();
+        _inner->setSearchFilter(text);
+        _inner->setMessageSearchQuery(text);
+        if (!text.isEmpty()) _inner->setActiveFilter(0);
+        _search->setCancelVisible(!text.isEmpty());
     }
     if (!query.isNull()) {
         _search->setText(query);
@@ -3562,12 +3601,14 @@ void DialogsWidget::focusSearchInChat(const QString &roomId, const QString &room
         }
     }
 
-    // Update placeholder to show search-in-room context.
-    _search->clear();
+    _searchTimer->stop();
+    _openFirstResult = false;
+    _search->selectAll();
     _search->setCancelVisible(false);
     _search->setFocus(Qt::ShortcutFocusReason);
 
     ensureChatSearchIn();
+    _chatSearchIn->clearSender();
     updateChatSearchInPresentation();
     if (_inner) {
         _inner->setMessageSearchMode(true, _chatSearchIn->contentHeight());
@@ -3582,6 +3623,7 @@ void DialogsWidget::focusSearchInChat(const QString &roomId, const QString &room
         _inner->clearSearchResults();
     }
     updateControlsGeometry();
+    performServerSearch(_search->text().trimmed());
 }
 
 void DialogsWidget::activateGlobalMyMessagesSearch() {
@@ -3610,6 +3652,8 @@ void DialogsWidget::activateGlobalMyMessagesSearch() {
 }
 
 void DialogsWidget::clearSearchInChat() {
+    _openFirstResult = false;
+    _searchTimer->stop();
     cancelActiveSearchRequest();
     _messageSearchMode = MessageSearchMode::None;
     _searchInRoomId.clear();
@@ -3638,7 +3682,7 @@ void DialogsWidget::clearSearchInChat() {
     updateFilterButtonsVisibility();
 
     if (_search) {
-        _search->setPlaceholderText(QString());
+        _search->setPlaceholderText(tr("Search chats and messages"));
     }
     if (_inner) {
         _inner->setMessageSearchGlobalScope(false);
@@ -3733,6 +3777,9 @@ void DialogsWidget::performServerSearch(const QString &query) {
         resetSearchPaginationState();
         return;
     }
+    _searchTimer->stop();
+    cancelActiveSearchRequest();
+    _scroll->scrollToY(0);
     // Reset pagination for fresh search.
     resetSearchPaginationState(false);
     if (_inner) {
@@ -3801,17 +3848,31 @@ void DialogsWidget::showEvent(QShowEvent *e) {
     refreshRooms();
 }
 
-void DialogsWidget::keyPressEvent(QKeyEvent *e) {
-    if (!_inner || !isMessageSearchActive()) {
-        Ui::RpWidget::keyPressEvent(e);
+void DialogsWidget::navigateSearch(bool previous) {
+    if (!_inner || _search->text().trimmed().isEmpty()) return;
+    if (_searchTimer->isActive()) {
+        _openFirstResult = true;
+        performServerSearch(_search->text().trimmed());
         return;
     }
-    if (e->key() == Qt::Key_F3) {
-        if (e->modifiers() & Qt::ShiftModifier) {
-            _inner->selectPreviousSearchResult();
-        } else {
-            _inner->selectNextSearchResult();
-        }
+    if (!_inner->searchResultsCount()) {
+        _openFirstResult = !_searchDone;
+        return;
+    }
+    const auto index = previous ? _inner->selectPreviousSearchResult()
+                                : _inner->selectNextSearchResult();
+    if (index < 0) return;
+    const auto y = _inner->searchResultTop(index);
+    const auto top = _scroll->scrollTop();
+    const auto bottom = y + st::dialogsRowHeight;
+    if (y < top) _scroll->scrollToY(y);
+    else if (bottom > top + _scroll->height()) _scroll->scrollToY(bottom - _scroll->height());
+    _search->setFocus(Qt::ShortcutFocusReason);
+}
+
+void DialogsWidget::keyPressEvent(QKeyEvent *e) {
+    if (isServerSearchActive() && e->key() == Qt::Key_F3) {
+        navigateSearch(e->modifiers() & Qt::ShiftModifier);
         e->accept();
         return;
     }
@@ -3905,8 +3966,20 @@ void DialogsWidget::updateControlsGeometry() {
         _newLoginBanner->raise();
     }
 
-    const auto scrollTop =
+    auto scrollTop =
         st::topBarHeight + verificationBannerHeight + newLoginBannerHeight;
+    const auto showScopes = hasActiveSearch();
+    _allChatsButton->setVisible(showScopes);
+    _thisChatButton->setVisible(showScopes);
+    if (showScopes) {
+        const auto h = QFontMetrics(st::semiboldFont).height() + 18;
+        const auto half = contentWidth / 2;
+        _allChatsButton->setChecked(!isRoomMessageSearch());
+        _thisChatButton->setChecked(isRoomMessageSearch());
+        _allChatsButton->setGeometry(contentLeft, scrollTop, half, h);
+        _thisChatButton->setGeometry(contentLeft + half, scrollTop, contentWidth - half, h);
+        scrollTop += h;
+    }
 
     // Bottom-pinned bars, stacked upwards from the bottom edge like tdesktop's
     // putBottomButton(). The room list gives up the height rather than being

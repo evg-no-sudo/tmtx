@@ -172,6 +172,10 @@ public:
     void exitSelectionMode();
     /// Emit selection actions for currently selected messages.
     void requestForwardSelected();
+    void setRedactionPermissions(bool own, bool other);
+    QStringList selectedEventIdsInOrder() const;
+    QStringList deletableSelection() const;
+    void requestDeleteSelected();
     bool inSelectionMode() const { return _selection.inSelectionMode(); }
 
     /// Show a room we have not joined: its name and description centred over an empty timeline.
@@ -376,6 +380,7 @@ signals:
     /// Emitted when selected message count changes.
     void selectedCountChanged(int count);
     /// Emitted when user triggers forward for selected messages.
+    void deleteSelectedRequested(const QStringList &ids);
     void forwardSelectedRequested(const QStringList &eventIds);
     /// Open media viewer with image/video items in current timeline context.
     void openMediaViewRequested(const QVector<TimelineItem> &items, int index);
@@ -503,7 +508,6 @@ private:
     QString collectSelectedText() const;
     void rebuildMessageIndex();
     void updateSendStateAnimationTimer();
-    QStringList selectedEventIdsInOrder() const;
     QStringList currentPollSelection(const TimelineItem &item) const;
     QStringList normalizePollSelection(
         const TimelineItem &item,
@@ -563,6 +567,8 @@ private:
     bool _isGroup = true; // assume group chat for sender names
     bool _savedMessagesMode = false;
     bool _showOutgoingPrivateAvatars = false;
+    bool _canRedactOwn = false;
+    bool _canRedactOther = false;
     bool _canPinMessages = false; // user has power level to pin
     bool _pinnedMode = false; // reused as the pinned-messages section view
     bool _readOnly = false; // unjoined-room preview: read-only, no jump/pin/forward

@@ -2936,6 +2936,8 @@ static QVector<TeleMatrix::RoomSummary> convertFfiRooms(FfiRoomList ffiList) {
         room.isLastMessageService = ffi.is_last_event_service;
         room.memberCount = ffi.member_count;
         room.canPinMessages = ffi.can_pin_messages;
+        room.canRedactOwn = ffi.can_redact_own;
+        room.canRedactOther = ffi.can_redact_other;
         room.peerPresence = static_cast<int>(ffi.peer_presence);
         room.membership = static_cast<MembershipState>(ffi.membership);
         room.inviterUserId = ffi.inviter_user_id ? QString::fromUtf8(ffi.inviter_user_id) : QString();
@@ -3625,6 +3627,25 @@ void ProtocolBridge::editMessage(
         asMediaCaption,
         sendCallbackWithDataTrampoline,
         static_cast<void *>(data));
+}
+
+void ProtocolBridge::applySelection(const QString &roomId, const QStringList &ids,
+        bool deleting, const QString &destination) {
+    const auto total = int(ids.size());
+    if (!_handle || roomId.isEmpty() || !total || deleting != destination.isEmpty()) {
+        emit selectionFinished(deleting, -1, total);
+        return;
+    }
+    const auto json = QJsonDocument(QJsonArray::fromStringList(ids)).toJson(QJsonDocument::Compact);
+    auto *data = new SendCallbackData{
+        this,
+        [this, deleting, total](bool ok, const QString &count) {
+            emit selectionFinished(deleting, ok ? count.toInt() : -1, total);
+        },
+    };
+    data->guard = _callbackGuard.get();
+    tm_apply_selection(_handle, roomId.toUtf8().constData(), json.constData(),
+        deleting, destination.toUtf8().constData(), sendCallbackWithDataTrampoline, data);
 }
 
 void ProtocolBridge::deleteMessage(const QString &roomId, const QString &eventId) {

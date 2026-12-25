@@ -109,6 +109,8 @@ pub struct RoomSummary {
     /// Stable entity ID for avatar placeholder color selection.
     /// For DM rooms this is the peer's user ID; otherwise the room ID.
     pub avatar_entity_id: String,
+    pub preview_event_id: Option<String>,
+    pub redacted_preview_id: Option<String>,
     pub last_event_text: String,
     pub last_event_sender: String,
     pub last_event_timestamp: SystemTime,
@@ -141,6 +143,8 @@ pub struct RoomSummary {
     pub last_event_send_state: SendState,
     pub member_count: u64,
     pub can_pin_messages: bool,
+    pub can_redact_own: bool,
+    pub can_redact_other: bool,
     /// Presence state of the DM peer (0=offline, 1=online, 2=unavailable).
     pub peer_presence: u32,
     /// Room membership state (Join for normal rooms, Invite for pending invites).

@@ -54,6 +54,7 @@ pub trait ProtocolClient: Send + Sync {
     ) -> Result<String>;
 
     /// Delete a message.
+    async fn delete_selected_messages(&self, room_id: &str, ids: &[String]) -> Result<usize>;
     async fn delete_message(&self, room_id: &str, event_id: &str) -> Result<()>;
 
     /// Pin or unpin a message.

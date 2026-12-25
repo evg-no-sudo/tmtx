@@ -220,6 +220,9 @@ public:
         const QString &formattedBody = QString(),
         bool asMediaCaption = false);
 
+    /// Rust validates and processes the selection in timeline order.
+    void applySelection(const QString &roomId, const QStringList &ids,
+        bool deleting, const QString &destination);
     /// Asynchronously delete a message. Result arrives via messageDeleted.
     void deleteMessage(const QString &roomId, const QString &eventId);
 
@@ -680,6 +683,7 @@ signals:
 
     /// Emitted when message deletion completes.
     void messageDeleted(bool success);
+    void selectionFinished(bool deleting, int completed, int total);
 
     /// Emitted when a message's URL link-preview fetch starts/stops, so the UI
     /// can glow the URL only while the fetch is active.

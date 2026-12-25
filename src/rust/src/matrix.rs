@@ -119,7 +119,7 @@ enum PreviewBackfill {
     /// Room not synced yet (empty event cache) — caller retries on a later emit.
     NotSynced,
     /// Newest previewable message: (text, sender_name, timestamp, is_outgoing).
-    Found(String, String, std::time::SystemTime, bool),
+    Found(String, String, std::time::SystemTime, bool, String),
     /// Room synced but no previewable message found — caller latches (stays blank).
     Exhausted,
 }
@@ -1235,7 +1235,7 @@ impl MatrixProtocol {
                         // Found the newest real message: write it straight into the
                         // summary (extract_last_event won't surface it, since it can't
                         // see past latest_event()'s state-event pick on the hot path).
-                        PreviewBackfill::Found(text, sender, ts, is_outgoing) => {
+                        PreviewBackfill::Found(text, sender, ts, is_outgoing, event_id) => {
                             backfill_tried = true;
                             RoomSummaryService::set_room_preview(
                                 &deps.rooms_cache,
@@ -1244,6 +1244,7 @@ impl MatrixProtocol {
                                 sender,
                                 ts,
                                 is_outgoing,
+                                event_id,
                             )
                             .await;
                             snapshot = deps.rooms_cache.read().await.clone();
@@ -1265,7 +1266,7 @@ impl MatrixProtocol {
                     .find(|r| r.room_id == room_id_str)
                     .map(|r| r.last_event_text.clone())
                     .unwrap_or_default();
-                if !current_preview.is_empty()
+                if (last_preview.is_some() || !current_preview.is_empty())
                     && last_preview.as_deref() != Some(current_preview.as_str())
                 {
                     last_preview = Some(current_preview);
@@ -1397,11 +1398,11 @@ impl MatrixProtocol {
 
         // Shadow case: a real message is already in the synced window but
         // latest_event() picked a state event over it — no pagination needed.
-        if let Some((text, sender, ts, is_outgoing)) =
+        if let Some((text, sender, ts, is_outgoing, event_id)) =
             RoomSummaryService::scan_event_cache_for_preview(room).await
         {
             debug!(target: "tm_preview", room = %rid, cached = initial_count, "backfill: Found in synced window");
-            return PreviewBackfill::Found(text, sender, ts, is_outgoing);
+            return PreviewBackfill::Found(text, sender, ts, is_outgoing, event_id);
         }
 
         // Beyond-window: paginate backward until a batch pulls in a message.
@@ -1444,9 +1445,9 @@ impl MatrixProtocol {
         }
 
         match RoomSummaryService::scan_event_cache_for_preview(room).await {
-            Some((text, sender, ts, is_outgoing)) => {
+            Some((text, sender, ts, is_outgoing, event_id)) => {
                 debug!(target: "tm_preview", room = %rid, batches, total_paginated, "backfill: Found after pagination");
-                PreviewBackfill::Found(text, sender, ts, is_outgoing)
+                PreviewBackfill::Found(text, sender, ts, is_outgoing, event_id)
             }
             None => {
                 debug!(target: "tm_preview", room = %rid, batches, total_paginated, "backfill: Exhausted (no previewable message)");
@@ -1540,6 +1541,44 @@ impl MatrixProtocol {
         // Element) arrives only as an `m.tag` change, which sliding sync does not
         // surface as a room-list diff. This handler is the missing consumer.
         self.register_tag_account_data_handler(&client);
+
+        // A redaction can arrive while its room is closed.
+        let index = self.search.index.clone();
+        let previews = self.room_list.rooms.clone();
+        let callback = self.room_list.callback.clone();
+        let local = self.local_cache.clone();
+        client.add_event_handler(
+            move |ev: matrix_sdk::ruma::events::room::redaction::OriginalSyncRoomRedactionEvent,
+                  room: Room| {
+                let index = index.clone();
+                let previews = previews.clone();
+                let callback = callback.clone();
+                let local = local.clone();
+                async move {
+                    let id = ev.redacts(&room.clone_info().room_version_rules_or_default().redaction);
+                    let changed = {
+                        let mut rooms = previews.write().await;
+                        rooms.iter_mut().find(|r| r.room_id == room.room_id().as_str())
+                            .is_some_and(|r| RoomSummaryService::invalidate_preview(r, id.as_str()))
+                    };
+                    if changed {
+                        local.schedule_rooms_snapshot();
+                        TimelineUpdateService::notify_room_list_update(&callback);
+                    }
+                    if room.encryption_state().is_encrypted() {
+                        if let Err(e) = crate::search_index::SearchIndex::redact(
+                            index,
+                            room.room_id().to_string(),
+                            id.to_string(),
+                        )
+                        .await
+                        {
+                            warn!("Could not remove redacted search entry: {e}");
+                        }
+                    }
+                }
+            },
+        );
 
         // Recent emojis: keep the picker in sync with `io.element.recent_emoji`
         // account data (server-authoritative, cross-device). Mirrors the folders
@@ -3204,7 +3243,59 @@ impl ProtocolClient for MatrixProtocol {
         .await
     }
 
+    async fn delete_selected_messages(&self, room_id: &str, ids: &[String]) -> Result<usize> {
+        let timeline = self.get_or_create_timeline(room_id).await?;
+        let items = timeline.items().await;
+        let mut authors: std::collections::HashMap<_, _> = items
+            .iter()
+            .filter_map(|item| item.as_event())
+            .filter(|event| !event.content().is_redacted())
+            .filter_map(|event| event.event_id().map(|id| (id.to_owned(), event.is_own())))
+            .collect();
+        drop(items);
+        let mut completed = 0;
+        for id in ids {
+            let Ok(event) = matrix_sdk::ruma::EventId::parse(id) else {
+                continue;
+            };
+            let Some(own) = authors.remove(&event) else {
+                continue;
+            };
+            let room = timeline.room();
+            if room.state() != matrix_sdk::RoomState::Joined {
+                break;
+            }
+            let Ok(levels) = room.power_levels().await else {
+                break;
+            };
+            let allowed = if own {
+                levels.user_can_redact_own_event(room.own_user_id())
+            } else {
+                levels.user_can_redact_event_of_other(room.own_user_id())
+            };
+            if !allowed {
+                continue;
+            }
+            if timeline.room().redact(&event, None, None).await.is_ok() {
+                completed += 1;
+                crate::search_index::SearchIndex::redact(
+                    self.search.index.clone(),
+                    room_id.to_owned(),
+                    id.clone(),
+                )
+                .await?;
+            }
+        }
+        Ok(completed)
+    }
+
     async fn delete_message(&self, room_id: &str, event_id: &str) -> Result<()> {
+        if event_id.starts_with('$') && !event_id.starts_with("$tm-") {
+            if self.delete_selected_messages(room_id, &[event_id.to_owned()]).await? != 1 {
+                anyhow::bail!("Message unavailable or deletion denied");
+            }
+            return Ok(());
+        }
         let timeline = self.get_or_create_timeline(room_id).await?;
         MessageActionService::delete_message(timeline, event_id).await
     }

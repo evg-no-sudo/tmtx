@@ -14,6 +14,29 @@ class TestHistorySelectionState : public QObject {
     Q_OBJECT
 
 private slots:
+    void markersFollowBubbleEdges() {
+        for (const int width : { 360, 748, 1300 }) {
+            for (const int diameter : { 20, 25, 30, 40 }) {
+                for (const int height : { 34, 57, 96, 190 }) {
+                    for (const int length : { 96, 180, qMin(430, width - 112) }) {
+                        for (const bool outgoing : { true, false }) {
+                            const QRect bubble(outgoing ? width - 16 - length : 56,
+                                163, length, height);
+                            const auto marker = HistorySelectionState::markerRect(
+                                bubble, outgoing, width, diameter, 8);
+                            QVERIFY(marker.left() >= 0 && marker.right() < width);
+                            QVERIFY(!marker.intersects(bubble));
+                            QVERIFY(qAbs(marker.center().y() - bubble.center().y()) <= 1);
+                            QCOMPARE(outgoing ? bubble.left() - marker.right()
+                                : marker.left() - bubble.right(), 9);
+                        }
+                    }
+                }
+            }
+        }
+        QVERIFY(HistorySelectionState::markerRect({}, false, 500, 20, 8).isEmpty());
+    }
+
     // updateClickCount increments only when the next click is BOTH within the
     // time interval AND within a 3px manhattan radius of the previous click.
     void countsRapidClicksInPlace() {

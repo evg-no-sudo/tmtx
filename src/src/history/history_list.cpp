@@ -712,48 +712,9 @@ namespace {
 constexpr int kBottomPadding = 8;
 constexpr qint64 kHighlightFadeInMs = 120;
 constexpr qint64 kHighlightFadeOutMs = 1380;
-// Selection checkbox constants (chat style).
-constexpr int kSelectionDiameter = 20;        // msgSelectionCheck.size
-constexpr int kSelectionOffset = 30;           // msgSelectionOffset
-constexpr int kSelectionBottomSkip = 5;        // msgSelectionBottomSkip
-constexpr int kSelectionCheckIconLeft = 3;
-constexpr int kSelectionCheckIconTop = 6;
-constexpr int kScrollBarDelta = 3;             // historyScroll.deltax
+constexpr int kSelectionDiameter = 20;
+constexpr int kSelectionGap = 8;
 inline const QColor kSelectionUncheckedBg(0x00, 0x00, 0x00, 0x40);
-
-[[nodiscard]] QString selectionCheckIconResourcePath(qreal dpr) {
-    const auto base = QStringLiteral(":/telematrix/icons/chat/default_checkbox_check");
-    if (dpr >= 2.5) {
-        return base + QStringLiteral("@3x.png");
-    }
-    if (dpr >= 1.5) {
-        return base + QStringLiteral("@2x.png");
-    }
-    return base + QStringLiteral(".png");
-}
-
-[[nodiscard]] QImage selectionCheckIcon(qreal dpr) {
-    static QHash<int, QImage> cache;
-    const auto bucket = (dpr >= 2.5) ? 3 : (dpr >= 1.5) ? 2 : 1;
-    if (const auto it = cache.constFind(bucket); it != cache.cend()) {
-        return it.value();
-    }
-
-    auto icon = QImage(selectionCheckIconResourcePath(dpr));
-    if (icon.isNull()) {
-        icon = QImage(QStringLiteral(":/telematrix/icons/chat/default_checkbox_check.png"));
-    }
-    if (!icon.isNull()) {
-        icon.setDevicePixelRatio(bucket);
-        const auto tinted = TeleMatrix::Style::IconProvider::colorizeMask(icon, st::windowBg);
-        if (!tinted.isNull()) {
-            cache.insert(bucket, tinted);
-            return tinted;
-        }
-        cache.insert(bucket, icon);
-    }
-    return icon;
-}
 
 [[nodiscard]] QString extensionForPlaybackHint(
         const QString &filename,
@@ -2140,6 +2101,7 @@ void HistoryList::restoreScrollAnchor() {
 
 void HistoryList::setRoomId(const QString &roomId) {
     if (_roomId != roomId) {
+        setRedactionPermissions(false, false);
         _expandedSetupId.clear();
         _pendingPollSelections.clear();
         if (_inlineVideo) {
@@ -2527,6 +2489,40 @@ void HistoryList::exitSelectionMode() {
     emit selectionModeChanged(false);
     emit selectedCountChanged(0);
     update();
+}
+
+void HistoryList::setRedactionPermissions(bool own, bool other) {
+    if (_canRedactOwn == own && _canRedactOther == other) {
+        return;
+    }
+    _canRedactOwn = own;
+    _canRedactOther = other;
+    if (_selection.inSelectionMode()) {
+        emit selectedCountChanged(_selection.selectedCount());
+    }
+}
+
+QStringList HistoryList::deletableSelection() const {
+    if (!_selection.inSelectionMode() || readOnlyView()) {
+        return {};
+    }
+    QStringList ids;
+    for (const auto &item : _messages) {
+        const auto allowed = (item.delivery.outgoing || _savedMessagesMode)
+            ? _canRedactOwn : _canRedactOther;
+        if (allowed && _selection.selectedContains(item.eventId)
+            && !item.eventId.startsWith(QStringLiteral("$tm-"))
+            && !item.delivery.deleted && item.eventId.startsWith('$')) {
+            ids.push_back(item.eventId);
+        }
+    }
+    return ids;
+}
+
+void HistoryList::requestDeleteSelected() {
+    if (_selection.inSelectionMode() && !readOnlyView()) {
+        emit deleteSelectedRequested(deletableSelection());
+    }
 }
 
 void HistoryList::requestForwardSelected() {
@@ -3480,6 +3476,7 @@ void HistoryList::paintEvent(QPaintEvent *e) {
         ctx.hoveredLinkStart = (i == _hoveredIndex) ? _hoveredLinkStart : -1;
         ctx.sendingAnimationProgress = qreal(_sendStateTick) / 20.0;
         const auto selectable = contentType(_messages[i]) != ContentType::Service
+            && !isUnableToDecryptMessage(_messages[i])
             && !_messages[i].eventId.isEmpty()
             && !_messages[i].delivery.deleted;
         const auto selected = selectable
@@ -3585,48 +3582,32 @@ void HistoryList::paintEvent(QPaintEvent *e) {
             }
         }
 
-        if (_selection.inSelectionMode() && selectable) {
-            const auto dpr = p.device() ? p.device()->devicePixelRatioF() : 1.0;
-            const auto checkIcon = selectionCheckIcon(dpr);
-            // Fixed X based on bubbleWidthLimit, not window width.
-            const auto right = qMin(
-                HistoryMessage::kMaxBubbleWidth
-                    + HistoryMessage::kPhotoSkip
-                    + kSelectionOffset
-                    + HistoryMessage::kBubblePaddingH
-                    + kSelectionDiameter,
-                width());
-            const auto checkLeft = right
-                - (kSelectionOffset - kSelectionDiameter) / 2
-                - HistoryMessage::kBubblePaddingH / 2
-                - kSelectionDiameter
-                - kScrollBarDelta;
-            const auto checkTop = messageY
-                + layoutItem.messageHeight
-                - kSelectionDiameter
-                - kSelectionBottomSkip;
-            const QRect circle(
-                checkLeft,
-                checkTop,
-                kSelectionDiameter,
-                kSelectionDiameter);
+        if (ctx.selectionMode && selectable && !ctx.deleting) {
+            const auto bubble = HistoryMessage::bubbleRect(_messages[i], ctx)
+                .translated(0, messageY + marginTop);
+            const auto circle = HistorySelectionState::markerRect(
+                bubble, _messages[i].delivery.outgoing, ctx.width,
+                Style::ConvertScale(kSelectionDiameter), Style::ConvertScale(kSelectionGap));
+            if (circle.isEmpty()) {
+                continue;
+            }
 
             PainterHighQualityEnabler hq(p);
+            const auto stroke = circle.width() / 10.0;
+            p.setPen(QPen(st::activeButtonFg, stroke));
+            p.setBrush(selected ? st::windowBgActive : kSelectionUncheckedBg);
+            p.drawEllipse(circle);
             if (selected) {
-                p.setPen(QPen(st::windowBg, 2.0));
-                p.setBrush(st::windowBgActive);
-                p.drawEllipse(circle);
-                if (!checkIcon.isNull()) {
-                    p.drawImage(
-                        QPoint(
-                            circle.left() + kSelectionCheckIconLeft,
-                            circle.top() + kSelectionCheckIconTop),
-                        checkIcon);
-                }
-            } else {
-                p.setPen(QPen(st::windowBg, 2.0));
-                p.setBrush(kSelectionUncheckedBg);
-                p.drawEllipse(circle);
+                const auto point = [&](qreal x, qreal y) {
+                    return QPointF(circle.x() + circle.width() * x,
+                        circle.y() + circle.height() * y);
+                };
+                p.setPen(QPen(st::activeButtonFg, stroke, Qt::SolidLine,
+                    Qt::RoundCap, Qt::RoundJoin));
+                const QPointF tick[] = {
+                    point(.24, .51), point(.43, .69), point(.77, .32),
+                };
+                p.drawPolyline(tick, 3);
             }
         }
     }
@@ -4991,7 +4972,7 @@ void HistoryList::mouseReleaseEvent(QMouseEvent *e) {
 
     if (_selection.inSelectionMode()) {
         _selection.resetDrag();
-        const auto idx = _hoveredIndex;
+        const auto idx = messageIndexAt(e->pos().y());
         if (idx >= 0 && idx < _messages.size()) {
             const auto &item = _messages[idx];
             if (!isServiceMessage(item)
@@ -5456,6 +5437,12 @@ void HistoryList::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 void HistoryList::keyPressEvent(QKeyEvent *e) {
+    if (_selection.inSelectionMode() && e->key() == Qt::Key_Delete
+        && e->modifiers() == Qt::NoModifier && !e->isAutoRepeat()) {
+        requestDeleteSelected();
+        e->accept();
+        return;
+    }
     if (_selection.inSelectionMode() && e->key() == Qt::Key_Escape) {
         exitSelectionMode();
         e->accept();
@@ -6048,9 +6035,11 @@ void HistoryList::showMessageContextMenu(const QPoint &globalPos, const QPoint &
     }
 
     if (!readOnlyView()) {
-        addAction(tr("Delete"), QStringLiteral("delete"), [this, item] {
-            emit deleteMessageRequested(item.eventId);
-        });
+        if (_canRedactOwn || isProvisionalText(item) || !item.eventId.startsWith('$')) {
+            addAction(tr("Delete"), QStringLiteral("delete"), [this, item] {
+                emit deleteMessageRequested(item.eventId);
+            });
+        }
         addSelectAction();
     }
     } else {
@@ -6080,7 +6069,7 @@ void HistoryList::showMessageContextMenu(const QPoint &globalPos, const QPoint &
     }
 
     if (!readOnlyView()) {
-        if (_savedMessagesMode) {
+        if (_savedMessagesMode ? _canRedactOwn : _canRedactOther) {
             // Substituted forwards render as incoming but are the user's own
             // events — they must stay deletable.
             addAction(tr("Delete"), QStringLiteral("delete"), [this, item] {

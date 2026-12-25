@@ -1809,6 +1809,10 @@ Make sure your recovery key is backed up — you'll need it to restore your encr
       <source>All chats</source>
       <translation>Все чаты</translation>
     </message>
+    <message>
+      <source>Search failed. Try again.</source>
+      <translation>Не удалось выполнить поиск. Попробуйте ещё раз.</translation>
+    </message>
   </context>
   <context>
     <name>TeleMatrix::DialogsMainMenuPanel</name>
@@ -1949,6 +1953,26 @@ Make sure your recovery key is backed up — you'll need it to restore your encr
     <message>
       <source>Me</source>
       <translation>Я</translation>
+    </message>
+    <message>
+      <source>Encrypted chats are searched on this device.</source>
+      <translation>Поиск в зашифрованных чатах выполняется на устройстве.</translation>
+    </message>
+    <message>
+      <source>With unencrypted chats, the server receives your query.</source>
+      <translation>Если есть чаты без шифрования, сервер получит ваш запрос.</translation>
+    </message>
+    <message>
+      <source>Search chats and messages</source>
+      <translation>Поиск чатов и сообщений</translation>
+    </message>
+    <message>
+      <source>This chat</source>
+      <translation>Этот чат</translation>
+    </message>
+    <message>
+      <source>All chats</source>
+      <translation>Все чаты</translation>
     </message>
   </context>
   <context>
@@ -2517,6 +2541,10 @@ Make sure your recovery key is backed up — you'll need it to restore your encr
   <context>
     <name>TeleMatrix::HistoryTopBar</name>
     <message>
+      <source>Delete</source>
+      <translation>Удалить</translation>
+    </message>
+    <message>
       <source>Pinned Messages</source>
       <translation>Закреплённые сообщения</translation>
     </message>
@@ -2550,6 +2578,34 @@ Make sure your recovery key is backed up — you'll need it to restore your encr
   </context>
   <context>
     <name>TeleMatrix::HistoryWidget</name>
+    <message>
+      <source>Delete all selected messages (%1) for everyone?</source>
+      <translation>Удалить у всех выбранные сообщения (%1)?</translation>
+    </message>
+    <message>
+      <source>Selection or permissions changed. Try again.</source>
+      <translation>Выбор или права изменились. Повторите попытку.</translation>
+    </message>
+    <message>
+      <source>Could not confirm the result. Check the chat.</source>
+      <translation>Не удалось подтвердить результат. Проверьте чат.</translation>
+    </message>
+    <message>
+      <source>Deleted %1 of %2</source>
+      <translation>Удалено %1 из %2</translation>
+    </message>
+    <message>
+      <source>Forwarded %1 of %2</source>
+      <translation>Переслано %1 из %2</translation>
+    </message>
+    <message>
+      <source>Only your own sent messages can be deleted here.</source>
+      <translation>Здесь можно удалить только свои отправленные сообщения.</translation>
+    </message>
+    <message>
+      <source>Delete your sent messages (%1)? Other messages will stay.</source>
+      <translation>Удалить ваши сообщения (%1)? Остальные сообщения сохранятся.</translation>
+    </message>
     <message>
       <source>online</source>
       <translation>в сети</translation>
@@ -2905,6 +2961,18 @@ Make sure your recovery key is backed up — you'll need it to restore your encr
     <message>
       <source>Could not open attachment.</source>
       <translation>Не удалось открыть вложение.</translation>
+    </message>
+    <message>
+      <source>Delete %1 of %2 selected messages for everyone? The rest will stay.</source>
+      <translation>Удалить у всех %1 из %2 выбранных сообщений? Остальные останутся.</translation>
+    </message>
+    <message>
+      <source>You cannot delete the selected messages.</source>
+      <translation>У вас нет прав на удаление выбранных сообщений.</translation>
+    </message>
+    <message>
+      <source>Delete this message for everyone?</source>
+      <translation>Удалить это сообщение у всех?</translation>
     </message>
   </context>
   <context>

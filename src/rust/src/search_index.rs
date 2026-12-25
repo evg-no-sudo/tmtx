@@ -7,6 +7,7 @@
 use anyhow::{anyhow, Result};
 use rusqlite::{params, Connection};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use tracing::warn;
 
 /// FTS5 search index for E2EE room messages.
@@ -16,6 +17,21 @@ use tracing::warn;
 /// storage.
 pub struct SearchIndex {
     conn: Connection,
+    pub(crate) writer: IndexWriter,
+}
+
+#[derive(Clone)]
+pub(crate) struct IndexWriter(Arc<Mutex<Option<Connection>>>);
+
+impl Drop for SearchIndex {
+    fn drop(&mut self) {
+        // Revoke queued writers and close both handles before a wipe or logout.
+        self.writer
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+    }
 }
 
 pub struct SearchHit {
@@ -27,6 +43,16 @@ pub struct SearchHit {
     pub timestamp: i64,
 }
 
+type IndexRow = (String, String, String, String, String, i64);
+
+pub(crate) fn media_search_text(filename: &str, caption: Option<&str>) -> String {
+    match caption.filter(|s| !s.trim().is_empty() && *s != filename) {
+        Some(text) if !filename.is_empty() => format!("{text} · {filename}"),
+        Some(text) => text.to_owned(),
+        None => filename.to_owned(),
+    }
+}
+
 impl SearchIndex {
     /// Open or create the SQLCipher-encrypted search index database.
     pub fn open(data_dir: &Path, key_material: Option<&str>) -> Result<Self> {
@@ -36,29 +62,50 @@ impl SearchIndex {
             .filter(|value| !value.is_empty())
             .ok_or_else(|| anyhow!("missing E2EE search index key material"))?;
 
-        match crate::encrypted_sqlite::open(&db_path, b"telematrix-search-index-v1", key_material)
-            .and_then(|conn| {
-                Self::init_schema(&conn)?;
-                Ok(conn)
-            }) {
-            Ok(conn) => Ok(Self { conn }),
-            Err(err) => {
-                warn!("Failed to open encrypted search index ({err}); rebuilding");
+        let connect =
+            || crate::encrypted_sqlite::open(&db_path, b"telematrix-search-index-v1", key_material);
+        let init = || -> Result<Connection> {
+            let conn = connect()?;
+            let mode: String = conn.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
+            anyhow::ensure!(
+                mode.eq_ignore_ascii_case("wal"),
+                "Search database requires WAL"
+            );
+            conn.execute_batch("PRAGMA synchronous=FULL; PRAGMA temp_store=MEMORY;")?;
+            Self::init_schema(&conn)?;
+            Ok(conn)
+        };
+        let writer = match init() {
+            Ok(conn) => conn,
+            Err(e)
+                if matches!(
+                    e.downcast_ref::<rusqlite::Error>()
+                        .and_then(|e| e.sqlite_error_code()),
+                    Some(rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt)
+                ) =>
+            {
+                warn!("Rebuilding unreadable search index");
                 crate::encrypted_sqlite::delete_database_files(&db_path)?;
-                let conn = crate::encrypted_sqlite::open(
-                    &db_path,
-                    b"telematrix-search-index-v1",
-                    key_material,
-                )?;
-                Self::init_schema(&conn)?;
-                Ok(Self { conn })
+                init()?
             }
-        }
+            Err(e) => return Err(e),
+        };
+        let conn = connect()?;
+        conn.execute_batch("PRAGMA query_only=ON; PRAGMA temp_store=MEMORY;")?;
+        Ok(Self {
+            conn,
+            writer: IndexWriter(Arc::new(Mutex::new(Some(writer)))),
+        })
     }
 
     fn init_schema(conn: &Connection) -> Result<()> {
         conn.execute_batch(
             "
+            CREATE TABLE IF NOT EXISTS redactions (
+                room_id TEXT NOT NULL,
+                event_id TEXT NOT NULL,
+                PRIMARY KEY(room_id, event_id)
+            ) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS messages (
                 event_id TEXT PRIMARY KEY,
                 room_id TEXT NOT NULL,
@@ -95,131 +142,94 @@ impl SearchIndex {
             );
         ",
         )?;
-        Ok(())
-    }
-
-    /// Index a single decrypted message.
-    pub fn index_message(
-        &self,
-        event_id: &str,
-        room_id: &str,
-        sender_id: &str,
-        sender_name: &str,
-        body: &str,
-        timestamp: i64,
-    ) -> Result<()> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO messages
-             (event_id, room_id, sender_id, sender_name, body, timestamp)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![event_id, room_id, sender_id, sender_name, body, timestamp],
-        )?;
-        Ok(())
-    }
-
-    /// Batch index multiple messages (uses a transaction for speed).
-    pub fn index_batch(
-        &self,
-        messages: &[(String, String, String, String, String, i64)],
-    ) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
-        {
-            let mut stmt = tx.prepare(
-                "INSERT OR REPLACE INTO messages
-                 (event_id, room_id, sender_id, sender_name, body, timestamp)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        // Older indexes contain transaction IDs and stale redacted bodies.
+        let version = conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
+        if version == 0 {
+            conn.execute_batch(
+                "BEGIN IMMEDIATE;
+                DELETE FROM messages;
+                DELETE FROM backfill_checkpoints;
+                INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
+                PRAGMA user_version=2;
+                COMMIT;",
             )?;
-            for (event_id, room_id, sender_id, sender_name, body, timestamp) in messages {
-                stmt.execute(params![
-                    event_id,
-                    room_id,
-                    sender_id,
-                    sender_name,
-                    body,
-                    timestamp
-                ])?;
-            }
+        } else if version == 1 {
+            // Revisit old pages once for media. Keep indexed edits and redaction markers.
+            conn.execute_batch(
+                "BEGIN IMMEDIATE;
+                DELETE FROM backfill_checkpoints;
+                PRAGMA user_version=2;
+                COMMIT;",
+            )?;
         }
-        tx.commit()?;
         Ok(())
     }
 
-    /// Search messages using FTS5 full-text search.
-    pub fn search(
+    #[cfg(test)]
+    pub fn index_batch(&self, messages: &[IndexRow]) -> Result<()> {
+        self.apply(messages, &[], false)
+    }
+
+    #[cfg(test)]
+    fn apply(&self, rows: &[IndexRow], removed: &[(String, String)], history: bool) -> Result<()> {
+        self.writer.apply(rows, removed, history, None)
+    }
+
+    pub(crate) async fn redact(
+        index: std::sync::Arc<std::sync::Mutex<Option<Self>>>,
+        room: String,
+        id: String,
+    ) -> Result<()> {
+        tokio::task::spawn_blocking(move || {
+            let writer = index
+                .lock()
+                .map_err(|_| anyhow!("search index unavailable"))?
+                .as_ref()
+                .map(|idx| idx.writer.clone());
+            if let Some(writer) = writer {
+                writer.apply(&[], &[(room, id)], false, None)?;
+            }
+            Ok(())
+        })
+        .await?
+    }
+
+    pub fn search_global(
         &self,
         query: &str,
-        room_id: Option<&str>,
         sender_id: Option<&str>,
+        before: Option<(i64, &str)>,
         limit: usize,
-        offset: usize,
-    ) -> Result<(Vec<SearchHit>, u32)> {
-        if query.trim().is_empty() {
-            return Ok((Vec::new(), 0));
-        }
-
-        // Build FTS5 query: escape special characters and add prefix matching.
-        let fts_query = Self::build_fts_query(query);
-
-        // Count total matches first.
-        let count = self.count_matches(&fts_query, room_id, sender_id)?;
-
-        // Fetch page of results.
-        let mut sql = String::from(
-            "SELECT m.event_id, m.room_id, m.sender_id, m.sender_name, m.body, m.timestamp
-             FROM messages m
-             JOIN messages_fts ON messages_fts.rowid = m.rowid
-             WHERE messages_fts MATCH ?1",
-        );
-        let mut param_values: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
-        param_values.push(Box::new(fts_query.clone()));
-
-        if let Some(rid) = room_id {
-            sql += " AND m.room_id = ?2";
-            param_values.push(Box::new(rid.to_string()));
-        }
-        if let Some(sid) = sender_id {
-            let idx = param_values.len() + 1;
-            sql.push_str(&format!(" AND m.sender_id = ?{idx}"));
-            param_values.push(Box::new(sid.to_string()));
-        }
-
-        sql += " ORDER BY rank, m.timestamp DESC";
-        sql.push_str(&format!(" LIMIT {limit} OFFSET {offset}"));
-
-        let mut stmt = self.conn.prepare(&sql)?;
-        let params_ref: Vec<&dyn rusqlite::types::ToSql> =
-            param_values.iter().map(|p| p.as_ref()).collect();
-        let hits = stmt
-            .query_map(params_ref.as_slice(), |row| {
-                Ok(SearchHit {
-                    event_id: row.get(0)?,
-                    room_id: row.get(1)?,
-                    sender_id: row.get(2)?,
-                    sender_name: row.get(3)?,
-                    body: row.get(4)?,
-                    timestamp: row.get(5)?,
-                })
-            })?
-            .filter_map(|r| r.ok())
-            .collect();
-
-        Ok((hits, count))
+    ) -> Result<Vec<SearchHit>> {
+        self.search_recent(query, None, sender_id, before, limit)
     }
 
-    /// Recency-ordered, keyset-paginated full-text search across **all** rooms.
-    ///
-    /// Unlike [`Self::search`] (which is room-scoped and ranks by FTS relevance),
-    /// this orders strictly by `(timestamp DESC, event_id DESC)` so its output can
-    /// be merged with the server-side `OrderBy::Recent` results for global search.
-    ///
+    pub(crate) fn search_room(
+        &self,
+        query: &str,
+        room_id: &str,
+        sender_id: Option<&str>,
+        before: Option<(i64, &str)>,
+        limit: usize,
+    ) -> Result<(Vec<SearchHit>, u32)> {
+        let hits = self.search_recent(query, Some(room_id), sender_id, before, limit)?;
+        let total = if query.trim().is_empty() {
+            0
+        } else {
+            self.count_matches(&Self::build_fts_query(query), Some(room_id), sender_id)?
+        };
+        Ok((hits, total))
+    }
+
     /// `before` is an exclusive upper bound `(timestamp, event_id)` for keyset
     /// pagination: pass `None` for the first page, then the last returned hit's
     /// `(timestamp, event_id)` for each subsequent page. Keyset (rather than
     /// LIMIT/OFFSET) means newly indexed messages can't shift rows across page
     /// boundaries and cause drops or duplicates.
-    pub fn search_global(
+    fn search_recent(
         &self,
         query: &str,
+        room_id: Option<&str>,
         sender_id: Option<&str>,
         before: Option<(i64, &str)>,
         limit: usize,
@@ -239,6 +249,10 @@ impl SearchIndex {
         let mut param_values: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
         param_values.push(Box::new(fts_query.clone()));
 
+        if let Some(rid) = room_id {
+            sql += " AND m.room_id = ?2";
+            param_values.push(Box::new(rid.to_string()));
+        }
         if let Some(sid) = sender_id {
             let idx = param_values.len() + 1;
             sql.push_str(&format!(" AND m.sender_id = ?{idx}"));
@@ -346,24 +360,9 @@ impl SearchIndex {
         Ok(token)
     }
 
-    /// Save a pagination token for resumable backfill.
-    pub fn set_backfill_checkpoint(&self, room_id: &str, prev_batch: &str) -> Result<()> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO backfill_checkpoints (room_id, prev_batch, is_done)
-             VALUES (?1, ?2, 0)",
-            params![room_id, prev_batch],
-        )?;
-        Ok(())
-    }
-
-    /// Mark backfill as complete for a room (reached beginning of history).
-    pub fn mark_backfill_done(&self, room_id: &str) -> Result<()> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO backfill_checkpoints (room_id, prev_batch, is_done)
-             VALUES (?1, '', 1)",
-            params![room_id],
-        )?;
-        Ok(())
+    #[cfg(test)]
+    fn mark_backfill_done(&self, room: &str) -> Result<()> {
+        self.writer.apply(&[], &[], true, Some((room, None)))
     }
 
     /// Check if backfill is already complete for a room.
@@ -379,26 +378,67 @@ impl SearchIndex {
         Ok(done)
     }
 
-    /// Delete all indexed messages for a specific room.
-    pub fn clear_room(&self, room_id: &str) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM messages WHERE room_id = ?1", params![room_id])?;
-        self.conn.execute(
-            "DELETE FROM backfill_checkpoints WHERE room_id = ?1",
-            params![room_id],
-        )?;
+    pub fn clear_all(&self) -> Result<()> {
+        let guard = self
+            .writer
+            .0
+            .lock()
+            .map_err(|_| anyhow!("Index writer unavailable"))?;
+        guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("Index closed"))?
+            .execute_batch(
+                "BEGIN IMMEDIATE; DELETE FROM messages; DELETE FROM backfill_checkpoints;
+             INSERT INTO messages_fts(messages_fts) VALUES('rebuild'); COMMIT;",
+            )?;
         Ok(())
     }
+}
 
-    /// Delete all indexed messages.
-    pub fn clear_all(&self) -> Result<()> {
-        self.conn.execute_batch(
-            "
-            DELETE FROM messages;
-            DELETE FROM backfill_checkpoints;
-            INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
-        ",
-        )?;
+impl IndexWriter {
+    pub(crate) fn apply(
+        &self,
+        messages: &[IndexRow],
+        removed: &[(String, String)],
+        history: bool,
+        checkpoint: Option<(&str, Option<&str>)>,
+    ) -> Result<()> {
+        let guard = self
+            .0
+            .lock()
+            .map_err(|_| anyhow!("Index writer unavailable"))?;
+        let conn = guard.as_ref().ok_or_else(|| anyhow!("Index closed"))?;
+        let tx = conn.unchecked_transaction()?;
+        {
+            let mut mark = tx.prepare_cached("INSERT OR IGNORE INTO redactions VALUES (?1, ?2)")?;
+            let mut delete =
+                tx.prepare_cached("DELETE FROM messages WHERE room_id=?1 AND event_id=?2")?;
+            for (room, id) in removed {
+                mark.execute(params![room, id])?;
+                delete.execute(params![room, id])?;
+            }
+            // Never replace live edits with older pages or resurrect redactions.
+            let mut write = tx.prepare_cached(
+                "INSERT INTO messages
+                (event_id,room_id,sender_id,sender_name,body,timestamp)
+                SELECT ?1,?2,?3,?4,?5,?6 WHERE NOT EXISTS
+                (SELECT 1 FROM redactions WHERE room_id=?2 AND event_id=?1)
+                ON CONFLICT(event_id) DO UPDATE SET body=excluded.body,
+                    sender_name=excluded.sender_name, timestamp=excluded.timestamp
+                WHERE NOT ?7 AND messages.room_id=excluded.room_id
+                    AND messages.sender_id=excluded.sender_id",
+            )?;
+            for (id, room, sender, name, body, ts) in messages {
+                if id.starts_with('$') && !id.starts_with("$tm-") {
+                    write.execute(params![id, room, sender, name, body, ts, history])?;
+                }
+            }
+        }
+        if let Some((room, next)) = checkpoint {
+            tx.execute("INSERT OR REPLACE INTO backfill_checkpoints (room_id, prev_batch, is_done) VALUES (?1, ?2, ?3)",
+                params![room, next.unwrap_or_default(), next.is_none()])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 }
@@ -443,6 +483,172 @@ mod tests {
             "hello world".to_string(),
             ts,
         )
+    }
+
+    #[test]
+    fn search_reads_committed_rows_while_writer_is_busy() {
+        let (idx, _dir) = test_index("busy");
+        idx.index_batch(&[msg("$a", "!r:s", "@me:s", 1)]).unwrap();
+        let writer = idx.writer.clone();
+        let guard = writer.0.lock().unwrap();
+        let tx = guard.as_ref().unwrap().unchecked_transaction().unwrap();
+        tx.execute("DELETE FROM messages", []).unwrap();
+        let now = std::time::Instant::now();
+        assert_eq!(
+            idx.search_room("hello", "!r:s", None, None, 50)
+                .unwrap()
+                .0
+                .len(),
+            1
+        );
+        assert_eq!(idx.search_global("hello", None, None, 50).unwrap().len(), 1);
+        eprintln!("WAL search pair {:?}", now.elapsed());
+        tx.commit().unwrap();
+        drop(guard);
+        assert_eq!(idx.count_global("hello", None).unwrap(), 0);
+        drop(idx);
+        assert!(writer.apply(&[], &[], true, Some(("!r:s", None))).is_err());
+    }
+
+    #[test]
+    fn failed_batch_does_not_advance_history() {
+        let (idx, _dir) = test_index("atomic");
+        idx.writer
+            .apply(&[], &[], true, Some(("!r:s", Some("next"))))
+            .unwrap();
+        idx.writer.0.lock().unwrap().as_ref().unwrap().execute_batch(
+            "CREATE TRIGGER reject_insert BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'fail'); END;").unwrap();
+        assert!(idx
+            .writer
+            .apply(
+                &[msg("$a", "!r:s", "@me:s", 1)],
+                &[],
+                true,
+                Some(("!r:s", None))
+            )
+            .is_err());
+        assert_eq!(
+            idx.get_backfill_checkpoint("!r:s").unwrap().as_deref(),
+            Some("next")
+        );
+    }
+
+    #[test]
+    fn deleted_text_stays_hidden_after_restart_and_stale_backfill() {
+        let (idx, dir) = test_index("redact");
+        let row = msg("$event", "!r:s", "@me:s", 100);
+        idx.index_batch(&[
+            row.clone(),
+            msg("tx1", "!r:s", "@me:s", 100),
+            msg("$tm-1", "!r:s", "@me:s", 100),
+        ])
+        .unwrap();
+        assert_eq!(idx.count_global("hello", None).unwrap(), 1);
+        idx.apply(&[], &[("!other:s".into(), "$event".into())], false)
+            .unwrap();
+        assert_eq!(idx.count_global("hello", None).unwrap(), 1);
+        idx.apply(&[], &[("!r:s".into(), "$event".into())], false)
+            .unwrap();
+        drop(idx);
+        let idx = SearchIndex::open(&dir, Some("test-key-material")).unwrap();
+        idx.apply(std::slice::from_ref(&row), &[], true).unwrap();
+        idx.index_batch(&[row]).unwrap();
+        assert_eq!(idx.count_global("hello", None).unwrap(), 0);
+    }
+
+    #[test]
+    fn history_cannot_overwrite_edit_and_legacy_index_is_reset_once() {
+        let (idx, dir) = test_index("legacy");
+        let row = msg("$event", "!r:s", "@me:s", 100);
+        let mut edit = row.clone();
+        edit.4 = "changed".into();
+        idx.index_batch(std::slice::from_ref(&row)).unwrap();
+        idx.index_batch(&[edit]).unwrap();
+        idx.apply(&[row], &[], true).unwrap();
+        assert_eq!(idx.count_global("hello", None).unwrap(), 0);
+        assert_eq!(idx.count_global("changed", None).unwrap(), 1);
+        idx.mark_backfill_done("!r:s").unwrap();
+        idx.writer
+            .0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .execute_batch("PRAGMA user_version=0")
+            .unwrap();
+        drop(idx);
+        let idx = SearchIndex::open(&dir, Some("test-key-material")).unwrap();
+        assert_eq!(idx.count_global("changed", None).unwrap(), 0);
+        assert!(!idx.is_backfill_done("!r:s").unwrap());
+    }
+
+    #[test]
+    fn media_search_preserves_text_and_revisits_old_history_once() {
+        let (idx, dir) = test_index("media");
+        let mut row = msg("$media", "!r:s", "@me:s", 100);
+        row.4 = media_search_text("qa25.txt", Some("Поездка в горы"));
+        idx.index_batch(&[row]).unwrap();
+        idx.mark_backfill_done("!r:s").unwrap();
+        idx.writer
+            .0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .execute_batch("PRAGMA user_version=1")
+            .unwrap();
+        drop(idx);
+        let idx = SearchIndex::open(&dir, Some("test-key-material")).unwrap();
+        assert!(!idx.is_backfill_done("!r:s").unwrap());
+        assert_eq!(idx.count_global("поезд", None).unwrap(), 1);
+        assert_eq!(idx.count_global("qa25", None).unwrap(), 1);
+        assert_eq!(media_search_text("qa25.txt", Some("qa25.txt")), "qa25.txt");
+        idx.mark_backfill_done("!r:s").unwrap();
+        drop(idx);
+        let idx = SearchIndex::open(&dir, Some("test-key-material")).unwrap();
+        assert!(idx.is_backfill_done("!r:s").unwrap());
+    }
+
+    #[test]
+    fn encrypted_room_pages_are_scoped_stable_and_search_russian_prefixes() {
+        let (idx, _dir) = test_index("room-pages");
+        let mut rows: Vec<_> = (0..103)
+            .map(|i| msg(&format!("$id{i:03}"), "!room:s", "@me:s", i / 3))
+            .collect();
+        rows.push(msg("$other", "!other:s", "@me:s", 120));
+        rows.push(msg("$sender", "!room:s", "@other:s", 120));
+        for row in &mut rows {
+            row.4 = "Проверка поиска".into();
+        }
+        idx.index_batch(&rows).unwrap();
+        let mut cursor: Option<(i64, String)> = None;
+        let mut ids = Vec::new();
+        loop {
+            let (page, total) = idx
+                .search_room(
+                    "пров пои",
+                    "!room:s",
+                    Some("@me:s"),
+                    cursor.as_ref().map(|(ts, id)| (*ts, id.as_str())),
+                    50,
+                )
+                .unwrap();
+            assert_eq!(total, 103);
+            let Some(last) = page.last() else {
+                break;
+            };
+            cursor = Some((last.timestamp, last.event_id.clone()));
+            ids.extend(page.into_iter().map(|hit| hit.event_id));
+            assert!(ids.len() <= 103);
+        }
+        assert_eq!(
+            ids,
+            (0..103)
+                .rev()
+                .map(|i| format!("$id{i:03}"))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(idx.count_global("пров", None).unwrap(), 105);
     }
 
     #[test]

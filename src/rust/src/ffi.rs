@@ -299,6 +299,8 @@ pub struct FfiRoomSummary {
     pub last_event_send_state: u32,
     pub member_count: u64,
     pub can_pin_messages: bool,
+    pub can_redact_own: bool,
+    pub can_redact_other: bool,
     pub peer_presence: u32,
     pub membership: u32,
     pub inviter_user_id: *mut c_char,
@@ -1022,6 +1024,8 @@ fn room_summary_to_ffi(room: &RoomSummary) -> FfiRoomSummary {
         last_event_send_state: room.last_event_send_state as u32,
         member_count: room.member_count,
         can_pin_messages: room.can_pin_messages,
+        can_redact_own: room.can_redact_own,
+        can_redact_other: room.can_redact_other,
         peer_presence: room.peer_presence,
         membership: room.membership as u32,
         inviter_user_id: str_to_c(&room.inviter_user_id),
@@ -2611,6 +2615,74 @@ pub unsafe extern "C" fn tm_edit_message(
             Ok(new_event_id) => {
                 let event_id = CString::new(new_event_id).unwrap_or_default();
                 callback(true, event_id.as_ptr(), ud.as_ptr());
+            }
+            Err(_) => callback(false, ptr::null(), ud.as_ptr()),
+        }
+    });
+}
+
+fn selection_ids(json: &str) -> Option<Vec<String>> {
+    let ids: Vec<String> = serde_json::from_str(json).ok()?;
+    let mut seen = std::collections::HashSet::new();
+    if ids.is_empty()
+        || ids
+            .iter()
+            .any(|id| id.is_empty() || id.contains('\0') || !seen.insert(id))
+    {
+        return None;
+    }
+    Some(ids)
+}
+
+#[test]
+fn selection_rejects_duplicate_or_empty_targets_and_keeps_order() {
+    assert!(selection_ids(r#"["$a","$a"]"#).is_none());
+    assert!(selection_ids("[]").is_none());
+    assert!(selection_ids(r#"[""]"#).is_none());
+    assert_eq!(selection_ids(r#"["$b","$a"]"#).unwrap(), ["$b", "$a"]);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tm_apply_selection(
+    h: *mut Handle,
+    room_id: *const c_char,
+    ids_json: *const c_char,
+    deleting: bool,
+    destination: *const c_char,
+    callback: TmSendCallback,
+    userdata: *mut libc::c_void,
+) {
+    let handle = unsafe { &*h };
+    let room = c_to_string(room_id);
+    let dst = c_to_string(destination);
+    let selection = selection_ids(&c_to_string(ids_json));
+    let client = handle.client.clone();
+    let ud = Userdata::new(userdata);
+    handle.runtime.spawn(async move {
+        let Some(ids) = selection else {
+            callback(false, ptr::null(), ud.as_ptr());
+            return;
+        };
+        let count = match (deleting, dst.is_empty()) {
+            (true, true) => client.delete_selected_messages(&room, &ids).await,
+            (false, false) => {
+                let mut sent = 0;
+                for id in &ids {
+                    if client.forward_message(&room, id, &dst).await.is_ok() {
+                        sent += 1;
+                    }
+                }
+                Ok(sent)
+            }
+            _ => {
+                callback(false, ptr::null(), ud.as_ptr());
+                return;
+            }
+        };
+        match count {
+            Ok(n) => {
+                let number = CString::new(n.to_string()).unwrap_or_default();
+                callback(true, number.as_ptr(), ud.as_ptr());
             }
             Err(_) => callback(false, ptr::null(), ud.as_ptr()),
         }

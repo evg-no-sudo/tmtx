@@ -75,13 +75,30 @@ impl SearchService {
             .map(|rid| !idx.is_backfill_done(rid).unwrap_or(true))
             .unwrap_or(false);
 
-        let (hits, total) = idx.search(
+        let room_id = request
+            .room_id
+            .as_deref()
+            .ok_or_else(|| anyhow!("Missing search room"))?;
+        let cursor = GlobalSearchCursor::parse(request.next_token.as_deref());
+        let limit = (request.limit as usize).clamp(1, MAX_GLOBAL_SEARCH_PAGE);
+        let (mut hits, total) = idx.search_room(
             &request.query,
-            request.room_id.as_deref(),
+            room_id,
             request.sender_filter.as_deref(),
-            50,
-            0,
+            cursor.local_before(),
+            limit + 1,
         )?;
+        let done = hits.len() <= limit;
+        hits.truncate(limit);
+        let next_token = hits.last().filter(|_| !done).and_then(|last| {
+            GlobalSearchCursor {
+                local_ts: Some(last.timestamp),
+                local_event: Some(last.event_id.clone()),
+                server_started: true,
+                ..Default::default()
+            }
+            .to_token()
+        });
 
         Ok(SearchPage {
             request_id: request.request_id,
@@ -98,9 +115,9 @@ impl SearchService {
                     local_only: true,
                 })
                 .collect(),
-            total_approx: total as i32,
-            next_token: None,
-            done: true,
+            total_approx: total.min(i32::MAX as u32) as i32,
+            next_token,
+            done,
             e2ee_disabled: false,
             indexing,
         })
@@ -120,36 +137,47 @@ impl SearchService {
 
         // Room-scoped search of an E2EE room: the server can't read ciphertext, so
         // query the local index instead.
-        if let Some(ref room_id_str) = request.room_id {
-            if let Ok(room_id) = OwnedRoomId::try_from(room_id_str.as_str()) {
-                if let Some(room) = client.get_room(&room_id) {
-                    if room.encryption_state().is_encrypted() {
-                        // Encrypted-room search is served by the local FTS index.
-                        // When the user disabled E2EE search, don't open/query it
-                        // (it may be deleted) — return a "disabled" page so the UI
-                        // shows a message instead of a bare "no results".
-                        if !e2ee_search_enabled() {
-                            return Ok(SearchPage {
-                                request_id: request.request_id,
-                                hits: Vec::new(),
-                                total_approx: 0,
-                                next_token: None,
-                                done: true,
-                                e2ee_disabled: true,
-                                indexing: false,
-                            });
-                        }
-                        let key_material = LocalCacheService::search_index_key_material(client);
-                        return self.search_local(
-                            |key_material| local_cache.ensure_search_index_open(key_material),
-                            key_material.as_deref(),
-                            &request,
-                        );
-                    }
-                }
-            }
+        let id = OwnedRoomId::try_from(
+            request
+                .room_id
+                .as_deref()
+                .ok_or_else(|| anyhow!("Missing search room"))?,
+        )?;
+        let room = client
+            .get_room(&id)
+            .ok_or_else(|| anyhow!("Unknown search room"))?;
+        let encryption = room.encryption_state();
+        if encryption.is_unknown() {
+            return Err(anyhow!("Room encryption state is unknown"));
         }
-
+        if encryption.is_encrypted() {
+            // Encrypted-room search is served by the local FTS index.
+            // When the user disabled E2EE search, don't open/query it
+            // (it may be deleted) — return a "disabled" page so the UI
+            // shows a message instead of a bare "no results".
+            if !e2ee_search_enabled() {
+                return Ok(SearchPage {
+                    request_id: request.request_id,
+                    hits: Vec::new(),
+                    total_approx: 0,
+                    next_token: None,
+                    done: true,
+                    e2ee_disabled: true,
+                    indexing: false,
+                });
+            }
+            let key_material = LocalCacheService::search_index_key_material(client);
+            let service = self.clone();
+            let cache = local_cache.clone();
+            return tokio::task::spawn_blocking(move || {
+                service.search_local(
+                    |key_material| cache.ensure_search_index_open(key_material),
+                    key_material.as_deref(),
+                    &request,
+                )
+            })
+            .await?;
+        }
         self.search_server(client, request).await
     }
 
@@ -162,14 +190,26 @@ impl SearchService {
         local_cache: &LocalCacheService,
         request: SearchRequest,
     ) -> Result<SearchPage> {
-        let prev = GlobalSearchCursor::parse(request.next_token.as_deref());
+        let mut prev = GlobalSearchCursor::parse(request.next_token.as_deref());
+        // A homeserver cannot search encrypted messages. Avoid disclosing search
+        // text when no known joined conversation requires server-side search.
+        if !prev.server_started
+            && !client.joined_rooms().iter().any(|room| {
+                let state = room.encryption_state();
+                !room.is_space() && !state.is_unknown() && !state.is_encrypted()
+            })
+        {
+            prev.server_started = true;
+        }
         // Clamp the UI-supplied limit so a buggy/hostile caller can't ask the
         // local index for an unbounded number of rows in one shot.
         let page_size = (request.limit as usize).clamp(1, MAX_GLOBAL_SEARCH_PAGE);
 
         // The local index must be open before we read it.
         let key_material = LocalCacheService::search_index_key_material(client);
-        local_cache.ensure_search_index_open(key_material.as_deref());
+        if e2ee_search_enabled() {
+            local_cache.ensure_search_index_open(key_material.as_deref());
+        }
 
         // --- Server side (skip once exhausted) ---
         let server_fut = async {
@@ -252,17 +292,14 @@ impl SearchService {
                 next.server_started = true;
                 next.server = None;
             }
-            None => {
-                // Already exhausted before this page; a valid, successful state.
-                any_success = true;
-            }
+            None => {}
         }
 
         let mut local_hits: Vec<SearchHit> = Vec::new();
         let mut local_total: i32 = 0;
         match local_res {
             Ok(Ok(outcome)) => {
-                any_success = true;
+                any_success |= !local_drained || last_err.is_none();
                 // Freshly counted on the first page, otherwise carried forward.
                 local_total = outcome
                     .total
@@ -318,7 +355,7 @@ impl SearchService {
             total_approx,
             done: next.done(),
             next_token: next.to_token(),
-            e2ee_disabled: false,
+            e2ee_disabled: !e2ee_search_enabled(),
             indexing: false,
         })
     }
@@ -378,6 +415,11 @@ impl SearchService {
             .filter_map(|result| {
                 let raw = result.result?;
                 let event: matrix_sdk::ruma::events::AnyTimelineEvent = raw.deserialize().ok()?;
+                if request.scope == SearchScope::Room
+                    && Some(event.room_id().as_str()) != request.room_id.as_deref()
+                {
+                    return None;
+                }
                 let sender_id = event.sender().to_string();
                 let sender_name = result
                     .context

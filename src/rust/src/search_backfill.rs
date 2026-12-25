@@ -133,34 +133,57 @@ async fn backfill_room(room: &Room, room_id: &str, search_index: &Arc<Mutex<Opti
             }
         };
 
-        if messages.chunk.is_empty() {
-            // No more messages — mark as done.
-            let idx = lock_search_index(search_index);
-            if let Some(ref idx) = *idx {
-                let _ = idx.mark_backfill_done(room_id);
-            }
-            break;
-        }
-
         // Decrypt and index the messages.
         // The SDK automatically decrypts events for E2EE rooms in the
         // messages() response, so we just need to deserialize and extract
         // text content.
         let mut batch = Vec::new();
+        let mut removed = Vec::new();
         for event in &messages.chunk {
             // Get the (potentially decrypted) raw event and try to
             // deserialize it.
             let raw = event.kind.raw();
             if let Ok(deserialized) = raw.deserialize() {
+                if let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomRedaction(
+                    ev,
+                )) = &deserialized
+                {
+                    if let Some(id) =
+                        ev.redacts(&room.clone_info().room_version_rules_or_default().redaction)
+                    {
+                        removed.push((room_id.to_owned(), id.to_string()));
+                    }
+                }
                 if let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
                     msg,
                 )) = &deserialized
                 {
+                    if msg.as_original().is_none() {
+                        removed.push((room_id.to_owned(), deserialized.event_id().to_string()));
+                    }
                     if let Some(original) = msg.as_original() {
+                        if matches!(
+                            original.content.relates_to,
+                            Some(matrix_sdk::ruma::events::room::message::Relation::Replacement(_))
+                        ) {
+                            continue;
+                        }
                         let body = match &original.content.msgtype {
                             MessageType::Text(t) => Some(t.body.clone()),
                             MessageType::Emote(e) => Some(format!("* {}", e.body)),
                             MessageType::Notice(n) => Some(n.body.clone()),
+                            MessageType::File(m) => Some(crate::search_index::media_search_text(
+                                m.filename(),
+                                m.caption(),
+                            )),
+                            MessageType::Image(m) => Some(crate::search_index::media_search_text(
+                                m.filename(),
+                                m.caption(),
+                            )),
+                            MessageType::Video(m) => Some(crate::search_index::media_search_text(
+                                m.filename(),
+                                m.caption(),
+                            )),
                             _ => None,
                         };
                         if let Some(body) = body {
@@ -181,36 +204,31 @@ async fn backfill_room(room: &Room, room_id: &str, search_index: &Arc<Mutex<Opti
             }
         }
 
-        // Index the batch on a blocking thread: index_batch does a
-        // synchronous SQLCipher write while holding the std::sync index
-        // mutex, which would otherwise stall the async executor thread.
-        if !batch.is_empty() {
-            let search_index = search_index.clone();
-            let room_id_for_log = room_id.to_string();
-            let _ = tokio::task::spawn_blocking(move || {
-                let idx = lock_search_index(&search_index);
-                if let Some(ref idx) = *idx {
-                    if let Err(e) = idx.index_batch(&batch) {
-                        warn!("[BACKFILL] Index batch failed for {room_id_for_log}: {e}");
-                    }
-                }
-            })
-            .await;
+        // A failed page must remain resumable. Commit its data and cursor together.
+        let writer = lock_search_index(search_index)
+            .as_ref()
+            .map(|idx| idx.writer.clone());
+        let Some(writer) = writer else {
+            return;
+        };
+        let room_id = room_id.to_owned();
+        let next = messages
+            .end
+            .filter(|token| !messages.chunk.is_empty() && Some(token) != from.as_ref());
+        let cursor = next.clone();
+        match tokio::task::spawn_blocking(move || {
+            writer.apply(&batch, &removed, true, Some((&room_id, cursor.as_deref())))
+        })
+        .await
+        {
+            Ok(Ok(())) => {}
+            _ => {
+                warn!("[BACKFILL] Index write failed, will retry");
+                break;
+            }
         }
-
-        // Save checkpoint for resume.
-        if let Some(ref token) = messages.end {
-            let idx = lock_search_index(search_index);
-            if let Some(ref idx) = *idx {
-                let _ = idx.set_backfill_checkpoint(room_id, token);
-            }
-            from = Some(token.clone());
-        } else {
-            // No more pages.
-            let idx = lock_search_index(search_index);
-            if let Some(ref idx) = *idx {
-                let _ = idx.mark_backfill_done(room_id);
-            }
+        from = next;
+        if from.is_none() {
             break;
         }
 

@@ -5,6 +5,7 @@
 // files in the project root for full terms.
 
 #include "app_main_widget.h"
+#include <QShortcut>
 #include "app_main_window.h"
 #include "app_controller.h"
 #include "dialogs_width.h"
@@ -389,6 +390,19 @@ void AppMainWidget::setupLayout() {
         [this](const QString &roomId, const QString &text) {
             _dialogs->setRoomDraft(roomId, text);
         });
+
+    connect(this, &AppMainWidget::activeRoomChanged, _dialogs, [this](const QString &id) {
+        _dialogs->setSearchRoomAvailable(!id.isEmpty());
+    });
+    connect(_dialogs, &DialogsWidget::searchCurrentRoomRequested,
+        _history, &HistoryWidget::requestSearchInCurrentRoom);
+    auto *globalSearch = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F), this);
+    connect(globalSearch, &QShortcut::activated, this, [this] {
+        if (isVisible() && !(_layerStack && _layerStack->hasLayer())
+            && !(_mediaView && _mediaView->isVisible())) {
+            _dialogs->focusSearch();
+        }
+    });
 
     QObject::connect(
         _history,

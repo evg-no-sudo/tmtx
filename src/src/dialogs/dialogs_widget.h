@@ -21,6 +21,8 @@ class ScrollArea;
 } // namespace Ui
 class QTimer;
 
+class QAbstractButton;
+
 namespace TeleMatrix {
 
 class AppController;
@@ -57,6 +59,7 @@ public:
     /// Optimistically update unread count for a room (from paint-driven read marking).
     void setRoomUnreadCount(const QString &roomId, int count);
     /// Focus chat-list search field and optionally set text.
+    void setSearchRoomAvailable(bool available);
     void focusSearch(const QString &query = QString());
     /// Focus search scoped to a specific room's messages.
     void focusSearchInChat(const QString &roomId, const QString &roomName, bool isDirect = false);
@@ -189,6 +192,7 @@ private:
 Q_SIGNALS:
     void mainMenuRequested();
     /// Forwarded from DialogsInner when a search result row is clicked.
+    void searchCurrentRoomRequested();
     void searchResultClicked(const QString &roomId, const QString &eventId);
     /// Emitted when the in-chat search is fully cleared/closed.
     void searchInChatClosed();
@@ -212,6 +216,10 @@ private:
     QTimer *_loadingSettleTimer = nullptr;
     QDateTime _startupTime = QDateTime::currentDateTime();
 
+    void navigateSearch(bool previous);
+    bool _openFirstResult = false;
+    QAbstractButton *_allChatsButton = nullptr;
+    QAbstractButton *_thisChatButton = nullptr;
     Ui::InputField *_search = nullptr;  // Search/filter bar
     QWidget *_verificationBanner = nullptr;
     QWidget *_newLoginBanner = nullptr;

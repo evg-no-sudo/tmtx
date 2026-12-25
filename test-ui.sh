@@ -16,4 +16,15 @@ link[link.index('CMakeFiles/TeleMatrix.dir/src/main.cpp.o')]='smoke.o'
 link[link.index('-o')+1]='ui-smoke'
 subprocess.run(link,check=True)
 PY
-./ui-smoke
+ulimit -c 0
+if [[ ${1:-} == --isolated ]]; then
+    # Qt Multimedia probes audio sockets even in offscreen mode.
+    exec timeout -k 2 45 bwrap --unshare-all --die-with-parent --new-session --cap-drop ALL \
+        --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+        --proc /proc --dev /dev --tmpfs /tmp --tmpfs /home --dir /home/test --tmpfs /run \
+        --ro-bind /etc/fonts /etc/fonts --ro-bind "$ROOT/tools" "$ROOT/tools" \
+        --ro-bind "$ROOT/build/ui-smoke" /test --clearenv --setenv QT_QPA_PLATFORM offscreen \
+        --setenv HOME /home/test --setenv LD_LIBRARY_PATH "$LD_LIBRARY_PATH" \
+        --setenv QT_PLUGIN_PATH "$ROOT/tools/qt/plugins" --chdir /tmp /test
+fi
+timeout -k 2 45 ./ui-smoke

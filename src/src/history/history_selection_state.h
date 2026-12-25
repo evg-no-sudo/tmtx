@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QPoint>
+#include <QRect>
 #include <QSet>
 #include <QString>
 #include <QtGlobal>
@@ -22,6 +23,18 @@ struct TextCursor {
 
 class HistorySelectionState {
 public:
+    [[nodiscard]] static QRect markerRect(
+            QRect bubble, bool outgoing, int width, int diameter, int gap) {
+        if (bubble.isEmpty() || width < diameter) {
+            return {};
+        }
+        const auto x = outgoing
+            ? bubble.left() - gap - diameter
+            : bubble.right() + 1 + gap;
+        return QRect(qBound(0, x, width - diameter),
+            bubble.top() + (bubble.height() - diameter) / 2, diameter, diameter);
+    }
+
     [[nodiscard]] bool mousePressed() const;
     void setMousePressed(bool pressed);
 

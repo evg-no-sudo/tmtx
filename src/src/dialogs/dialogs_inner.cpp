@@ -968,7 +968,7 @@ void DialogsInner::updateContentSize() {
         } else if (!_searchResults.isEmpty()) {
             totalHeight += st::searchedBarHeight
                 + _searchResults.size() * st::dialogsRowHeight;
-        } else if (_searchResolved && _rows.isEmpty()) {
+        } else if ((_searchResolved || _searchFailed) && _rows.isEmpty()) {
             totalHeight += kSearchEmptyMinHeight;
         }
     } else if (_searchResults.isEmpty()) {
@@ -1671,7 +1671,9 @@ void DialogsInner::setSearchResults(const SearchPage &page) {
     _searchHoveredIndex = -1;
     _searchSelectedIndex = -1;
     _searchTotalApprox = page.totalApprox;
+    filterRedactedHits();
     _searchDone = page.done || page.nextToken.isEmpty();
+    _searchFailed = false;
     _searchResolved = true;
     _searchE2eeDisabled = page.e2eeDisabled;
     _searchIndexing = page.indexing;
@@ -1679,22 +1681,68 @@ void DialogsInner::setSearchResults(const SearchPage &page) {
 }
 
 void DialogsInner::appendSearchResults(const SearchPage &page) {
-    _searchResults.append(page.hits);
+    QSet<QPair<QString, QString>> seen;
+    for (const auto &hit : std::as_const(_searchResults)) {
+        seen.insert({hit.roomId, hit.eventId});
+    }
+    for (const auto &hit : page.hits) {
+        const auto key = qMakePair(hit.roomId, hit.eventId);
+        if (!seen.contains(key)) {
+            seen.insert(key);
+            _searchResults.append(hit);
+        }
+    }
     _searchTotalApprox = page.totalApprox;
+    filterRedactedHits();
     _searchDone = page.done || page.nextToken.isEmpty();
+    _searchFailed = false;
     _searchResolved = true;
     _searchE2eeDisabled = page.e2eeDisabled;
     _searchIndexing = page.indexing;
     updateSearchResultsSize();
 }
 
+void DialogsInner::filterRedactedHits() {
+    if (_hiddenSearchIds.isEmpty()) {
+        return;
+    }
+    const auto removed = _searchResults.removeIf([this](const SearchHit &hit) {
+        const auto room = _hiddenSearchIds.constFind(hit.roomId);
+        return room != _hiddenSearchIds.cend() && room->contains(hit.eventId);
+    });
+    if (removed) {
+        _searchTotalApprox = qMax(0, _searchTotalApprox - int(removed));
+        _searchHoveredIndex = _searchSelectedIndex = -1;
+    }
+}
+
+void DialogsInner::hideRedactedHits(const QString &roomId, const TimelineSlice &slice) {
+    // A search page already in flight can outlive the corresponding timeline update.
+    auto changed = false;
+    for (const auto &item : slice.items) {
+        if (item.delivery.deleted && !item.eventId.isEmpty()) {
+            auto &ids = _hiddenSearchIds[roomId];
+            if (!ids.contains(item.eventId)) {
+                ids.insert(item.eventId);
+                changed = true;
+            }
+        }
+    }
+    if (changed) {
+        filterRedactedHits();
+        updateSearchResultsSize();
+    }
+}
+
 void DialogsInner::clearSearchResults() {
+    _hiddenSearchIds.clear();
     _searchResults.clear();
     _searchHoveredIndex = -1;
     _searchSelectedIndex = -1;
     _searchTotalApprox = 0;
     _searchDone = true;
     _searchResolved = false;
+    _searchFailed = false;
     _searchE2eeDisabled = false;
     _searchIndexing = false;
     updateSearchResultsSize();
@@ -1745,15 +1793,20 @@ int DialogsInner::selectPreviousSearchResult() {
     return _searchSelectedIndex;
 }
 
-int DialogsInner::searchResultRowAtY(int y) const {
-    if (_searchLoading || _searchResults.isEmpty()) {
-        return -1;
-    }
+int DialogsInner::searchResultTop(int index) const {
     const auto top = _messageSearchMode
         ? (_messageSearchTopInset + searchResultsHeaderHeight(true))
         : isDefaultSearchVisible()
         ? defaultSearchResultsTop()
         : searchResultsHeaderHeight(true);
+    return top + index * st::dialogsRowHeight;
+}
+
+int DialogsInner::searchResultRowAtY(int y) const {
+    if (_searchLoading || _searchResults.isEmpty()) {
+        return -1;
+    }
+    const auto top = searchResultTop(0);
     if (y < top) {
         return -1;
     }
@@ -1828,6 +1881,8 @@ void DialogsInner::paintSearchSection(
                     p,
                     rect,
                     tr("Search for messages"));
+            } else if (_searchFailed) {
+                paintCenteredSearchMessage(p, rect, tr("Search failed. Try again."));
             } else if (_searchE2eeDisabled) {
                 paintCenteredSearchMessage(
                     p,
@@ -1886,10 +1941,14 @@ void DialogsInner::paintSearchSection(
         const auto roomRow = (roomIndex >= 0 && roomIndex < _allRows.size())
             ? &_allRows[roomIndex]
             : nullptr;
-        const auto roomName = (roomRow && !roomRow->displayName().isEmpty())
+        const auto showSender = _messageSearchMode && !_messageSearchGlobalScope
+            && !hit.senderId.isEmpty();
+        const auto roomName = showSender
+            ? (hit.senderName.isEmpty() ? hit.senderId : hit.senderName)
+            : (roomRow && !roomRow->displayName().isEmpty())
             ? roomRow->displayName()
             : hit.roomId;
-        const auto roomAvatarUrl = roomRow ? roomRow->avatarUrl() : QString();
+        const auto roomAvatarUrl = !showSender && roomRow ? roomRow->avatarUrl() : QString();
         const auto rowY = resultsTop + i * rowH;
         const auto isHovered = (i == _searchHoveredIndex);
         const auto isSelected = (i == _searchSelectedIndex);
@@ -1926,7 +1985,7 @@ void DialogsInner::paintSearchSection(
             p,
             roomName,
             roomAvatarUrl,
-            hit.roomId,
+            showSender ? hit.senderId : hit.roomId,
             photoLeft,
             photoTop,
             st::dialogsPhotoSize,
@@ -1956,7 +2015,7 @@ void DialogsInner::paintSearchSection(
         p.setFont(st::semiboldFont);
         const auto metrics = QFontMetrics(st::semiboldFont);
         const auto dpr = p.device() ? p.device()->devicePixelRatioF() : 1.0;
-        if (roomRow && !roomRow->isDirect()) {
+        if (!showSender && roomRow && !roomRow->isDirect()) {
             const auto useChannelIcon = roomRow->lastSender().isEmpty();
             const auto icon = loadDialogsMaskIcon(
                 useChannelIcon ? QStringLiteral("channel_type") : QStringLiteral("chat_type"),

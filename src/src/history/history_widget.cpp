@@ -1313,11 +1313,12 @@ public:
         update();
     }
 
-    void setSelectedCount(int count) {
+    void setSelectedCount(int count, bool canDelete = false) {
         count = qMax(0, count);
-        if (_selectedCount == count) {
+        if (_selectedCount == count && _canDelete == canDelete) {
             return;
         }
+        _canDelete = canDelete;
         _selectedCount = count;
         if (_selectionMode) {
             updateSelectionButtonRects();
@@ -1327,7 +1328,9 @@ public:
 
     void setSelectionCallbacks(
             std::function<void()> onCancel,
-            std::function<void()> onForward) {
+            std::function<void()> onForward,
+            std::function<void()> onDelete) {
+        _onDelete = std::move(onDelete);
         _onCancel = std::move(onCancel);
         _onForward = std::move(onForward);
     }
@@ -1414,6 +1417,11 @@ protected:
             paintButton(
                 _forwardRect, tr("Forward"),
                 countStr, _forwardOver, true);
+            if (_deleteRect.width() > 0) {
+                p.setPen(st::attentionButtonFg);
+                p.drawText(_deleteRect, Qt::AlignCenter,
+                    fm.elidedText(tr("Delete"), Qt::ElideRight, _deleteRect.width()));
+            }
             paintButton(
                 _cancelRect, tr("Cancel"),
                 QString(), _cancelOver, false);
@@ -1729,6 +1737,11 @@ protected:
                     _onCancel();
                 }
                 break;
+            case SelectionAction::Delete:
+                if (_onDelete) {
+                    _onDelete();
+                }
+                break;
             case SelectionAction::Forward:
                 if (_onForward) {
                     _onForward();
@@ -1760,6 +1773,7 @@ private:
     enum class SelectionAction {
         None,
         Cancel,
+        Delete,
         Forward,
     };
 
@@ -1769,6 +1783,9 @@ private:
         }
         if (_cancelRect.contains(pos)) {
             return SelectionAction::Cancel;
+        }
+        if (_deleteRect.contains(pos)) {
+            return SelectionAction::Delete;
         }
         if (_forwardRect.contains(pos)) {
             return SelectionAction::Forward;
@@ -1797,6 +1814,9 @@ private:
             btnTop,
             cancelW,
             kActiveButtonHeight);
+        const auto left = _forwardRect.right() + kTopBarActionSkip;
+        _deleteRect = !_canDelete ? QRect() : QRect(left, btnTop, qMin(_cancelRect.left() - left,
+            fm.horizontalAdvance(tr("Delete")) + kClearButtonPadding), kActiveButtonHeight);
     }
 
     void updateHoverState(const QPoint &pos) {
@@ -1832,6 +1852,9 @@ private:
     int _selectedCount = 0;
     QRect _cancelRect;
     QRect _forwardRect;
+    bool _canDelete = false;
+    QRect _deleteRect;
+    std::function<void()> _onDelete;
     bool _cancelOver = false;
     bool _forwardOver = false;
     SelectionAction _pressedAction = SelectionAction::None;
@@ -2266,8 +2289,12 @@ HistoryWidget::HistoryWidget(
     // Rust summary and lands here as a rooms snapshot, and setCachedRooms has
     // already run by the time this fires.
     connect(_bridge, &ProtocolBridge::roomsReady,
-        this, [this](quint64, bool success, const QVector<RoomSummary> &) {
-            if (success) {
+        this, [this](quint64, bool success, const QVector<RoomSummary> &rooms) {
+            if (success && _list) {
+                const auto it = std::find_if(rooms.begin(), rooms.end(),
+                    [this](const auto &room) { return room.roomId == _currentRoomId; });
+                _list->setRedactionPermissions(it != rooms.end() && it->canRedactOwn,
+                    it != rooms.end() && it->canRedactOther);
                 refreshMemberCountSubtitle();
             }
         });
@@ -2903,6 +2930,11 @@ void HistoryWidget::setupTopBar() {
             if (_list) {
                 _list->requestForwardSelected();
             }
+        },
+        [this] {
+            if (_list) {
+                _list->requestDeleteSelected();
+            }
         });
 }
 
@@ -3532,7 +3564,7 @@ void HistoryWidget::setupMessageList() {
         updateControlsGeometry();
     });
     connect(_list, &HistoryList::selectedCountChanged, this, [this](int count) {
-        _topBar->setSelectedCount(count);
+        _topBar->setSelectedCount(count, !_list->deletableSelection().isEmpty());
     });
     connect(_list, &HistoryList::editMessageRequested, this, [this](
             const QString &eventId,
@@ -3559,6 +3591,43 @@ void HistoryWidget::setupMessageList() {
             preview.text,
             quotedText,
             preview.path);
+    });
+    connect(_bridge, &ProtocolBridge::selectionFinished, this,
+        [this](bool deleting, int completed, int total) {
+            if (!_toast) {
+                return;
+            }
+            if (completed < 0) {
+                _toast->showToast(tr("Could not confirm the result. Check the chat."));
+                return;
+            }
+            _toast->showToast((deleting ? tr("Deleted %1 of %2") : tr("Forwarded %1 of %2"))
+                .arg(completed).arg(total));
+        });
+    connect(_list, &HistoryList::deleteSelectedRequested, this, [this](const QStringList &ids) {
+        if (ids.isEmpty()) {
+            if (_toast) {
+                _toast->showToast(tr("You cannot delete the selected messages."));
+            }
+            return;
+        }
+        const auto room = _currentRoomId;
+        const auto total = _list->selectedEventIdsInOrder().size();
+        const auto prompt = ids.size() == total
+            ? tr("Delete all selected messages (%1) for everyone?").arg(total)
+            : tr("Delete %1 of %2 selected messages for everyone? The rest will stay.")
+                .arg(ids.size()).arg(total);
+        HistoryConfirmDialog dialog(this, QString(), prompt,
+            tr("Delete"), QString(), HistoryConfirmDialog::Attention);
+        if (dialog.exec() != HistoryConfirmDialog::Accepted || room != _currentRoomId || !_list) {
+            return;
+        }
+        if (_list->deletableSelection() != ids) {
+            if (_toast) _toast->showToast(tr("Selection or permissions changed. Try again."));
+            return;
+        }
+        _list->exitSelectionMode();
+        _bridge->applySelection(room, ids, true, QString());
     });
     connect(_list, &HistoryList::deleteMessageRequested, this, [this](const QString &eventId) {
         if (_currentRoomId.isEmpty() || eventId.isEmpty()) {
@@ -3595,17 +3664,18 @@ void HistoryWidget::setupMessageList() {
             _bridge->deleteMessage(_currentRoomId, eventId);
             return;
         }
+        const auto room = _currentRoomId;
         const auto uploading = isUploadInFlight(eventId);
         HistoryConfirmDialog dialog(
             this,
             QString(),
             uploading
                 ? tr("Do you want to cancel this upload?")
-                : tr("Do you want to delete this message?"),
+                : tr("Delete this message for everyone?"),
             uploading ? tr("Cancel upload") : tr("Delete"),
             QString(),
             HistoryConfirmDialog::Attention);
-        if (dialog.exec() != HistoryConfirmDialog::Accepted) {
+        if (dialog.exec() != HistoryConfirmDialog::Accepted || room != _currentRoomId) {
             return;
         }
         if (uploading) {
@@ -3839,8 +3909,9 @@ void HistoryWidget::setupMessageList() {
             return;
         }
 
+        const auto sourceRoom = _currentRoomId;
         HistoryForwardDialog dialog(targets, _bridge, this);
-        if (dialog.exec() != HistoryForwardDialog::Accepted) {
+        if (dialog.exec() != HistoryForwardDialog::Accepted || sourceRoom != _currentRoomId) {
             return;
         }
         const auto dstRoomId = dialog.selectedRoomId();
@@ -3869,8 +3940,9 @@ void HistoryWidget::setupMessageList() {
             return;
         }
 
+        const auto sourceRoom = _currentRoomId;
         HistoryForwardDialog dialog(targets, _bridge, this);
-        if (dialog.exec() != HistoryForwardDialog::Accepted) {
+        if (dialog.exec() != HistoryForwardDialog::Accepted || sourceRoom != _currentRoomId) {
             return;
         }
         const auto dstRoomId = dialog.selectedRoomId();
@@ -3881,11 +3953,7 @@ void HistoryWidget::setupMessageList() {
         _list->exitSelectionMode();
         resolveForwardDestination(dstRoomId,
             [this, eventIds, src = _currentRoomId](const QString &roomId) {
-                for (const auto &eventId : eventIds) {
-                    if (!eventId.isEmpty()) {
-                        _bridge->forwardMessage(src, eventId, roomId);
-                    }
-                }
+                _bridge->applySelection(src, eventIds, false, roomId);
             });
     });
     connect(_list, &HistoryList::reactionRequested, this, [this](
@@ -4289,14 +4357,15 @@ void HistoryWidget::setupInput() {
         }
         if (!isMedia && text.trimmed().isEmpty()) {
             // Empty edit of a text message = delete it (with confirmation).
+            const auto room = _currentRoomId;
             HistoryConfirmDialog dialog(
                 this,
                 QString(),
-                tr("Do you want to delete this message?"),
+                tr("Delete this message for everyone?"),
                 tr("Delete"),
                 QString(),
                 HistoryConfirmDialog::Attention);
-            if (dialog.exec() == HistoryConfirmDialog::Accepted) {
+            if (dialog.exec() == HistoryConfirmDialog::Accepted && room == _currentRoomId) {
                 if (_list) {
                     _list->markDeleting(eventId);
                 }
@@ -5620,14 +5689,15 @@ void HistoryWidget::showPinnedSection() {
             if (_currentRoomId.isEmpty() || eventId.isEmpty()) {
                 return;
             }
+            const auto room = _currentRoomId;
             HistoryConfirmDialog dialog(
                 this,
                 QString(),
-                tr("Do you want to delete this message?"),
+                tr("Delete this message for everyone?"),
                 tr("Delete"),
                 QString(),
                 HistoryConfirmDialog::Attention);
-            if (dialog.exec() == HistoryConfirmDialog::Accepted) {
+            if (dialog.exec() == HistoryConfirmDialog::Accepted && room == _currentRoomId) {
                 // Dim/quiesce it in BOTH lists: the same event is on screen in the
                 // pinned section and behind it in the timeline.
                 _pinnedList->markDeleting(eventId);
@@ -8478,6 +8548,7 @@ void HistoryWidget::loadRoom(const QString &roomId) {
 		_timelineBaselineReady = false;
 		// Pin permission: default to false; updated async when room data arrives.
         _list->setCanPinMessages(false);
+        _list->setRedactionPermissions(false, false);
         _list->setMessages({});
         _list->setLoadingTimeline(true);
         if (!crossRoomJump) {
@@ -8793,6 +8864,7 @@ void HistoryWidget::loadRoomData(
                 _currentNotificationMode = room.notificationMode;
                 roomMuted = isToolbarMuted(room.notificationMode, room.isMuted);
                 _list->setCanPinMessages(room.canPinMessages);
+                _list->setRedactionPermissions(room.canRedactOwn, room.canRedactOther);
                 if (room.isDirect) {
                     _currentRoomIsDirect = true;
                     _directChatUserId = room.avatarEntityId;

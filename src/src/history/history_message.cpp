@@ -4478,7 +4478,7 @@ ReactionBarMetrics computeReactionBarMetrics(
 
     switch (contentType(item)) {
     case ContentType::Image: {
-        const auto media = photoBubbleMetrics(item, kMaxBubbleWidth, showSender);
+        const auto media = photoBubbleMetrics(item, bubbleMaxWidth(context.width, item.delivery.outgoing), showSender);
         const auto caption = imageCaptionText(item);
         const auto hasCaption = !caption.isEmpty();
         const auto imgFwdH = forwardedHeaderHeight(item, media.bubbleWidth - 2 * kBubblePaddingH);
@@ -4542,7 +4542,7 @@ ReactionBarMetrics computeReactionBarMetrics(
         return result;
     }
     case ContentType::Video: {
-        const auto media = photoBubbleMetrics(item, kMaxBubbleWidth, showSender);
+        const auto media = photoBubbleMetrics(item, bubbleMaxWidth(context.width, item.delivery.outgoing), showSender);
         const auto caption = imageCaptionText(item);
         const auto hasCaption = !caption.isEmpty();
         const auto vidRxFwdH = forwardedHeaderHeight(item, media.bubbleWidth - 2 * kBubblePaddingH);
@@ -4714,7 +4714,7 @@ BubbleGeometry computeBubbleGeometry(
             context.sameSenderBelow,
             result.tail);
 
-        const auto media = photoBubbleMetrics(item, kMaxBubbleWidth, showSender);
+        const auto media = photoBubbleMetrics(item, bubbleMaxWidth(context.width, item.delivery.outgoing), showSender);
         const auto caption = imageCaptionText(item);
         const auto hasCaption = !caption.isEmpty();
         const auto bubbleWidth = media.bubbleWidth;
@@ -4807,7 +4807,7 @@ BubbleGeometry computeBubbleGeometry(
             context.sameSenderBelow,
             result.tail);
 
-        const auto media = photoBubbleMetrics(item, kMaxBubbleWidth, showSender);
+        const auto media = photoBubbleMetrics(item, bubbleMaxWidth(context.width, item.delivery.outgoing), showSender);
         const auto caption = imageCaptionText(item);
         const auto hasCaption = !caption.isEmpty();
         const auto bubbleWidth = media.bubbleWidth;
@@ -6390,7 +6390,7 @@ int bubbleHeight(
 
     if (contentType(item) == ContentType::Image) {
         const auto showSender = showSenderName(item, context);
-        const auto media = photoBubbleMetrics(item, kMaxBubbleWidth, showSender);
+        const auto media = photoBubbleMetrics(item, bubbleMaxWidth(context.width, item.delivery.outgoing), showSender);
         const auto caption = imageCaptionText(item);
         const auto hasCaption = !caption.isEmpty();
         const auto bubbleWidth = media.bubbleWidth;
@@ -6478,7 +6478,7 @@ int bubbleHeight(
 
     if (contentType(item) == ContentType::Video) {
         const auto showSender = showSenderName(item, context);
-        const auto media = photoBubbleMetrics(item, kMaxBubbleWidth, showSender);
+        const auto media = photoBubbleMetrics(item, bubbleMaxWidth(context.width, item.delivery.outgoing), showSender);
         const auto bubbleWidth = media.bubbleWidth;
         const auto bubbleLeft = bubbleLeftFor(context, item.delivery.outgoing, bubbleWidth);
         const auto caption = imageCaptionText(item);
@@ -6610,7 +6610,7 @@ void paintImageMessage(
         context.sameSenderAbove,
         context.sameSenderBelow,
         imageTail);
-    const auto media = photoBubbleMetrics(item, kMaxBubbleWidth, showSender);
+    const auto media = photoBubbleMetrics(item, bubbleMaxWidth(context.width, item.delivery.outgoing), showSender);
     const auto caption = imageCaptionText(item);
     const auto hasCaption = !caption.isEmpty();
     const auto mediaPlacement = imageMediaPlacement(item, showSender, hasCaption);
@@ -6929,7 +6929,7 @@ void paintVideoMessage(
         context.sameSenderAbove,
         context.sameSenderBelow,
         videoTail);
-    const auto media = photoBubbleMetrics(item, kMaxBubbleWidth, showSender);
+    const auto media = photoBubbleMetrics(item, bubbleMaxWidth(context.width, item.delivery.outgoing), showSender);
     const auto caption = imageCaptionText(item);
     const auto hasCaption = !caption.isEmpty();
     const auto mediaPlacement = imageMediaPlacement(item, showSender, hasCaption);
@@ -8643,7 +8643,7 @@ QRect videoMediaRect(
     }
 
     const auto showSender = showSenderName(item, context);
-    const auto media = photoBubbleMetrics(item, kMaxBubbleWidth, showSender);
+    const auto media = photoBubbleMetrics(item, bubbleMaxWidth(context.width, item.delivery.outgoing), showSender);
     const auto bubbleWidth = media.bubbleWidth;
     const auto bubbleLeft = bubbleLeftFor(context, item.delivery.outgoing, bubbleWidth);
     const auto fwdHeight = forwardedHeaderHeight(

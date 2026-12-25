@@ -225,6 +225,8 @@ struct RoomSummary {
     SendState lastMessageSendState = SendState::Sent;
     quint64 memberCount = 0;
     bool canPinMessages = false;
+    bool canRedactOwn = false;
+    bool canRedactOther = false;
     int peerPresence = 0; // 0=offline, 1=online, 2=unavailable (DM rooms only)
     MembershipState membership = MembershipState::Join;
     QString inviterUserId;

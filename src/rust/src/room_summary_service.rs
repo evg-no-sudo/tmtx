@@ -57,6 +57,7 @@ pub(crate) enum CachePreviewOutcome {
     /// Newest previewable (non-deleted, non-system) message — drives the row's
     /// text, sender, timestamp, and send/outgoing state.
     Previewable {
+        event_id: String,
         text: String,
         sender: String,
         timestamp: SystemTime,
@@ -545,8 +546,27 @@ impl RoomSummaryService {
         let highlight_count = sdk_unread.highlight_count;
 
         // Try SDK's latest_event first, fall back to timeline cache.
-        let (mut last_text, mut last_sender, mut last_timestamp, last_event_outgoing) =
-            Self::extract_last_event(room).await;
+        let (
+            mut last_text,
+            mut last_sender,
+            mut last_timestamp,
+            last_event_outgoing,
+            mut preview_event_id,
+        ) = Self::extract_last_event(room).await;
+        let mut redacted_preview_id = None;
+        if let Some(items) = timeline_cache.get(&room_id) {
+            if let Some(deleted) = items.iter().rev().find(|item| {
+                item.is_deleted
+                    && (preview_event_id.as_deref() == Some(item.event_id.as_str())
+                        || last_text.is_empty())
+            }) {
+                redacted_preview_id = Some(deleted.event_id.clone());
+                preview_event_id = None;
+                last_text.clear();
+                last_sender.clear();
+                last_timestamp = UNIX_EPOCH;
+            }
+        }
         let mut is_outgoing = false;
         let mut is_last_service = false;
         let mut last_send_state = SendState::Sent;
@@ -554,12 +574,14 @@ impl RoomSummaryService {
             if let Some(items) = timeline_cache.get(&room_id) {
                 match Self::select_cached_preview(items) {
                     CachePreviewOutcome::Previewable {
+                        event_id,
                         text,
                         sender,
                         timestamp,
                         is_outgoing: outgoing,
                         send_state,
                     } => {
+                        preview_event_id = Some(event_id);
                         last_text = text;
                         last_sender = sender;
                         last_timestamp = timestamp;
@@ -600,11 +622,15 @@ impl RoomSummaryService {
         let member_count = room.joined_members_count();
 
         // Check if the current user can pin/unpin messages in this room.
-        let can_pin_messages = {
+        let (can_pin_messages, can_redact_own, can_redact_other) = {
             let own_uid = room.own_user_id().to_owned();
             match room.get_member_no_sync(&own_uid).await {
-                Ok(Some(member)) => member.can_pin_or_unpin_event(),
-                _ => false,
+                Ok(Some(member)) => (
+                    member.can_pin_or_unpin_event(),
+                    member.can_redact_own(),
+                    member.can_redact_other(),
+                ),
+                _ => (false, false, false),
             }
         };
 
@@ -648,6 +674,8 @@ impl RoomSummaryService {
             canonical_alias: room.canonical_alias().map(|alias| alias.to_string()),
             avatar_url,
             avatar_entity_id,
+            preview_event_id,
+            redacted_preview_id,
             last_event_text: last_text,
             last_event_sender: last_sender,
             last_event_timestamp: last_timestamp,
@@ -668,6 +696,8 @@ impl RoomSummaryService {
             last_event_send_state: last_send_state,
             member_count,
             can_pin_messages,
+            can_redact_own,
+            can_redact_other,
             peer_presence,
             membership: MembershipState::Join,
             inviter_user_id: String::new(),
@@ -756,6 +786,8 @@ impl RoomSummaryService {
             canonical_alias: room.canonical_alias().map(|a| a.to_string()),
             avatar_url,
             avatar_entity_id,
+            preview_event_id: None,
+            redacted_preview_id: None,
             last_event_text: if inviter_display_name.is_empty() {
                 String::from("Invitation")
             } else {
@@ -780,6 +812,8 @@ impl RoomSummaryService {
             last_event_send_state: SendState::Sent,
             member_count,
             can_pin_messages: false,
+            can_redact_own: false,
+            can_redact_other: false,
             peer_presence: 0,
             membership: MembershipState::Invite,
             inviter_user_id,
@@ -838,8 +872,8 @@ impl RoomSummaryService {
     }
 
     /// Extract last event info from the room's latest event value.
-    async fn extract_last_event(room: &Room) -> (String, String, SystemTime, bool) {
-        let default = (String::new(), String::new(), UNIX_EPOCH, false);
+    async fn extract_last_event(room: &Room) -> (String, String, SystemTime, bool, Option<String>) {
+        let default = (String::new(), String::new(), UNIX_EPOCH, false, None);
 
         // 0.18's Latest Event API returns an enum. NOTE: `Remote(_)` does NOT imply
         // a previewable message — the SDK considers some state events (e.g. the
@@ -862,7 +896,13 @@ impl RoomSummaryService {
 
         if let Some(text) = Self::extract_event_body(&event) {
             let sender_name = Self::resolve_sender_name(room, event.sender()).await;
-            return (text, sender_name, timestamp, is_outgoing);
+            return (
+                text,
+                sender_name,
+                timestamp,
+                is_outgoing,
+                Some(event.event_id().to_string()),
+            );
         }
         // Calls are room-specific activity worth surfacing (excluded from
         // extract_event_body); label them with the call's real timestamp.
@@ -872,6 +912,7 @@ impl RoomSummaryService {
                 String::new(),
                 timestamp,
                 false,
+                Some(event.event_id().to_string()),
             );
         }
         default
@@ -896,8 +937,13 @@ impl RoomSummaryService {
     /// pull older ones in and a later scan will find them).
     pub(crate) async fn scan_event_cache_for_preview(
         room: &Room,
-    ) -> Option<(String, String, SystemTime, bool)> {
-        let (event_cache, _drop_handles) = room.client().event_cache()?.room(room.room_id()).await.ok()?;
+    ) -> Option<(String, String, SystemTime, bool, String)> {
+        let (event_cache, _drop_handles) = room
+            .client()
+            .event_cache()?
+            .room(room.room_id())
+            .await
+            .ok()?;
         let events = event_cache.events().await.ok()?;
         for event in events.iter().rev() {
             let Ok(any) = event.raw().deserialize() else {
@@ -908,7 +954,13 @@ impl RoomSummaryService {
                 let timestamp = UNIX_EPOCH + Duration::from_millis(timestamp_ms);
                 let is_outgoing = any.sender() == room.own_user_id();
                 let sender_name = Self::resolve_sender_name(room, any.sender()).await;
-                return Some((text, sender_name, timestamp, is_outgoing));
+                return Some((
+                    text,
+                    sender_name,
+                    timestamp,
+                    is_outgoing,
+                    any.event_id().to_string(),
+                ));
             }
         }
         None
@@ -925,9 +977,16 @@ impl RoomSummaryService {
         sender: String,
         timestamp: SystemTime,
         is_outgoing: bool,
+        event_id: String,
     ) {
         let mut rooms = rooms_cache.write().await;
         if let Some(room) = rooms.iter_mut().find(|r| r.room_id == room_id) {
+            if !room.last_event_text.is_empty()
+                || room.redacted_preview_id.as_ref() == Some(&event_id)
+            {
+                return;
+            }
+            room.preview_event_id = Some(event_id);
             room.last_event_text = text;
             room.last_event_sender = sender;
             room.last_event_timestamp = timestamp;
@@ -970,8 +1029,42 @@ impl RoomSummaryService {
     /// previously computed preview keeps the last real message and sort position
     /// until a newer previewable message (or a reopen) supplies fresh data. A
     /// non-blank `fresh` always wins.
+    pub(crate) fn invalidate_preview(room: &mut RoomSummary, target: &str) -> bool {
+        if room
+            .preview_event_id
+            .as_deref()
+            .is_some_and(|id| id != target)
+        {
+            return false;
+        }
+        room.redacted_preview_id = Some(target.to_owned());
+        room.preview_event_id = None;
+        room.last_event_text.clear();
+        room.last_event_sender.clear();
+        room.last_event_timestamp = UNIX_EPOCH;
+        room.is_last_event_outgoing = false;
+        room.last_event_send_state = SendState::Sent;
+        true
+    }
+
     pub(crate) fn preserve_preview_if_blank(fresh: &mut RoomSummary, prior: &RoomSummary) {
+        // A late SDK snapshot or an empty timeline must not revive a redacted preview.
+        if let Some(target) = prior.redacted_preview_id.as_deref() {
+            if fresh.preview_event_id.as_deref() == Some(target) {
+                Self::invalidate_preview(fresh, target);
+            }
+            if fresh.redacted_preview_id.is_none() {
+                fresh.redacted_preview_id = Some(target.to_owned());
+            }
+        }
+        if fresh.redacted_preview_id.is_some()
+            && (prior.preview_event_id.is_none()
+                || prior.preview_event_id == fresh.redacted_preview_id)
+        {
+            return;
+        }
         if fresh.last_event_text.is_empty() && !prior.last_event_text.is_empty() {
+            fresh.preview_event_id.clone_from(&prior.preview_event_id);
             fresh.last_event_text = prior.last_event_text.clone();
             fresh.last_event_sender = prior.last_event_sender.clone();
             fresh.last_event_timestamp = prior.last_event_timestamp;
@@ -1031,6 +1124,7 @@ impl RoomSummaryService {
             }
             if let Some(preview) = Self::content_to_preview(&item.content) {
                 return CachePreviewOutcome::Previewable {
+                    event_id: item.event_id.clone(),
                     text: preview,
                     sender: item.sender.display_name.clone(),
                     timestamp: item.timestamp,
@@ -1577,6 +1671,7 @@ mod tests {
         assert_eq!(
             RoomSummaryService::select_cached_preview(&items),
             CachePreviewOutcome::Previewable {
+                event_id: "$e10".into(),
                 text: "hi".into(),
                 sender: "Alice".into(),
                 timestamp: UNIX_EPOCH + Duration::from_secs(10),
@@ -1704,6 +1799,8 @@ mod tests {
             canonical_alias: None,
             avatar_url: None,
             avatar_entity_id: String::new(),
+            preview_event_id: None,
+            redacted_preview_id: None,
             last_event_text: text.into(),
             last_event_sender: String::new(),
             last_event_timestamp: UNIX_EPOCH + Duration::from_secs(secs),
@@ -1724,6 +1821,8 @@ mod tests {
             last_event_send_state: SendState::Sent,
             member_count: 0,
             can_pin_messages: false,
+            can_redact_own: false,
+            can_redact_other: false,
             peer_presence: 0,
             membership: MembershipState::Join,
             inviter_user_id: String::new(),
@@ -1737,6 +1836,26 @@ mod tests {
     fn call_label_is_directional() {
         assert_eq!(RoomSummaryService::call_label(true), "Outgoing call");
         assert_eq!(RoomSummaryService::call_label(false), "Incoming call");
+    }
+
+    #[test]
+    fn deleted_preview_stays_hidden_across_late_refresh() {
+        let mut old = summary("!r:x", "gone", 21);
+        old.preview_event_id = Some("$gone".into());
+        let mut late = old.clone();
+        assert!(!RoomSummaryService::invalidate_preview(&mut old, "$other"));
+        assert_eq!(old.last_event_text, "gone");
+        assert!(RoomSummaryService::invalidate_preview(&mut old, "$gone"));
+        RoomSummaryService::preserve_preview_if_blank(&mut late, &old);
+        assert!(late.last_event_text.is_empty());
+        assert_eq!(late.last_event_timestamp, UNIX_EPOCH);
+        let disk = summary("!r:x", "gone", 21);
+        RoomSummaryService::preserve_preview_if_blank(&mut late, &disk);
+        assert!(late.last_event_text.is_empty());
+        let mut next = summary("!r:x", "new", 22);
+        next.preview_event_id = Some("$new".into());
+        RoomSummaryService::preserve_preview_if_blank(&mut next, &late);
+        assert_eq!(next.last_event_text, "new");
     }
 
     #[test]

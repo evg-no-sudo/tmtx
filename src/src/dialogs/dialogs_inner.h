@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QHash>
+#include <QSet>
 #include <QMap>
 #include <QPointer>
 #include <QVariantAnimation>
@@ -91,6 +92,7 @@ public:
     void appendSearchResults(const SearchPage &page);
     /// Clear search results and reset pagination state.
     void clearSearchResults();
+    void hideRedactedHits(const QString &roomId, const TimelineSlice &slice);
     /// Toggle in-chat message search mode and reserve top space for the banner.
     void setMessageSearchMode(bool active, int topInset = 0);
     /// Toggle the startup dialogs loading state.
@@ -104,6 +106,8 @@ public:
     /// Update the visible scroll viewport height for centered startup loading.
     void setViewportHeight(int height);
     /// Navigate to next/previous search result. Returns the selected index.
+    void setSearchFailed() { _searchFailed = true; update(); }
+    int searchResultTop(int index) const;
     int selectNextSearchResult();
     int selectPreviousSearchResult();
     /// Get current search result selection index (-1 if none).
@@ -200,6 +204,8 @@ private:
 
     // Search results mode (in-room message search).
     QVector<SearchHit> _searchResults;
+    QHash<QString, QSet<QString>> _hiddenSearchIds;
+    void filterRedactedHits();
     int _searchHoveredIndex = -1;
     int _searchSelectedIndex = -1;
     int _searchTotalApprox = 0;
@@ -209,6 +215,7 @@ private:
     bool _initialLoading = false;
     bool _initialLoadingPaintedOnce = false;
     bool _searchLoading = false;
+    bool _searchFailed = false;
     bool _searchResolved = false;
     bool _searchE2eeDisabled = false; // last page was empty: E2EE search off
     bool _searchIndexing = false;     // E2EE room still building its search index

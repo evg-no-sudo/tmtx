@@ -1210,16 +1210,41 @@ impl TimelineCacheService {
         }
 
         let room_key = room_id.to_string();
+        let mut removed = Vec::new();
         let (batch, fingerprint_updates) = {
             let guard = search_index_fingerprints.read().await;
             let mut batch = Vec::new();
             let mut fingerprint_updates = Vec::new();
             for item in converted.iter() {
-                if item.event_id.is_empty() {
+                if !item.event_id.starts_with('$')
+                    || item.transaction_id.as_deref() == Some(item.event_id.as_str())
+                {
                     continue;
                 }
+                if item.is_deleted {
+                    let key = (room_key.clone(), item.event_id.clone());
+                    if guard.get(&key) != Some(&0) {
+                        removed.push(key);
+                        fingerprint_updates.push((item.event_id.clone(), 0));
+                    }
+                    continue;
+                }
+                let media;
                 let body = match &item.content {
                     MessageContent::Text { body, .. } => body,
+                    MessageContent::Image {
+                        filename, caption, ..
+                    }
+                    | MessageContent::File {
+                        filename, caption, ..
+                    }
+                    | MessageContent::Video {
+                        filename, caption, ..
+                    } => {
+                        media =
+                            crate::search_index::media_search_text(filename, caption.as_deref());
+                        &media
+                    }
                     _ => continue,
                 };
                 let ts = item
@@ -1227,7 +1252,7 @@ impl TimelineCacheService {
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_secs() as i64;
-                let fingerprint = Self::search_index_fingerprint(item, body, ts);
+                let fingerprint = Self::search_index_fingerprint(item, body, ts).max(1);
                 let key = (room_key.clone(), item.event_id.clone());
                 if guard.get(&key) == Some(&fingerprint) {
                     continue;
@@ -1245,41 +1270,19 @@ impl TimelineCacheService {
             (batch, fingerprint_updates)
         };
         let mut indexed_batch = false;
-        if !batch.is_empty() {
-            // Index on a BLOCKING thread. index_batch is a synchronous SQLCipher FTS5
-            // write taken while holding the std::sync index mutex, so running it here
-            // stalled a tokio worker for its whole duration — exactly what the same
-            // call in search_backfill.rs guards against with its own spawn_blocking.
-            // This LIVE path is per timeline update, so a cold start (every encrypted
-            // room snapshotting at once, all serialized on that one mutex) starved the
-            // executor: a no-op yield_now measured 570ms, and every await in an
-            // unrelated room's open paid it — that room's event_cache() alone hit 5.3s
-            // despite the room being unencrypted and only 12 items long.
+        if !batch.is_empty() || !removed.is_empty() {
+            // Clone only the revocable writer. Readers never wait on a disk flush.
             let search_index = search_index.clone();
             let batch_ms = std::time::Instant::now();
             indexed_batch = tokio::task::spawn_blocking(move || {
-                let Ok(mut idx_guard) = search_index.lock() else {
+                let writer = search_index.lock().ok().and_then(|idx| idx.as_ref().map(|v| v.writer.clone()));
+                let Some(writer) = writer else { return false; };
+                if let Err(e) = writer.apply(&batch, &removed, false, None) {
+                    warn!("Search index batch failed: {e}");
                     return false;
-                };
-                // Borrow ends with this `map` so we can drop the connection in
-                // the error branch without a borrow conflict.
-                let result = idx_guard.as_ref().map(|idx| idx.index_batch(&batch));
-                match result {
-                    Some(Ok(_)) => true,
-                    Some(Err(e)) => {
-                        warn!("Search index batch insert failed: {e}");
-                        // The connection's file was moved/deleted out from under
-                        // it (DBMOVED); drop it so the next
-                        // ensure_search_index_open() reopens a fresh one instead
-                        // of failing on every future insert.
-                        *idx_guard = None;
-                        false
-                    }
-                    None => false,
                 }
-            })
-            .await
-            .unwrap_or(false);
+                true
+            }).await.unwrap_or(false);
             let ms = batch_ms.elapsed().as_millis();
             if ms > 100 {
                 tracing::info!(room = %room_id, ms, "live search index batch (now off-worker)");
