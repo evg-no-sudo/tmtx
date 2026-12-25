@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use std::{path::Path, process::Command};
+
+pub const DIR: &str = "/usr/lib/tmtx-rust-preview";
+pub const NAME: &str = "tmtx-rust-preview";
+pub const LIMIT: u64 = 128 * 1024 * 1024;
+
+pub fn version(text: &str) -> Option<[u32; 4]> {
+    let (main, rev) = text.split_once('-')?;
+    let nums: Vec<_> = main
+        .split('.')
+        .chain([rev])
+        .map(|s| {
+            if s.len() > 9
+                || !s.bytes().all(|c| c.is_ascii_digit())
+                || (s.len() > 1 && s.starts_with('0'))
+            {
+                return None;
+            }
+            s.parse::<u32>().ok()
+        })
+        .collect::<Option<_>>()?;
+    let parsed: [u32; 4] = nums.try_into().ok()?;
+    (parsed[3] > 0).then_some(parsed)
+}
+
+pub fn installed() -> Option<(String, String)> {
+    let data = std::fs::read_to_string(format!("{DIR}/target")).ok()?;
+    let (target, current) = data.trim().split_once(' ')?;
+    version(current)?;
+    matches!(target, "arch" | "24.04" | "26.04").then(|| (target.into(), current.into()))
+}
+
+pub fn filename(target: &str, v: &str) -> String {
+    if target == "arch" {
+        format!("{NAME}-{v}-x86_64.pkg.tar.zst")
+    } else {
+        format!("{NAME}_{v}-ubuntu{target}_amd64.deb")
+    }
+}
+
+pub fn verify(sig: &Path, package: &Path) -> bool {
+    Command::new("/usr/bin/gpgv")
+        .env_clear()
+        .arg("--keyring")
+        .arg(format!("{DIR}/release.gpg"))
+        .arg(sig)
+        .arg(package)
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn strict_versions() {
+        assert!(version("0.1.0-10") > version("0.1.0-9"));
+        for bad in [
+            "0.1.0-0",
+            "0.1-1",
+            "1.2.3-5.0",
+            "1.02.3-1",
+            "1.2.3-1/../",
+            "01.2.3-1",
+            "0.1.0-+1",
+        ] {
+            assert_eq!(version(bad), None);
+        }
+    }
+}

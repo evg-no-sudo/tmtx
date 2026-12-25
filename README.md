@@ -1,5 +1,13 @@
 # TMTX
 
+## Rust Preview
+
+Новая разработка ведётся на Rust. [Скачать Rust Preview 0.1.0-2](https://github.com/evg-no-sudo/tmtx/releases/tag/rust-v0.1.0-2) для Arch, CachyOS, Mint 22 и Mint 27. Перед входом прочитайте [ограничения и инструкцию](rust-ui/README.md). Клиент устанавливается отдельно от Qt.
+
+Из корня репозитория запустите `bash build-rust.sh`, затем `bash package-rust-mint.sh 2` или `bash package-rust-arch.sh 2`. Нужны актуальная стабильная версия Rust, Python 3, binutils, компилятор для нативных зависимостей, GnuPG, инструменты вашей системы для создания пакетов и desktop-file-utils для Mint. Это тестовая сборка в профиле dev. Результаты находятся в `release/rust/`.
+
+## Основной выпуск Qt
+
 Экспериментальный клиент Matrix для Arch Linux и CachyOS с KDE Plasma 6 Wayland. Основан на [TeleMatrix 1.0.0](https://github.com/gecka/TeleMatrix) и Matrix Rust SDK 0.21.0.
 
 [Скачать выпуск](https://github.com/evg-no-sudo/tmtx/releases/latest) · [Установка и обновления](ARCH.md) · [План развития](ROADMAP.md) · [Хранилище ключей и энергопотребление](KDE.md)

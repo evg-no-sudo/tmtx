@@ -1,0 +1,21 @@
+pkgname=tmtx-rust-preview
+pkgver=0.1.0
+pkgrel=@REL@
+pkgdesc='TMTX Rust Matrix client for test accounts'
+arch=(x86_64)
+license=('GPL-3.0-or-later')
+depends=(libsecret gnupg pacman polkit libarchive ca-certificates glibc gcc-libs libx11 libxcursor libxi libxrandr libxkbcommon libxkbcommon-x11 wayland libglvnd fontconfig)
+options=(!strip !debug !lto)
+source=(tmtx-rust-preview icon.png tmtx-rust-preview.desktop README.md LICENSE tmtx-install dev.tmtx.rustpreview.update.policy release.gpg)
+sha256sums=(@HASHES@)
+package() {
+    install -Dm755 tmtx-install "$pkgdir/usr/lib/$pkgname/install"
+    install -Dm644 release.gpg "$pkgdir/usr/lib/$pkgname/release.gpg"
+    install -Dm644 dev.tmtx.rustpreview.update.policy "$pkgdir/usr/share/polkit-1/actions/dev.tmtx.rustpreview.update.policy"
+    echo "arch $pkgver-$pkgrel" >"$pkgdir/usr/lib/$pkgname/target"
+    install -Dm755 "$pkgname" "$pkgdir/usr/bin/$pkgname"
+    install -Dm644 "$pkgname.desktop" "$pkgdir/usr/share/applications/$pkgname.desktop"
+    install -Dm644 icon.png "$pkgdir/usr/share/pixmaps/$pkgname.png"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,0 +1,1 @@
+libsecret-tools apt pkexec gpgv ca-certificates libc6 libgcc-s1 libx11-6 libxcursor1 libxi6 libxrandr2 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libegl1 libgl1 libglx0 libfontconfig1

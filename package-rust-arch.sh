@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+root=$PWD
+export PACKAGER="TMTX local test packages <build@tmtx.invalid>"
+rel=${1:?Specify a new positive pkgrel}
+[[ $rel =~ ^[1-9][0-9]*$ ]]
+repo=${RUST_PKG_DIR:-$root/release/rust}
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+file=tmtx-rust-preview-0.1.0-$rel-x86_64.pkg.tar.zst
+args=()
+if [[ -x deps/arch/usr/bin/makepkg ]]; then
+ export PATH="$root/deps/arch/usr/bin:$PATH" LD_LIBRARY_PATH="$root/deps/arch/usr/lib/x86_64-linux-gnu" LIBRARY="$root/deps/arch/usr/share/makepkg"
+ mkdir -p "$work/db"
+ export TMTX_PACMAN_DIR="$work" PACMAN="$work/pacman-local"
+ cat >"$PACMAN" <<'WRAP'
+#!/usr/bin/env bash
+exec pacman --config "$LIBRARY/../../../etc/pacman.conf" --dbpath "$TMTX_PACMAN_DIR/db" "$@"
+WRAP
+ chmod +x "$PACMAN"
+ args=(--config "$root/deps/arch/etc/makepkg.conf" --nodeps)
+fi
+cp "$repo/tmtx-rust-preview" rust-ui/icon.png packaging/mint/tmtx-rust-preview.desktop rust-ui/README.md rust-ui/LICENSE "$work/"
+cp "$repo/tmtx-install" packaging/rust/dev.tmtx.rustpreview.update.policy "$work/"
+gpg --batch --dearmor <packaging/arch/tmtx.asc >"$work/release.gpg"
+cd "$work"
+hashes=$(sha256sum tmtx-rust-preview icon.png tmtx-rust-preview.desktop README.md LICENSE tmtx-install dev.tmtx.rustpreview.update.policy release.gpg | awk '{printf "%s ",$1}')
+sed "s/@REL@/$rel/;s/@HASHES@/$hashes/" "$root/packaging/arch/PKGBUILD.rust.in" >PKGBUILD
+PKGEXT=.pkg.tar.zst makepkg --noconfirm "${args[@]}"
+if [[ -n ${TMTX_PACMAN_DIR:-} ]]; then
+ "$PACMAN" -Qip "$file"
+else
+ pacman -Qip "$file"
+fi
+bsdtar -xOf "$file" usr/bin/tmtx-rust-preview | cmp - tmtx-rust-preview
+sha256sum "$file" > "$file.sha256"
+cp "$file" "$file.sha256" "$repo/"
