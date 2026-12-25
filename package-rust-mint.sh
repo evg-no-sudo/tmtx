@@ -37,6 +37,7 @@ Maintainer: TMTX local builds <build@tmtx.invalid>
 Homepage: https://github.com/evg-no-sudo/tmtx
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: $deps
+Suggests: wl-clipboard
 Description: Experimental Matrix client for test accounts
  For Linux Mint $mint and Ubuntu $base ($suite).
 CONTROL

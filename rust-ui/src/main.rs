@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#![recursion_limit = "256"]
+mod actions;
 mod appearance;
+mod media;
 mod navigation;
 mod network;
 mod paste;
@@ -17,12 +20,23 @@ use network::{Id, Login, Message, Session, Update};
 use std::collections::{BTreeMap, BTreeSet};
 use zeroize::Zeroizing;
 
-const REACTIONS: [(&str, &str); 5] = [
+const REACTIONS: [(&str, &str); 16] = [
     ("👍", "Нравится"),
     ("❤️", "Сердце"),
     ("🔥", "Огонь"),
     ("😂", "Смешно"),
     ("👎", "Не нравится"),
+    ("🎉", "Ура"),
+    ("👏", "Браво"),
+    ("🙏", "Спасибо"),
+    ("😍", "Восторг"),
+    ("😢", "Грустно"),
+    ("🤔", "Думаю"),
+    ("😮", "Ого"),
+    ("💯", "Сто"),
+    ("✅", "Готово"),
+    ("🚀", "Ракета"),
+    ("🤝", "Согласен"),
 ];
 
 // Position = number of visible texts before a missing event. Equal positions
@@ -74,6 +88,10 @@ struct Archive {
 
 #[derive(Default)]
 struct Room {
+    rights: network::Rights,
+    pins: Vec<String>,
+    selected: BTreeSet<String>,
+    edits: BTreeMap<String, actions::Edit>,
     direct: bool,
     unread: u64,
     removed_during_load: BTreeSet<String>,
@@ -94,6 +112,10 @@ struct Room {
 
 #[derive(Default)]
 struct Preview {
+    prompt: Option<(Id, actions::Prompt)>,
+    media: media::Gallery,
+    working: bool,
+    progress: (usize, usize),
     paste: paste::Paste,
     appearance: appearance::Appearance,
     config: Option<std::path::PathBuf>,
@@ -223,6 +245,9 @@ impl Room {
                 Update::Reaction(_, id, target, key, user) => {
                     self.reactions.insert(id, (target, key, user));
                 }
+                Update::Edited(_, target, event, user, text, ts) => {
+                    self.edit(target, event, user, text, ts)
+                }
                 Update::Removed(_, id) => {
                     removed.insert(id);
                 }
@@ -230,6 +255,7 @@ impl Room {
             }
         }
         for id in &removed {
+            self.edits.retain(|e, edit| e != id && &edit.target != id);
             archive.missing.remove(id, &mut archive.messages);
             self.missing.remove(id, &mut self.messages);
         }
@@ -261,8 +287,8 @@ impl Room {
             .chain(&self.messages)
             .find(|m| m.id == event)
             .map(|m| {
-                let text: String = m
-                    .body
+                let text: String = self
+                    .body(m)
                     .lines()
                     .next()
                     .unwrap_or_default()
@@ -320,6 +346,7 @@ impl Preview {
                     direct: true,
                     messages: vec![
                         Message {
+                            media: None,
                             time: "10:38".into(),
                             id: "$demo0".into(),
                             sender: "Собеседник".into(),
@@ -327,6 +354,7 @@ impl Preview {
                             body: "Какой значок лучше видно в трее?".into(),
                         },
                         Message {
+                            media: None,
                             time: "10:39".into(),
                             id: "$demo1".into(),
                             sender: "Вы".into(),
@@ -334,6 +362,7 @@ impl Preview {
                             body: "Мне нравится бирюзовый. А тебе?".into(),
                         },
                         Message {
+                            media: None,
                             time: "10:46".into(),
                             id: "$demo2".into(),
                             sender: "Собеседник".into(),
@@ -347,6 +376,7 @@ impl Preview {
                     title: "Дизайн TMTX".into(),
                     unread: 2,
                     messages: vec![Message {
+                        media: None,
                         time: "10:37".into(),
                         id: "$demo3".into(),
                         sender: "Собеседник".into(),
@@ -370,6 +400,7 @@ impl Preview {
                 direct,
                 unread,
                 messages: vec![Message {
+                    media: None,
                     time: ["10:14", "09:52", "09:08", "08:48", "08:20"][app.rooms.len() - 2].into(),
                     id: format!("$demo{}", app.rooms.len() + 4),
                     sender: title.into(),
@@ -405,7 +436,7 @@ impl Preview {
                 continue;
             }
             for (j, msg) in room.visible().iter().enumerate() {
-                if msg.body.to_lowercase().contains(&q) {
+                if room.body(msg).to_lowercase().contains(&q) {
                     hits.push((i, j));
                 }
             }
@@ -432,6 +463,7 @@ impl Preview {
             }
         } else {
             room.messages.push(Message {
+                media: None,
                 time: chrono::Local::now().format("%H:%M").to_string(),
                 id: format!("$sent{}", room.messages.len()),
                 sender: self.me.clone(),
@@ -443,7 +475,37 @@ impl Preview {
 
     fn apply(&mut self, update: Update) {
         match update {
+            Update::Access(id, rights, pins) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.rights = rights;
+                    room.pins = pins;
+                }
+            }
+            Update::Progress(cur, total) => self.progress = (cur, total),
+            Update::Edited(id, target, event, user, text, ts) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.edit(target, event, user, text, ts);
+                }
+            }
+            Update::Bytes(id, event, bytes) => self.media.data(id, event, bytes),
+            Update::Downloaded(id, event, ok) => {
+                self.progress = (0, 0);
+                self.media.finished(id, event, ok, &mut self.notice);
+            }
+            Update::ActionDone(id, n, ok) => {
+                self.working = false;
+                self.progress = (0, 0);
+                if let Some(room) = self.by_id(&id) {
+                    room.selected.clear();
+                }
+                self.notice = if ok {
+                    format!("Готово · {n}")
+                } else {
+                    format!("Операция остановлена. Подтверждено: {n}. Проверьте чат и права.")
+                };
+            }
             Update::Uploaded(id, n) => {
+                self.progress = (0, 0);
                 self.notice = self.paste.complete(&id, n);
                 if n > 0 {
                     if let Some(room) = self.by_id(&id) {
@@ -475,7 +537,10 @@ impl Preview {
                     if relevant && text.is_none() {
                         room.reactions.retain(|_, (id, _, _)| id != &event);
                         if let Some(u) = update {
-                            if matches!(&*u, Update::Reaction(..) | Update::Removed(..)) {
+                            if matches!(
+                                &*u,
+                                Update::Reaction(..) | Update::Removed(..) | Update::Edited(..)
+                            ) {
                                 self.apply(*u);
                             }
                         }
@@ -555,6 +620,7 @@ impl Preview {
                 }
             }
             Update::Left(id) => {
+                self.media.clear(&id, None);
                 if self.nav.spaces.remove(&id).is_some() {
                     self.nav.refresh();
                 }
@@ -587,7 +653,11 @@ impl Preview {
                 self.apply(Update::Text(id, msg));
             }
             Update::Removed(id, event) => {
+                self.media.clear(&id, Some(&event));
                 if let Some(room) = self.by_id(&id) {
+                    room.edits
+                        .retain(|e, edit| e != &event && edit.target != event);
+                    room.selected.remove(&event);
                     if room.loading {
                         room.removed_during_load.insert(event.clone());
                     }
@@ -631,13 +701,15 @@ impl Preview {
         self.updater.show(ctx, self.settings);
         self.content(ctx);
         self.preferences(ctx);
+        self.action_dialog(ctx);
+        self.media.show(ctx, &mut self.notice);
         if let (Some(session), Some(room)) = (&self.session, self.rooms.get(self.current)) {
             self.paste.dialog(
                 ctx,
                 room.id.as_ref(),
                 &room.title,
                 session,
-                self.online && !self.stopping,
+                self.online && !self.stopping && !self.working && !self.media.busy(),
                 &mut self.notice,
             );
         }
@@ -725,6 +797,23 @@ impl Preview {
                         .is_some_and(|dialog| dialog.show(ui, c))
                     {
                         self.verification = None;
+                    }
+                    if self.working || self.media.busy() || self.paste.sending() {
+                        ui.horizontal_wrapped(|ui| {
+                            let (cur, total) = self.progress;
+                            if total > 0 {
+                                ui.add(
+                                    egui::ProgressBar::new(cur as f32 / total as f32)
+                                        .desired_width(140.)
+                                        .show_percentage(),
+                                );
+                            } else {
+                                ui.label("Передача…");
+                            }
+                            if ui.button("Остановить").clicked() {
+                                self.session.as_ref().unwrap().request(Command::Cancel);
+                            }
+                        });
                     }
                     if !self.notice.is_empty() {
                         ui.label(&self.notice);
@@ -905,6 +994,9 @@ impl Preview {
                     }
                 });
             });
+        let mut prompt = None;
+        let mut toggle = None;
+        let mut chosen = None;
         let mut reply_to = None;
         let mut reaction = None;
         egui::CentralPanel::default()
@@ -993,6 +1085,8 @@ impl Preview {
                     }
                 }
                 ui.separator();
+                actions::bar(ui,&mut self.rooms[self.current],&self.me,&mut prompt);
+                let room=&self.rooms[self.current];
                 ui.add_space(12.);
                 let jump = ui.memory_mut(|m| m.data.remove_temp::<usize>("jump".into()));
                 egui::ScrollArea::vertical()
@@ -1024,14 +1118,15 @@ impl Preview {
                                 egui::vec2(ui.available_width(), 0.),
                                 layout,
                                 |ui| {
+                                    let check=(!room.selected.is_empty()).then(||ui.allocate_space(egui::vec2(23.,23.)).1.center().x);
                                     let bubble = Frame::new()
                                         .fill(fill)
                                         .corner_radius(13)
                                         .inner_margin(12)
                                         .show(ui, |ui| {
                                             let limit=ui.available_width()*0.76;
-                                            let width=if msg.body.len()<=256 && msg.reply.is_none() && reactions.is_empty() && (!live || msg.sender==self.me || room.direct){
-                                                let text=ui.painter().layout_no_wrap(msg.body.clone(),egui::FontId::proportional(16.),c.ink);
+                                            let width=if msg.media.is_none() && room.body(msg).len()<=256 && msg.reply.is_none() && reactions.is_empty() && (!live || msg.sender==self.me || room.direct){
+                                                let text=ui.painter().layout_no_wrap(room.body(msg).into(),egui::FontId::proportional(16.),c.ink);
                                                 (text.size().x+2.).max(60.).min(limit)
                                             }else{limit};
                                             ui.set_max_width(width);
@@ -1054,17 +1149,20 @@ impl Preview {
                                                         }
                                                     }
                                                 }
+                                                if let Some(id)=&room.id{self.media.inline(ui,id,msg,&mut chosen);}
                                                 ui.add(
                                                     egui::Label::new(
-                                                        RichText::new(&msg.body)
+                                                        RichText::new(room.body(msg))
                                                             .color(c.ink)
                                                             .size(16.),
                                                     )
-                                                    .wrap(),
+                                                    .selectable(true).wrap(),
                                                 );
+                                                if room.edited(msg).is_some(){ui.small("изменено");}
                                                 if !reactions.is_empty() {
                                                     ui.horizontal_wrapped(|ui| {
                                                         for (key, users) in &reactions {
+                                                            if let Some(i)=REACTIONS.iter().position(|(k,_)|k==key){ui.add(actions::reaction_icon(ui.ctx(),i));}
                                                             ui.strong(format!(
                                                                 "{}  {}",
                                                                 reaction_label(key),
@@ -1086,6 +1184,11 @@ impl Preview {
                                             })
                                             .inner
                                         });
+                                    if let Some(x)=check{
+                                        let rect=egui::Rect::from_center_size(egui::pos2(x,bubble.response.rect.center().y),egui::vec2(23.,23.));
+                                        let mut checked=room.selected.contains(&msg.id);
+                                        if ui.put(rect,egui::Checkbox::without_text(&mut checked)).changed(){toggle=Some(msg.id.clone());}
+                                    }
                                     (bubble.response, bubble.inner)
                                 },
                             );
@@ -1108,22 +1211,23 @@ impl Preview {
                                             ui.close();
                                         }
                                         if ui.button("Копировать текст").clicked() {
-                                            ui.ctx().copy_text(msg.body.clone());
+                                            ui.ctx().copy_text(room.body(msg).into());
                                             ui.close();
+                                        }
+                                        if live{
+                                            actions::menu(ui,room,msg,&self.me,&mut prompt,&mut toggle);
+                                            if msg.media.as_ref().is_some_and(|m|m.image)&&ui.button("Копировать изображение").clicked(){chosen=Some((msg.id.clone(),media::Goal::Copy));ui.close();}
                                         }
                                         ui.label("Реакции передаются без шифрования.");
                                         ui.add_enabled_ui(!room.reacting, |ui| {
                                             ui.horizontal_wrapped(|ui| {
-                                                for (key, label) in REACTIONS {
+                                                for (i,(key, label)) in REACTIONS.into_iter().enumerate() {
                                                     let own =
                                                         room.own_reaction(&msg.id, key, &self.me);
-                                                    if ui
-                                                        .selectable_label(own.is_some(), label)
-                                                        .on_hover_text(if own.is_some() {
-                                                            "Снять реакцию"
-                                                        } else {
-                                                            "Поставить реакцию"
-                                                        })
+                                                    let icon=actions::reaction_icon(ui.ctx(),i);
+                                                    let button=if i==0{egui::Button::image_and_text(icon,label)}else{egui::Button::image(icon)};
+                                                    if ui.add(button.selected(own.is_some()))
+                                                        .on_hover_text(if own.is_some(){format!("Снять · {label}")}else{label.into()})
                                                         .clicked()
                                                     {
                                                         reaction = Some((
@@ -1195,6 +1299,27 @@ impl Preview {
                     });
             });
         let room = &mut self.rooms[self.current];
+        if let Some(id) = &room.id {
+            if let Some(p) = prompt {
+                self.prompt = Some((id.clone(), p));
+            }
+            if let Some(e) = toggle {
+                if !room.selected.remove(&e) {
+                    room.selected.insert(e);
+                }
+            }
+            if let Some((event, goal)) = chosen {
+                if let (Some(session), Some(msg)) =
+                    (&self.session, room.visible().iter().find(|m| m.id == event))
+                {
+                    if !self.paste.busy() && !self.working && !self.media.busy() {
+                        self.media.begin(id, msg, goal, session);
+                    } else if goal != media::Goal::Inline {
+                        self.notice = "Дождитесь окончания передачи или остановите её.".into();
+                    }
+                }
+            }
+        }
         if let Some(target) = reply_to {
             room.reply = Some(target);
             ctx.memory_mut(|m| m.data.insert_temp("focus-draft".into(), true));
@@ -1299,6 +1424,7 @@ mod tests {
         let id = Id::try_from("!r:example.org").unwrap();
         p.apply(Update::Room(id.clone(), "Room".into()));
         let msg = |n: &str| Message {
+            media: None,
             time: "12:00".into(),
             id: n.into(),
             sender: "@a:example.org".into(),
@@ -1360,6 +1486,7 @@ mod tests {
         p.apply(Update::Text(
             id.clone(),
             Message {
+                media: None,
                 time: "12:00".into(),
                 id: "$m".into(),
                 sender: "a".into(),

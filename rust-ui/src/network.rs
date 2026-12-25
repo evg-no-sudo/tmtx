@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod jobs;
 use crate::profile::{Mode, Profile};
 use crate::retry::Queue;
 use crate::verification;
 use eframe::egui;
 use futures_util::StreamExt;
+pub use jobs::{Action, Job, Media, Rights};
 use matrix_sdk::{
     Client, RoomState,
     config::{RequestConfig, SyncSettings},
@@ -51,6 +53,7 @@ pub fn server(input: &str) -> Option<String> {
 
 #[derive(Clone)]
 pub struct Message {
+    pub media: Option<Box<Media>>,
     pub time: String,
     pub id: String,
     pub sender: String,
@@ -82,6 +85,8 @@ pub struct Upload {
     pub dimensions: Option<(u32, u32)>,
 }
 pub enum Command {
+    Job(Id, Job),
+    Cancel,
     Upload(Id, Vec<Upload>),
     Verify,
     Logout,
@@ -93,6 +98,12 @@ pub enum Command {
 }
 
 pub enum Update {
+    Progress(usize, usize),
+    Bytes(Id, String, Vec<u8>),
+    Downloaded(Id, String, bool),
+    ActionDone(Id, usize, bool),
+    Access(Id, Rights, Vec<String>),
+    Edited(Id, String, String, String, String, u64),
     Uploaded(Id, usize),
     Space(Id, String, Vec<Id>),
     Flags(Id, bool, u64),
@@ -230,6 +241,15 @@ async fn connect(login: Login, profile: &mut Option<Profile>) -> Option<Client> 
         builder
     };
     let client = builder.build().await.ok()?;
+    let policy = matrix_sdk::media::MediaRetentionPolicy::new()
+        .with_max_cache_size(Some(128 * 1024 * 1024))
+        .with_max_file_size(Some(25 * 1024 * 1024));
+    client
+        .media()
+        .set_media_retention_policy(policy)
+        .await
+        .ok()?;
+    client.media().clean().await.ok()?;
     if let Some((_, session)) = saved {
         client
             .matrix_auth()
@@ -359,10 +379,15 @@ async fn send(client: &Client, id: &Id, text: &str, reply: Option<&str>) -> Opti
     Some(sent.response.event_id.to_string())
 }
 
-async fn upload(client: &Client, id: &Id, files: Vec<Upload>, post: &impl Fn(Update)) {
+async fn upload(
+    client: &Client,
+    id: &Id,
+    files: &[Upload],
+    done: &std::cell::Cell<usize>,
+    post: &impl Fn(Update),
+) -> Option<()> {
     use matrix_sdk::attachment::{AttachmentConfig, AttachmentInfo, BaseFileInfo, BaseImageInfo};
-    let mut sent = 0;
-    for file in files {
+    for file in files.iter().cloned() {
         let size = u32::try_from(file.data.len()).ok().map(Into::into);
         let info = match file.dimensions {
             Some((w, h)) => AttachmentInfo::Image(BaseImageInfo {
@@ -375,36 +400,32 @@ async fn upload(client: &Client, id: &Id, files: Vec<Upload>, post: &impl Fn(Upd
         };
         let request = async {
             let room = encrypted_room(client, id).await?;
-            room.send_attachment(
-                file.name.clone(),
-                &file.mime,
-                std::sync::Arc::unwrap_or_clone(file.data),
-                AttachmentConfig::new().info(info),
-            )
-            .await
-            .ok()
+            let progress =
+                matrix_sdk::SharedObservable::<matrix_sdk::TransmissionProgress>::default();
+            let mut rx = progress.subscribe();
+            let fut = std::future::IntoFuture::into_future(
+                room.send_attachment(
+                    file.name.clone(),
+                    &file.mime,
+                    std::sync::Arc::unwrap_or_clone(file.data),
+                    AttachmentConfig::new().info(info),
+                )
+                .with_send_progress_observable(progress),
+            );
+            tokio::pin!(fut);
+            let mut last = 0;
+            loop {
+                tokio::select! {
+                    Some(p)=rx.next()=>{if p.current>=last+65536{last=p.current;post(Update::Progress(p.current,p.total));}},
+                    result=&mut fut=>break result.ok()
+                }
+            }
         };
-        let Ok(Some(response)) = timeout(Duration::from_secs(120), request).await else {
-            break;
-        };
-        let prefix = if file.dimensions.is_some() {
-            "Изображение"
-        } else {
-            "Файл"
-        };
-        post(Update::Text(
-            id.clone(),
-            Message {
-                time: chrono::Local::now().format("%H:%M").to_string(),
-                id: response.event_id.to_string(),
-                sender: client.user_id().unwrap().to_string(),
-                body: format!("{prefix} · {}", file.name),
-                reply: None,
-            },
-        ));
-        sent += 1;
+        let response = timeout(Duration::from_secs(120), request).await.ok()??;
+        let _ = response;
+        done.set(done.get() + 1);
     }
-    post(Update::Uploaded(id.clone(), sent));
+    Some(())
 }
 
 async fn fetch_history(
@@ -489,7 +510,11 @@ async fn run(
         // Keep sync, send and logout responsive while fetching old keys or events.
         let mut retrieval: Option<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + '_>>> =
             None;
-        let mut transfer = None;
+        let completed = std::cell::Cell::new(0);
+        let mut transfer: Option<std::pin::Pin<Box<dyn std::future::Future<Output = bool> + '_>>> =
+            None;
+        let mut active: Option<(Id, std::rc::Rc<Job>)> = None;
+
         'session: loop {
             let next = settings.clone();
             let pause = delay;
@@ -520,14 +545,28 @@ async fn run(
                     () = async { if let Some(task)=retrieval.as_mut(){task.await} }, if retrieval.is_some()=>{
                         retrieval=None;
                     },
-                    ()=async {if let Some(task)=transfer.as_mut(){task.await}}, if transfer.is_some()=>{transfer=None;},
+                    ok=async {transfer.as_mut().unwrap().as_mut().await}, if transfer.is_some()=>{
+                        transfer=None;
+                        if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),ok,post);}
+                    },
                     cmd = rx.recv() => {
+                        let cmd=match cmd{Some(Command::Upload(id,files))=>Some(Command::Job(id,Job::Upload(files))),other=>other};
                         let (id, body, reply) = match cmd {
-                            Some(Command::Upload(id,files))=>{
-                                if transfer.is_some(){post(Update::Uploaded(id,0));}
+                            Some(Command::Upload(..))=>unreachable!(),
+                            Some(Command::Cancel)=>{
+                                transfer=None;
+                                if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),false,post);}
+                                continue;
+                            }
+                            Some(Command::Job(id,job))=>{
+                                if transfer.is_some(){jobs::finish(&id,&job,0,false,post);}
                                 else{
                                     let client=&client;
-                                    transfer=Some(Box::pin(async move {upload(client,&id,files,post).await;}));
+                                    let job=std::rc::Rc::new(job);
+                                    active=Some((id.clone(),job.clone()));
+                                    completed.set(0);
+                                    let completed=&completed;
+                                    transfer=Some(Box::pin(async move {matches!(timeout(Duration::from_secs(180),jobs::execute(client,&id,&job,completed,post)).await,Ok(Some(())))}));
                                 }
                                 continue;
                             }
@@ -567,6 +606,7 @@ async fn run(
                         };
                         match timeout(Duration::from_secs(40), send(&client, &id, &body, reply.as_deref())).await {
                             Ok(Some(event)) => post(Update::Sent(id, Message {
+                                media:None,
                                 time:chrono::Local::now().format("%H:%M").to_string(), id: event, sender: me.clone(), body, reply,
                             })),
                             _ => post(Update::Failed(id)),
@@ -629,6 +669,11 @@ async fn run(
                     .map(|n| n.to_string())
                     .unwrap_or_else(|_| id.to_string());
                 post(Update::Room(id.clone(), title));
+                post(Update::Access(
+                    id.clone(),
+                    jobs::rights(&room).await,
+                    jobs::status(&room),
+                ));
                 post(Update::Flags(
                     id.clone(),
                     room.direct_targets_length() > 0,
@@ -746,19 +791,54 @@ pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Upd
         Like::RoomMessage(SyncRoomMessageEvent::Original(msg)) if encrypted => {
             let reply = match msg.content.relates_to {
                 Some(Relation::Reply(r)) => Some(r.in_reply_to.event_id.to_string()),
-                Some(Relation::Replacement(_)) => return,
+                Some(Relation::Replacement(edit)) => {
+                    if let MessageType::Text(t) = edit.new_content.msgtype {
+                        post(Update::Edited(
+                            id.clone(),
+                            edit.event_id.to_string(),
+                            msg.event_id.to_string(),
+                            msg.sender.to_string(),
+                            t.body,
+                            msg.origin_server_ts.get().into(),
+                        ));
+                    }
+                    return;
+                }
                 _ => None,
             };
             {
-                let body = match msg.content.msgtype {
-                    MessageType::Text(t) => t.body,
-                    MessageType::Image(t) => format!("Изображение · {}", t.body),
-                    MessageType::File(t) => format!("Файл · {}", t.body),
+                let (body, media) = match msg.content.msgtype {
+                    MessageType::Text(t) => (t.body, None),
+                    MessageType::Image(t) => {
+                        let name = t.filename.unwrap_or(t.body);
+                        (
+                            format!("Изображение · {name}"),
+                            Some(Box::new(Media {
+                                name,
+                                source: t.source,
+                                image: true,
+                                size: t.info.and_then(|i| i.size).map(u64::from),
+                            })),
+                        )
+                    }
+                    MessageType::File(t) => {
+                        let name = t.filename.unwrap_or(t.body);
+                        (
+                            format!("Файл · {name}"),
+                            Some(Box::new(Media {
+                                name,
+                                source: t.source,
+                                image: false,
+                                size: t.info.and_then(|i| i.size).map(u64::from),
+                            })),
+                        )
+                    }
                     _ => return,
                 };
                 post(Update::Text(
                     id.clone(),
                     Message {
+                        media,
                         time: chrono::DateTime::from_timestamp_millis(u64::from(
                             msg.origin_server_ts.get(),
                         )

@@ -5,6 +5,7 @@ pkgdesc='TMTX Rust Matrix client for test accounts'
 arch=(x86_64)
 license=('GPL-3.0-or-later')
 depends=(libsecret gnupg pacman polkit libarchive ca-certificates glibc gcc-libs libx11 libxcursor libxi libxrandr libxkbcommon libxkbcommon-x11 wayland libglvnd fontconfig)
+optdepends=('wl-clipboard: Clipboard fallback for Wayland without XWayland or data-control')
 options=(!strip !debug !lto)
 source=(tmtx-rust-preview icon.png tmtx-rust-preview.desktop README.md LICENSE tmtx-install dev.tmtx.rustpreview.update.policy release.gpg)
 sha256sums=(@HASHES@)

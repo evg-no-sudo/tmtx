@@ -357,7 +357,7 @@ impl Preview {
                                             format!(
                                                 "{}{}",
                                                 if m.sender == self.me { "Вы: " } else { "" },
-                                                m.body
+                                                room.body(m)
                                                     .lines()
                                                     .next()
                                                     .unwrap_or("")
@@ -405,7 +405,10 @@ impl Preview {
                             }
                             for (i, j) in hits {
                                 ui.colored_label(c.accent, &self.rooms[i].title);
-                                if ui.link(&self.rooms[i].visible()[j].body).clicked() {
+                                if ui
+                                    .link(self.rooms[i].body(&self.rooms[i].visible()[j]))
+                                    .clicked()
+                                {
                                     self.current = i;
                                     self.query.clear();
                                     ui.memory_mut(|m| m.data.insert_temp("jump".into(), j));

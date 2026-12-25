@@ -171,6 +171,7 @@ fn older_pages_preserve_live_events_and_draft() {
         Update::Text(
             id.clone(),
             Message {
+                media: None,
                 time: "12:00".into(),
                 id: format!("$e{n}"),
                 sender: "@a:example.org".into(),
@@ -332,6 +333,7 @@ fn late_keys_preserve_order_and_respect_redactions() {
         Update::Text(
             id.clone(),
             Message {
+                media: None,
                 time: "12:00".into(),
                 id: event.into(),
                 body: event.into(),
@@ -401,6 +403,7 @@ fn missing_banner_disappears_when_live_text_arrives() {
             Some(Box::new(Update::Text(
                 id,
                 Message {
+                    media: None,
                     time: "12:00".into(),
                     id: "$m".into(),
                     body: "Получили ключ".into(),
@@ -436,6 +439,7 @@ fn redactions_win_over_an_inflight_history_page() {
             Update::Text(
                 id.clone(),
                 Message {
+                    media: None,
                     time: "12:00".into(),
                     id: "$visible".into(),
                     sender: "a".into(),
@@ -646,6 +650,7 @@ fn reaction_survives_until_late_key_but_not_after_redaction() {
         Some(Box::new(Update::Text(
             id.clone(),
             Message {
+                media: None,
                 time: "10:00".into(),
                 id: "$m".into(),
                 body: "ok".into(),
@@ -712,4 +717,54 @@ fn attachments_require_explicit_confirmation_and_keep_the_draft() {
         s.settle();
         assert_eq!(s.app.rooms[0].draft, "черновик");
     }
+}
+
+#[test]
+fn edits_follow_sender_and_redactions() {
+    let mut p = Preview::demo();
+    let id = p.rooms[0].id.clone().unwrap();
+    let body = |p: &Preview| p.rooms[0].body(&p.rooms[0].messages[1]).to_owned();
+    let initial = body(&p);
+    for (event, who, text, ts) in [
+        ("$1", "Вы", "правка", 1),
+        ("$2", "Собеседник", "подмена", 3),
+        ("$3", "Вы", "новый", 2),
+    ] {
+        p.apply(Update::Edited(
+            id.clone(),
+            "$demo1".into(),
+            event.into(),
+            who.into(),
+            text.into(),
+            ts,
+        ));
+    }
+    assert_eq!(body(&p), "новый");
+    p.apply(Update::Removed(id.clone(), "$3".into()));
+    assert_eq!(body(&p), "правка");
+    p.apply(Update::Removed(id, "$1".into()));
+    assert_eq!(body(&p), initial);
+}
+
+#[test]
+fn mixed_selection_respects_permission_changes() {
+    let mut s = Screen::new(1000., 700.);
+    let (session, mut commands) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    let room = &mut s.app.rooms[0];
+    room.selected = BTreeSet::from(["$demo0".into(), "$demo1".into()]);
+    room.rights.own = true;
+    s.settle();
+    s.find("Выбрано: 2");
+    s.find("Переслать");
+    assert!(!s.text.iter().any(|(t, _)| t == "Удалить"));
+    s.app.rooms[0].rights.others = true;
+    s.settle();
+    s.left("Удалить");
+    s.settle();
+    assert!(s.app.prompt.is_some());
+    assert!(commands.try_recv().is_err());
+    s.left("Отмена");
+    assert!(commands.try_recv().is_err());
 }

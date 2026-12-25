@@ -118,10 +118,95 @@ enum Contents {
     Text(String),
     Items(Vec<Item>),
 }
+// Some Wayland compositors expose neither data-control nor an X11 bridge.
+// Only invoked on an explicit paste, off the UI thread.
+fn wayland_read(mime: &str) -> Option<Vec<u8>> {
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("/usr/bin/timeout")
+        .args([
+            "-k",
+            "1",
+            "4",
+            "/usr/bin/wl-paste",
+            "--no-newline",
+            "--type",
+            mime,
+        ])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let mut data = Vec::new();
+    let result = child
+        .stdout
+        .take()?
+        .take(LIMIT as u64 + 1)
+        .read_to_end(&mut data);
+    let status = child.wait().ok()?;
+    (status.success() && result.is_ok() && !data.is_empty()).then_some(data)
+}
+
+fn uri_files(list: &str) -> Result<Contents> {
+    let paths = list
+        .lines()
+        .filter(|s| !s.is_empty() && !s.starts_with('#'))
+        .map(|s| {
+            let url = url::Url::parse(s).map_err(|_| INVALID)?;
+            if url.scheme() != "file" || url.query().is_some() || url.fragment().is_some() {
+                return Err(INVALID);
+            }
+            url.to_file_path().map_err(|_| INVALID)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    files(paths).map(Contents::Items)
+}
+
+fn wayland_clipboard(text: Option<String>) -> Result<Contents> {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        if let Some(data) = wayland_read("text/uri-list") {
+            return uri_files(std::str::from_utf8(&data).map_err(|_| INVALID)?);
+        }
+        if let Some(data) = wayland_read("image/png") {
+            let image = item("Снимок.png".into(), data, None)?;
+            if image.file.mime != mime::IMAGE_PNG {
+                return Err(IMAGE);
+            }
+            return Ok(Contents::Items(vec![image]));
+        }
+        if text.is_none() {
+            if let Some(data) = wayland_read("text/plain") {
+                if data.len() > LIMIT {
+                    return Err(LARGE);
+                }
+                return String::from_utf8(data)
+                    .map(Contents::Text)
+                    .map_err(|_| INVALID);
+            }
+        }
+    }
+    text.map(Contents::Text).ok_or("Буфер обмена недоступен.")
+}
+
+#[test]
+fn uri_list_accepts_local_files_only() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("файл 1.txt");
+    std::fs::write(&p, b"data").unwrap();
+    assert!(
+        uri_files(&format!(
+            "# list\r\n{}\r\n",
+            url::Url::from_file_path(p).unwrap()
+        ))
+        .is_ok()
+    );
+    assert!(uri_files("file://remote/tmp/file").is_err());
+    assert!(uri_files("https://example.org").is_err());
+}
 fn clipboard(text: Option<String>) -> Result<Contents> {
     let mut cb = match arboard::Clipboard::new() {
         Ok(c) => c,
-        Err(_) => return text.map(Contents::Text).ok_or("Буфер обмена недоступен."),
+        Err(_) => return wayland_clipboard(text),
     };
     if let Ok(paths) = cb.get().file_list() {
         if !paths.is_empty() {
@@ -153,6 +238,9 @@ pub struct Paste {
     failed: bool,
 }
 impl Paste {
+    pub fn sending(&self) -> bool {
+        self.sending
+    }
     pub fn busy(&self) -> bool {
         self.sending || self.reading.is_some()
     }
@@ -414,5 +502,23 @@ mod tests {
         assert_eq!(p.pending.as_ref().unwrap().1.len(), 1);
         assert_eq!(p.pending.as_ref().unwrap().1[0].file.name, "two");
         assert!(!p.sending);
+    }
+}
+
+pub fn prepare(name: String, bytes: Vec<u8>) -> Option<Upload> {
+    item(name, bytes, None).ok().map(|it| it.file)
+}
+pub fn safe_name(name: &str) -> String {
+    let name = name.rsplit(['/', '\\']).next().unwrap_or_default().trim();
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.len() > 180
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+    {
+        "attachment.bin".into()
+    } else {
+        name.into()
     }
 }
