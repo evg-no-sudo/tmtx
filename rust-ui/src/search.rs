@@ -16,7 +16,12 @@ pub struct Hit {
     pub time: String,
 }
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+type Reply<T> = tokio::sync::oneshot::Sender<T>;
 enum Work {
+    Enabled(Reply<bool>),
+    Enable(bool),
+    Cursor(Id, Reply<Option<Option<String>>>),
+    Page(Id, Vec<Update>, Option<Option<String>>, Reply<()>),
     Put(Hit, String, u64, bool),
     Remove(Id, String),
     Forget(Id),
@@ -41,7 +46,9 @@ impl Index {
         CREATE INDEX IF NOT EXISTS by_room ON docs(room);
         CREATE TABLE IF NOT EXISTS terms(word BLOB,doc INTEGER REFERENCES docs ON DELETE CASCADE,PRIMARY KEY(word,doc)) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS by_doc ON terms(doc);
-        CREATE TABLE IF NOT EXISTS gone(room BLOB,event BLOB PRIMARY KEY);")?;
+        CREATE TABLE IF NOT EXISTS progress(room BLOB PRIMARY KEY,data BLOB);
+ CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY,value INTEGER);
+ CREATE TABLE IF NOT EXISTS gone(room BLOB,event BLOB PRIMARY KEY);")?;
         let key = Zeroizing::new(blake3::derive_key("TMTX search payload v1", secret));
         Ok(Self {
             db,
@@ -77,8 +84,12 @@ impl Index {
                 )
                 .map_err(|_| "seal")?,
         );
-        let tx = self.db.unchecked_transaction()?;
-        tx.execute(
+        let tx = self
+            .db
+            .is_autocommit()
+            .then(|| self.db.unchecked_transaction())
+            .transpose()?;
+        self.db.execute(
             "INSERT INTO docs(room,target,event,author,ts,editable,data) VALUES(?,?,?,?,?,?,?)",
             params![
                 room,
@@ -90,20 +101,28 @@ impl Index {
                 sealed
             ],
         )?;
-        let row = tx.last_insert_rowid();
-        let lower = h.body.to_lowercase().chars().collect::<Vec<_>>();
-        let mut stmt = tx.prepare_cached("INSERT OR IGNORE INTO terms VALUES(?,?)")?;
+        let row = self.db.last_insert_rowid();
+        let lower = h.body.to_lowercase();
+        let mut stmt = self
+            .db
+            .prepare_cached("INSERT OR IGNORE INTO terms VALUES(?,?)")?;
         // Long bodies use a common fallback bucket to bound write amplification.
-        if lower.len() > 4096 {
+        if lower.chars().take(4097).count() > 4096 {
             stmt.execute(params![&[] as &[u8], row])?;
         } else {
-            for gram in lower.windows(3) {
-                let word = self.tag("term", &gram.iter().collect::<String>());
+            let boundaries = lower
+                .char_indices()
+                .map(|(i, _)| i)
+                .chain(std::iter::once(lower.len()));
+            for (start, end) in boundaries.clone().zip(boundaries.skip(3)) {
+                let word = self.tag("term", &lower[start..end]);
                 stmt.execute(params![&word[..16], row])?;
             }
         }
         drop(stmt);
-        tx.commit()?;
+        if let Some(tx) = tx {
+            tx.commit()?;
+        }
         Ok(())
     }
     fn find(&self, q: &str, rooms: &[Id]) -> Result<Vec<Hit>> {
@@ -161,28 +180,112 @@ impl Index {
         }
         Ok(hits)
     }
+    // A missing row starts at the newest page. Encrypted JSON null means finished.
+    fn cursor(&self, r: &Id) -> Result<Option<Option<String>>> {
+        use rusqlite::OptionalExtension;
+        let data: Option<Vec<u8>> = self
+            .db
+            .query_row(
+                "SELECT data FROM progress WHERE room=?",
+                [self.tag("room", r.as_str())],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(data) = data else { return Ok(None) };
+        let (nonce, body) = data.split_at_checked(24).ok_or("short cursor")?;
+        let raw = Zeroizing::new(
+            self.cipher
+                .decrypt(
+                    nonce.try_into().map_err(|_| "nonce")?,
+                    Payload {
+                        msg: body,
+                        aad: &self.tag("progress", r.as_str()),
+                    },
+                )
+                .map_err(|_| "cursor")?,
+        );
+        Ok(Some(serde_json::from_slice(&raw)?))
+    }
+    fn checkpoint(&self, r: &Id, next: Option<String>) -> Result<()> {
+        let raw = Zeroizing::new(serde_json::to_vec(&next)?);
+        let nonce = random::<24>()?;
+        let mut data = nonce.to_vec();
+        data.extend(
+            self.cipher
+                .encrypt(
+                    (&nonce).into(),
+                    Payload {
+                        msg: &raw,
+                        aad: &self.tag("progress", r.as_str()),
+                    },
+                )
+                .map_err(|_| "cursor")?,
+        );
+        self.db.execute(
+            "INSERT OR REPLACE INTO progress VALUES(?,?)",
+            params![self.tag("room", r.as_str()), data],
+        )?;
+        Ok(())
+    }
     fn apply(&self, w: Work) -> Result<Option<Update>> {
         match w {
+            Work::Enabled(reply) => {
+                let _ = reply.send(self.db.query_row(
+                    "SELECT COALESCE((SELECT value FROM preferences WHERE key='auto'),1)",
+                    [],
+                    |row| row.get(0),
+                )?);
+            }
+            Work::Enable(on) => {
+                self.db
+                    .execute("INSERT OR REPLACE INTO preferences VALUES('auto',?)", [on])?;
+            }
+            Work::Cursor(r, reply) => {
+                let _ = reply.send(self.cursor(&r)?);
+            }
+            Work::Page(r, items, next, reply) => {
+                let tx = self.db.unchecked_transaction()?;
+                for u in &items {
+                    if let Some(work) = Worker::document(u) {
+                        self.apply(work)?;
+                    }
+                }
+                if let Some(token) = next {
+                    self.checkpoint(&r, token)?;
+                }
+                tx.commit()?;
+                let _ = reply.send(());
+            }
             Work::Put(h, e, t, editable) => self.put(h, &e, t, editable)?,
             Work::Clear => {
-                self.db
-                    .execute_batch("BEGIN; DELETE FROM docs; COMMIT; VACUUM;")?;
+                self.db.execute_batch(
+                    "BEGIN; DELETE FROM progress; DELETE FROM docs; COMMIT; VACUUM;",
+                )?;
                 return Ok(Some(Update::Notice("Поисковый индекс очищен")));
             }
             Work::Forget(r) => {
                 let room = self.tag("room", r.as_str());
                 self.db.execute("DELETE FROM docs WHERE room=?", [room])?;
                 self.db.execute("DELETE FROM gone WHERE room=?", [room])?;
+                self.db
+                    .execute("DELETE FROM progress WHERE room=?", [room])?;
             }
             Work::Remove(r, e) => {
                 let id = self.tag(r.as_str(), &e);
-                let tx = self.db.unchecked_transaction()?;
-                tx.execute(
+                let tx = self
+                    .db
+                    .is_autocommit()
+                    .then(|| self.db.unchecked_transaction())
+                    .transpose()?;
+                self.db.execute(
                     "INSERT OR IGNORE INTO gone VALUES(?,?)",
                     params![self.tag("room", r.as_str()), id],
                 )?;
-                tx.execute("DELETE FROM docs WHERE event=?1 OR target=?1", [id])?;
-                tx.commit()?;
+                self.db
+                    .execute("DELETE FROM docs WHERE event=?1 OR target=?1", [id])?;
+                if let Some(tx) = tx {
+                    tx.commit()?;
+                }
             }
             Work::Find(n, q, rooms) => return Ok(Some(Update::Hits(n, self.find(&q, &rooms)?))),
         }
@@ -239,9 +342,31 @@ impl Worker {
     pub fn find(&self, n: u64, q: String, rooms: Vec<Id>) {
         self.send(Work::Find(n, q, rooms))
     }
-    pub fn observe(&self, u: &Update) {
+    pub fn enable(&self, on: bool) {
+        self.send(Work::Enable(on));
+    }
+    async fn ask<T>(&self, f: impl FnOnce(Reply<T>) -> Work) -> Option<T> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.send(f(tx));
+        rx.await.ok()
+    }
+    pub async fn enabled(&self) -> bool {
+        self.ask(Work::Enabled).await.unwrap_or(false)
+    }
+    pub async fn cursor(&self, r: &Id) -> Option<Option<Option<String>>> {
+        self.ask(|tx| Work::Cursor(r.clone(), tx)).await
+    }
+    pub async fn page(
+        &self,
+        r: Id,
+        items: Vec<Update>,
+        next: Option<Option<String>>,
+    ) -> Option<()> {
+        self.ask(|tx| Work::Page(r, items, next, tx)).await
+    }
+    fn document(u: &Update) -> Option<Work> {
         match u {
-            Update::Text(r, m) | Update::Sent(r, m) => self.send(Work::Put(
+            Update::Text(r, m) | Update::Sent(r, m) => Some(Work::Put(
                 Hit {
                     room: r.clone(),
                     event: m.id.clone(),
@@ -253,7 +378,7 @@ impl Worker {
                 0,
                 m.media.is_none(),
             )),
-            Update::Edited(r, target, id, who, text, ts) => self.send(Work::Put(
+            Update::Edited(r, target, id, who, text, ts) => Some(Work::Put(
                 Hit {
                     room: r.clone(),
                     event: target.clone(),
@@ -265,8 +390,17 @@ impl Worker {
                 *ts,
                 false,
             )),
-            Update::Removed(r, e) => self.send(Work::Remove(r.clone(), e.clone())),
-            Update::Left(r) => self.send(Work::Forget(r.clone())),
+            Update::Removed(r, e) => Some(Work::Remove(r.clone(), e.clone())),
+            Update::Left(r) => Some(Work::Forget(r.clone())),
+            _ => None,
+        }
+    }
+    pub fn observe(&self, u: &Update) {
+        if let Some(w) = Self::document(u) {
+            self.send(w);
+            return;
+        }
+        match u {
             Update::History(_, _, _, items) => {
                 for item in items {
                     self.observe(item)
@@ -288,10 +422,16 @@ pub struct Search {
     due: Option<std::time::Instant>,
 }
 impl Search {
+    pub fn dismiss(&mut self) {
+        if self.last.is_some() {
+            self.invalidate();
+        }
+    }
     pub fn invalidate(&mut self) {
+        self.due = None;
         self.last = None;
         self.serial += 1;
-        self.hits.clear();
+        self.hits = Vec::new();
         self.pending = false;
     }
     pub fn failed(&mut self) {
@@ -390,7 +530,24 @@ impl Preview {
                 }
             } else {
                 ui.add(egui::Label::new(&h.body).wrap().selectable(true));
-                ui.small("Из индекса · вне открытой страницы");
+                if ui
+                    .add_enabled(
+                        self.online && !self.rooms.iter().any(|r| r.loading),
+                        egui::Button::new("Показать в истории"),
+                    )
+                    .clicked()
+                {
+                    if self.session.as_ref().unwrap().request(Command::History(
+                        h.room.clone(),
+                        Page::Context(h.event.clone()),
+                    )) {
+                        self.current = i;
+                        self.rooms[i].loading = true;
+                        self.rooms[i].quiet = false;
+                        self.query.clear();
+                        break;
+                    }
+                }
             }
             ui.separator();
         }
@@ -488,5 +645,47 @@ fn modified_record_is_rejected() -> Result<()> {
     )?;
     idx.db.execute("UPDATE docs SET data=zeroblob(100)", [])?;
     assert!(idx.find("проверка", &[r]).is_err());
+    Ok(())
+}
+
+#[test]
+fn encrypted_checkpoint_and_pause_survive_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("search.db");
+    let r = Id::try_from("!room:example.org")?;
+    let key = random::<32>()?;
+    let token = "opaque-pagination-token";
+    {
+        let i = Index::open(Connection::open(&path)?, &key)?;
+        assert_eq!(i.cursor(&r)?, None);
+        let (reply, mut rx) = tokio::sync::oneshot::channel();
+        i.apply(Work::Page(
+            r.clone(),
+            vec![],
+            Some(Some(token.into())),
+            reply,
+        ))?;
+        rx.try_recv()?;
+        i.apply(Work::Enable(false))?;
+    }
+    assert!(
+        !std::fs::read(&path)?
+            .windows(token.len())
+            .any(|w| w == token.as_bytes())
+    );
+    let i = Index::open(Connection::open(&path)?, &key)?;
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    i.apply(Work::Enabled(tx))?;
+    assert!(!rx.try_recv()?);
+    assert_eq!(i.cursor(&r)?, Some(Some(token.into())));
+    i.checkpoint(&r, None)?;
+    assert_eq!(i.cursor(&r)?, Some(None));
+    i.apply(Work::Forget(r.clone()))?;
+    assert_eq!(i.cursor(&r)?, None);
+    i.checkpoint(&r, None)?;
+    i.db.execute("UPDATE progress SET data=zeroblob(55)", [])?;
+    assert!(i.cursor(&r).is_err());
+    i.apply(Work::Clear)?;
+    assert_eq!(i.cursor(&r)?, None);
     Ok(())
 }

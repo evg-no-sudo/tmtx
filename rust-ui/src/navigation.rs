@@ -69,10 +69,19 @@ impl Preview {
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = 6.;
                 if let Some(session) = &self.session {
+                    let mut auto = self.auto_index;
+                    if ui.checkbox(&mut auto, "Индексировать историю в фоне").changed()
+                        && session.request(Command::AutoIndex(auto))
+                    {
+                        self.auto_index = auto;
+                    }
+                    if !self.index_status.is_empty() {
+                        ui.small(&self.index_status);
+                    }
                     if ui
                         .button("Очистить поисковый индекс")
                         .on_hover_text(
-                            "Новые и повторно загруженные сообщения будут добавлены снова",
+                            "Фоновый обход остановится. Новые и открытые сообщения будут добавлены снова",
                         )
                         .clicked()
                         && session.request(Command::ClearIndex)
@@ -299,6 +308,7 @@ impl Preview {
                     .id_salt("room-list")
                     .show(ui, |ui| {
                         if self.query.trim().is_empty() {
+                            self.search.dismiss();
                             ui.spacing_mut().item_spacing.y = 3.;
                             for (i, room) in self
                                 .rooms

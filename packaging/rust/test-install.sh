@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 rev=${1:?revision}
-[[ $rev =~ ^[2-9][0-9]*$ ]]
+[[ $rev =~ ^([2-9]|[1-9][0-9]+)$ ]]
 for target in arch 24.04 26.04; do
 args=()
 if [[ $target == arch ]]; then

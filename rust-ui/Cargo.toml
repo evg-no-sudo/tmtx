@@ -42,3 +42,15 @@ opt-level = "s"
 opt-level = "s"
 [profile.dev.package.matrix-sdk-base]
 opt-level = "s"
+[profile.dev.package.winit]
+opt-level = "s"
+[profile.dev.package.egui-winit]
+opt-level = "s"
+[profile.dev.package.egui_glow]
+opt-level = "s"
+[profile.dev.package.eframe]
+opt-level = "s"
+[profile.dev.package.matrix-sdk]
+opt-level = "s"
+[profile.dev.package.matrix-sdk-crypto]
+opt-level = "s"

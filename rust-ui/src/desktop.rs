@@ -39,19 +39,92 @@ fn action(a: u8) {
     ACTION.store(a, SeqCst);
     wake()
 }
-struct Tray;
+static BADGE: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
+pub fn unread(count: u64) {
+    if let Some(tx) = BADGE.get() {
+        tx.send_if_modified(|old| {
+            let changed = *old != count;
+            *old = count;
+            changed
+        });
+    }
+}
+struct Tray(u64);
+fn draw_badge(data: &mut image::RgbaImage, n: u64) {
+    if n == 0 {
+        return;
+    }
+    let label = if n > 99 {
+        "99+".to_owned()
+    } else {
+        n.to_string()
+    };
+    const GLYPHS: [[u8; 5]; 11] = [
+        [7, 5, 5, 5, 7],
+        [2, 6, 2, 2, 7],
+        [7, 1, 7, 4, 7],
+        [7, 1, 7, 1, 7],
+        [5, 5, 7, 1, 1],
+        [7, 4, 7, 1, 7],
+        [7, 4, 7, 5, 7],
+        [7, 1, 1, 1, 1],
+        [7, 5, 7, 5, 7],
+        [7, 5, 7, 1, 7],
+        [0, 2, 7, 2, 0],
+    ];
+    let width = 16 * label.len() as u32 + 10;
+    for y in 0..32u32 {
+        for x in 0..width {
+            let dx = x.abs_diff(x.clamp(8, width - 9));
+            let dy = y.abs_diff(y.clamp(8, 23));
+            if dx * dx + dy * dy <= 64 {
+                data.put_pixel(64 - width + x, 32 + y, image::Rgba([218, 41, 75, 255]));
+            }
+        }
+    }
+    for (i, c) in label.chars().enumerate() {
+        let rows = GLYPHS[c.to_digit(10).unwrap_or(10) as usize];
+        for y in 0..20 {
+            for x in 0..12 {
+                if rows[y / 4] & (4 >> (x / 4)) != 0 {
+                    data.put_pixel(
+                        71 - width + 16 * i as u32 + x,
+                        38 + y as u32,
+                        image::Rgba([255; 4]),
+                    );
+                }
+            }
+        }
+    }
+}
+#[test]
+fn badge_counts_and_caps() {
+    use ksni::Tray as _;
+    let pixels = |n| Tray(n).icon_pixmap().remove(0).data;
+    assert!(pixels(0) != pixels(1) && pixels(9) != pixels(99) && pixels(99) != pixels(100));
+    assert!(pixels(100) == pixels(u64::MAX));
+    assert!(Tray(123).title().contains("123"));
+}
 impl ksni::Tray for Tray {
     fn id(&self) -> String {
         "tmtx-rust-preview".into()
     }
     fn title(&self) -> String {
-        "TMTX".into()
+        if self.0 == 0 {
+            "TMTX".into()
+        } else {
+            format!("TMTX · Непрочитанные уведомления — {}", self.0)
+        }
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        let mut data = image::load_from_memory(include_bytes!("../icon.png"))
-            .unwrap()
-            .thumbnail(64, 64)
-            .into_rgba8();
+        static ICON: std::sync::LazyLock<image::RgbaImage> = std::sync::LazyLock::new(|| {
+            image::load_from_memory(include_bytes!("../icon.png"))
+                .unwrap()
+                .thumbnail(64, 64)
+                .into_rgba8()
+        });
+        let mut data = ICON.clone();
+        draw_badge(&mut data, self.0);
         let (w, h) = data.dimensions();
         for p in data.pixels_mut() {
             p.0.rotate_right(1)
@@ -193,6 +266,8 @@ pub fn start(proxy: winit::event_loop::EventLoopProxy<eframe::UserEvent>) {
     }
     let (tx, mut rx) = tokio::sync::mpsc::channel(1);
     ALERTS.set(tx).ok();
+    let (sender, mut counts) = tokio::sync::watch::channel(0);
+    BADGE.set(sender).ok();
     thread::spawn(move || {
         let Ok(rt) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -201,12 +276,16 @@ pub fn start(proxy: winit::event_loop::EventLoopProxy<eframe::UserEvent>) {
             return;
         };
         rt.block_on(async move {
-            tokio::spawn(async {
-                if let Ok(handle) = Tray.spawn().await {
+            tokio::spawn(async move {
+                if let Ok(handle) = Tray(0).spawn().await {
                     AVAILABLE.store(true, SeqCst);
                     wake();
-                    let _handle = handle;
-                    std::future::pending::<()>().await;
+                    while counts.changed().await.is_ok() {
+                        let n = *counts.borrow_and_update();
+                        if handle.update(move |t| t.0 = n).await.is_none() {
+                            break;
+                        }
+                    }
                     AVAILABLE.store(false, SeqCst);
                     action(SHOW);
                 }

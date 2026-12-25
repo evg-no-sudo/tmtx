@@ -81,6 +81,7 @@ impl Gaps {
 }
 #[derive(Default)]
 struct Archive {
+    anchor: Option<String>,
     missing: Gaps,
     messages: Vec<Message>,
     next: Option<String>,
@@ -90,6 +91,8 @@ struct Archive {
 
 #[derive(Default)]
 struct Room {
+    focus_event: Option<String>,
+    open_pin: Option<String>,
     rights: network::Rights,
     pins: Vec<String>,
     selected: BTreeSet<String>,
@@ -116,6 +119,8 @@ struct Room {
 #[derive(Default)]
 struct Preview {
     search: search::Search,
+    auto_index: bool,
+    index_status: String,
     prompt: Option<(Id, actions::Prompt)>,
     media: media::Gallery,
     working: bool,
@@ -213,6 +218,7 @@ impl Room {
                 .is_some_and(|a| a.missing.0.iter().any(|(id, _)| id == event))
     }
     fn close_history(&mut self) {
+        self.focus_event = None;
         self.archive = None;
         self.reactions.retain(|_, (id, _, _)| {
             self.messages.iter().any(|m| &m.id == id) || self.missing.0.iter().any(|(e, _)| e == id)
@@ -221,12 +227,24 @@ impl Room {
     fn load_page(&mut self, page: Page, next: Option<String>, items: Vec<Update>) {
         let mut archive = self.archive.take().unwrap_or_default();
         match &page {
-            Page::Recent | Page::Resume => archive.previous.clear(),
+            Page::Context(target) => {
+                archive.previous.clear();
+                archive.anchor = Some(target.clone());
+            }
+            Page::Recent | Page::Resume => {
+                archive.previous.clear();
+                archive.anchor = None;
+            }
             Page::Older(_) => archive.previous.push(archive.current.take()),
             Page::Newer(_) => {
                 archive.previous.pop();
             }
         }
+        self.focus_event = if archive.previous.is_empty() {
+            archive.anchor.clone()
+        } else {
+            None
+        };
         archive.current = page.cursor().map(str::to_owned);
         archive.next = next.filter(|n| {
             !archive.previous.iter().any(|prev| prev.as_ref() == Some(n))
@@ -498,6 +516,10 @@ impl Preview {
     }
 
     fn apply(&mut self, update: Update) {
+        let badge = matches!(
+            &update,
+            Update::Flags(..) | Update::Left(..) | Update::End(..)
+        );
         if matches!(
             &update,
             Update::Text(..)
@@ -517,7 +539,14 @@ impl Preview {
             }
             Update::Alert => desktop::alert(),
             Update::Hits(n, h) => self.search.results(n, h),
+            Update::Backfill(on, status) => {
+                self.auto_index = on;
+                self.index_status = status;
+                self.search.invalidate();
+            }
             Update::IndexFailed => {
+                self.auto_index = false;
+                self.index_status.clear();
                 self.search.failed();
                 self.notice = "Ошибка поискового индекса".into();
             }
@@ -603,7 +632,15 @@ impl Preview {
             Update::History(id, page, next, items) => {
                 if let Some(room) = self.by_id(&id) {
                     room.load_page(page, next, items);
-                    self.notice.clear();
+                    if room
+                        .focus_event
+                        .as_ref()
+                        .is_some_and(|e| !room.visible().iter().any(|m| &m.id == e))
+                    {
+                        self.notice = "Сообщение удалено или ключ ещё недоступен.".into();
+                    } else {
+                        self.notice.clear();
+                    }
                 }
             }
             Update::Notice(text) => self.notice = text.into(),
@@ -734,6 +771,13 @@ impl Preview {
                     ..Default::default()
                 };
             }
+        }
+        if badge {
+            desktop::unread(
+                self.rooms
+                    .iter()
+                    .fold(0u64, |sum, r| sum.saturating_add(r.unread)),
+            );
         }
     }
 
@@ -1092,7 +1136,7 @@ impl Preview {
                             page = a
                                 .previous
                                 .last()
-                                .map(|t| t.clone().map_or(Page::Recent, Page::Newer));
+                                .map(|t| t.clone().map_or_else(||a.anchor.clone().map_or(Page::Recent,Page::Context),Page::Newer));
                         }
                         close = ui
                             .add_enabled(!room.loading, egui::Button::new("К чату"))
@@ -1141,6 +1185,13 @@ impl Preview {
                 }
                 ui.separator();
                 actions::bar(ui,&mut self.rooms[self.current],&self.me,&mut prompt);
+                let r=&mut self.rooms[self.current];
+                if let Some(target)=r.open_pin.take(){
+                    if let (Some(s),Some(id))=(&self.session,&r.id){
+                        r.loading=s.request(Command::History(id.clone(),Page::Context(target)));
+                    }
+                }
+                let focus=r.focus_event.take();
                 let room=&self.rooms[self.current];
                 ui.add_space(12.);
                 let jump = ui.memory_mut(|m| m.data.remove_temp::<usize>("jump".into()));
@@ -1157,6 +1208,9 @@ impl Preview {
                         let marks:BTreeSet<_>=room.readers.iter().filter(|(who,_)|*who!=&self.me).map(|(_,id)|id).collect();
                         let latest_read=room.visible().iter().rposition(|msg|marks.contains(&msg.id));
                         for (j, msg) in room.visible().iter().enumerate() {
+                            if room.archive.as_ref().is_some_and(|a|a.previous.is_empty() && a.anchor.as_ref()==Some(&msg.id)){
+                                ui.colored_label(c.accent,"Найденное сообщение");
+                            }
                             let (layout, fill) = if msg.sender == self.me {
                                 (
                                     Layout::right_to_left(Align::Center),
@@ -1347,7 +1401,7 @@ impl Preview {
                                 .id(menu_id.with("details"))
                                 .width(300.)
                                 .show(details);
-                            if jump == Some(j) {
+                            if focus.as_ref()==Some(&msg.id) || jump==Some(j) {
                                 row.response.scroll_to_me(Some(Align::Center));
                             }
                         }
@@ -1446,6 +1500,11 @@ fn main() -> eframe::Result {
                 } else {
                     Preview::demo()
                 };
+                desktop::unread(
+                    app.rooms
+                        .iter()
+                        .fold(0u64, |sum, r| sum.saturating_add(r.unread)),
+                );
                 app.config = appearance::Appearance::path();
                 app.appearance = app
                     .config

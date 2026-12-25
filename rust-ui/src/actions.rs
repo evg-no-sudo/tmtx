@@ -143,6 +143,7 @@ pub fn bar(ui: &mut egui::Ui, room: &mut Room, me: &str, prompt: &mut Option<Pro
                 egui::ScrollArea::vertical()
                     .max_height(100.)
                     .show(ui, |ui| {
+                        let mut open = None;
                         for pin in &room.pins {
                             ui.horizontal(|ui| {
                                 if let Some(i) = room.visible().iter().position(|m| m.id == *pin) {
@@ -157,7 +158,15 @@ pub fn bar(ui: &mut egui::Ui, room: &mut Room, me: &str, prompt: &mut Option<Pro
                                         ui.memory_mut(|m| m.data.insert_temp("jump".into(), i));
                                     }
                                 } else {
-                                    ui.label("Вне открытой страницы");
+                                    if ui
+                                        .add_enabled(
+                                            !room.loading,
+                                            egui::Button::new("Показать в истории"),
+                                        )
+                                        .clicked()
+                                    {
+                                        open = Some(pin.clone());
+                                    }
                                 }
                                 if room.rights.pin && ui.small_button("Открепить").clicked()
                                 {
@@ -165,6 +174,7 @@ pub fn bar(ui: &mut egui::Ui, room: &mut Room, me: &str, prompt: &mut Option<Pro
                                 }
                             });
                         }
+                        room.open_pin = open;
                     });
             });
     }

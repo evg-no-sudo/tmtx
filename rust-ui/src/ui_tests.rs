@@ -852,3 +852,46 @@ fn quiet_room_resumes_without_losing_live_messages() {
     assert_eq!(room.visible().last().unwrap().id, "$demo2");
     assert!(rx.try_recv().is_err());
 }
+
+#[test]
+fn archived_match_opens_context_and_preserves_draft() {
+    let mut s = Screen::new(1000., 700.);
+    let (session, mut commands) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.query = "контекст".into();
+    s.app.rooms[0].draft = "черновик".into();
+    s.settle();
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    s.settle();
+    let Command::Find(n, _, _) = commands.try_recv().unwrap() else {
+        panic!()
+    };
+    let room = s.app.rooms[0].id.clone().unwrap();
+    s.app.apply(Update::Hits(
+        n,
+        vec![search::Hit {
+            room: room.clone(),
+            event: "$old".into(),
+            sender: "a".into(),
+            body: "контекст".into(),
+            time: String::new(),
+        }],
+    ));
+    s.settle();
+    s.left("Показать в истории");
+    assert!(matches!(commands.try_recv(),Ok(Command::History(_,Page::Context(t))) if t=="$old"));
+    let mut msg = s.app.rooms[0].messages[0].clone();
+    msg.id = "$old".into();
+    s.app.apply(Update::History(
+        room.clone(),
+        Page::Context(msg.id.clone()),
+        None,
+        vec![Update::Text(room, msg)],
+    ));
+    s.settle();
+    s.find("Найденное сообщение");
+    s.left("К чату");
+    assert!(s.app.rooms[0].archive.is_none());
+    assert_eq!(s.app.rooms[0].draft, "черновик");
+}

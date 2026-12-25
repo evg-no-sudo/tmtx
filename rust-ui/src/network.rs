@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod backfill;
 mod jobs;
 use crate::profile::{Mode, Profile};
 use crate::retry::Queue;
@@ -63,6 +64,7 @@ pub struct Message {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Page {
+    Context(String),
     Resume,
     Recent,
     Older(String),
@@ -72,7 +74,7 @@ pub enum Page {
 impl Page {
     pub fn cursor(&self) -> Option<&str> {
         match self {
-            Self::Recent | Self::Resume => None,
+            Self::Context(_) | Self::Recent | Self::Resume => None,
             Self::Older(v) | Self::Newer(v) => Some(v),
         }
     }
@@ -88,6 +90,7 @@ pub struct Upload {
 pub enum Command {
     Find(u64, String, Vec<Id>),
     ClearIndex,
+    AutoIndex(bool),
     Job(Id, Job),
     Cancel,
     Upload(Id, Vec<Upload>),
@@ -103,6 +106,7 @@ pub enum Command {
 pub enum Update {
     Hits(u64, Vec<crate::search::Hit>),
     IndexFailed,
+    Backfill(bool, String),
     Alert,
     Quiet(Id),
     Progress(usize, usize),
@@ -297,17 +301,36 @@ async fn history(
             .await
             .ok()?;
     }
-    let mut options = matrix_sdk::room::MessagesOptions::backward();
-    options.limit = if page == Page::Resume { 20u32 } else { 100u32 }.into();
-    options.from = page.cursor().map(str::to_owned);
-    let response = room.messages(options).await.ok()?;
-    let next = response
-        .end
-        .filter(|t| !t.is_empty() && Some(t.as_str()) != page.cursor() && t != &response.start);
-    let events = response.chunk;
+    let (events, next) = if let Page::Context(target) = &page {
+        let eid = EventId::parse(target).ok()?;
+        let response = room
+            .event_with_context(&eid, true, 40u32.into(), None)
+            .await
+            .ok()?;
+        let event = response.event?;
+        if event.raw().get_field::<String>("event_id").ok()?? != *target {
+            return None;
+        }
+        let mut events = response.events_before;
+        events.reverse();
+        events.push(event);
+        events.extend(response.events_after);
+        (events, response.prev_batch_token.filter(|s| !s.is_empty()))
+    } else {
+        let mut options = matrix_sdk::room::MessagesOptions::backward();
+        options.limit = if page == Page::Resume { 20u32 } else { 100u32 }.into();
+        options.from = page.cursor().map(str::to_owned);
+        let response = room.messages(options).await.ok()?;
+        let next = response
+            .end
+            .filter(|t| !t.is_empty() && Some(t.as_str()) != page.cursor() && t != &response.start);
+        let mut events = response.chunk;
+        events.reverse();
+        (events, next)
+    };
     queue.borrow_mut().clear_page(id);
     let items = std::cell::RefCell::new(Vec::new());
-    for ev in events.into_iter().rev() {
+    for ev in events {
         if ev.kind.is_utd() {
             if let Some(u) = queue.borrow_mut().remember(id, &ev, page == Page::Resume) {
                 items.borrow_mut().push(u);
@@ -520,6 +543,9 @@ async fn run(
         tokio::pin!(verification);
         let started = chrono::Utc::now().timestamp_millis().max(0) as u64;
         let mut snapshot = true;
+        let mut auto = index.enabled().await;
+        let start_scan = || Box::pin(backfill::run(&client, &index, profile.is_none(), post));
+        let mut scan = None;
         let mut online = false;
         let mut delay = 0;
         // Keep sync, send and logout responsive while fetching old keys or events.
@@ -542,95 +568,97 @@ async fn run(
             tokio::pin!(sync);
             let result = loop {
                 tokio::select! {
-                                   result = &mut sync => break result,
-                Some(h)=found.recv()=>post(h),
-                                   _=&mut verification=>return "Служба верификации остановлена.",
-                                   signal=async {keys.as_mut().unwrap().next().await}, if keys.is_some()=>{
-                                       match signal {
-                                           Some(Ok(batch))=>for key in batch{queue.borrow_mut().mark(&key.room_id,&key.session_id);},
-                                           Some(Err(_))=>queue.borrow_mut().mark_all(),
-                                           None=>keys=None,
-                                       }
-                                   }
-                                   _=tokio::task::yield_now(), if queue.borrow().ready()=>{
-                                       // Process a single event per turn, letting sync and commands make progress.
-                                       let mut work=queue.take();
-                                       work.retry_one(&client,post).await;
-                                       queue.replace(work);
-                                   }
-                                   () = async { if let Some(task)=retrieval.as_mut(){task.await} }, if retrieval.is_some()=>{
-                                       retrieval=None;
-                                   },
-                                   ok=async {transfer.as_mut().unwrap().as_mut().await}, if transfer.is_some()=>{
-                                       transfer=None;
-                                       if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),ok,post);}
-                                   },
-                                   cmd = rx.recv() => {
-                                       let cmd=match cmd{Some(Command::Upload(id,files))=>Some(Command::Job(id,Job::Upload(files))),other=>other};
-                                       let (id, body, reply) = match cmd {
-                                           Some(Command::Upload(..))=>unreachable!(),
-                                           Some(Command::Find(n,q,rooms))=>{index.find(n,q,rooms);continue;}
-                                           Some(Command::ClearIndex)=>{index.clear();continue;}
-                                           Some(Command::Cancel)=>{
-                                               transfer=None;
-                                               if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),false,post);}
-                                               continue;
-                                           }
-                                           Some(Command::Job(id,job))=>{
-                                               if transfer.is_some(){jobs::finish(&id,&job,0,false,post);}
-                                               else{
-                                                   let client=&client;
-                                                   let job=std::rc::Rc::new(job);
-                                                   active=Some((id.clone(),job.clone()));
-                                                   completed.set(0);
-                                                   let completed=&completed;
-                                                   transfer=Some(Box::pin(async move {matches!(timeout(Duration::from_secs(180),jobs::execute(client,&id,&job,completed,post)).await,Ok(Some(())))}));
-                                               }
-                                               continue;
-                                           }
-                                           Some(Command::Verify)=>{let _=verification_tx.try_send(verification::Start::Outgoing);continue;}
-                                           None if profile.is_some()=>return "Сеанс сохранён.",
-                                           None|Some(Command::Logout) => break 'session,
-                                           Some(Command::Recover(id,_)|Command::History(id,_)) if retrieval.is_some()=>{
-                                               post(Update::HistoryFailed(id,"Дождитесь загрузки предыдущей страницы."));
-                                               continue;
-                                           }
-                                           Some(Command::Recover(id,key))=>{
-                                               retrieval=Some(Box::pin(fetch_history(&queue,&client,id,Page::Recent,Some(key),post)));
-                                               continue;
-                                           }
-                                           Some(Command::History(id,page))=>{
-                                               retrieval=Some(Box::pin(fetch_history(&queue,&client,id,page,None,post)));
-                                               continue;
-                                           }
-                                           Some(Command::Read(id,event)) => {
-                                               use matrix_sdk::ruma::{EventId, api::client::receipt::create_receipt::v3::ReceiptType, events::receipt::ReceiptThread};
-                                               let receipt = async {
-                                                   let room = client.get_room(&id)?;
-                                                   if room.state() != RoomState::Joined || !room.encryption_state().is_encrypted() { return None; }
-                                                   room.send_single_receipt(ReceiptType::Read,ReceiptThread::Unthreaded,EventId::parse(event).ok()?).await.ok()
-                                               };
-                                               let ok = matches!(timeout(Duration::from_secs(12),receipt).await, Ok(Some(_)));
-                                               post(Update::Notice(if ok {"Публичная отметка отправлена"} else {"Ошибка отправки отметки"}));
-                                               continue;
-                                           }
-                                           Some(Command::React(id,target,key,remove)) => {
-                                               let result=timeout(Duration::from_secs(20),react(&client,&id,target,key,remove,&me)).await;
-                                               let ok=if let Ok(Some(update))=result {post(update);true} else {false};
-                                               post(Update::ReactionDone(id,ok));
-                                               continue;
-                                           }
-                                           Some(Command::Send(id,body,reply)) => (id,body,reply),
-                                       };
-                                       match timeout(Duration::from_secs(40), send(&client, &id, &body, reply.as_deref())).await {
-                                           Ok(Some(event)) => post(Update::Sent(id, Message {
-                                               media:None,
-                                               time:chrono::Local::now().format("%H:%M").to_string(), id: event, sender: me.clone(), body, reply,
-                                           })),
-                                           _ => post(Update::Failed(id)),
-                                       }
-                                   }
-                               }
+                    result = &mut sync => break result,
+                    Some(h)=found.recv()=>{if matches!(h,Update::IndexFailed){scan=None;auto=false;}post(h)},
+                    ()=async {if let Some(task)=scan.as_mut(){task.await}}, if scan.is_some() && online && transfer.is_none() && retrieval.is_none()=>{scan=None;},
+                    _=&mut verification=>return "Служба верификации остановлена.",
+                    signal=async {keys.as_mut().unwrap().next().await}, if keys.is_some()=>{
+                        match signal {
+                            Some(Ok(batch))=>for key in batch{queue.borrow_mut().mark(&key.room_id,&key.session_id);},
+                            Some(Err(_))=>queue.borrow_mut().mark_all(),
+                            None=>keys=None,
+                        }
+                    }
+                    _=tokio::task::yield_now(), if queue.borrow().ready()=>{
+                        // Process a single event per turn, letting sync and commands make progress.
+                        let mut work=queue.take();
+                        work.retry_one(&client,post).await;
+                        queue.replace(work);
+                    }
+                    () = async { if let Some(task)=retrieval.as_mut(){task.await} }, if retrieval.is_some()=>{
+                        retrieval=None;
+                    },
+                    ok=async {transfer.as_mut().unwrap().as_mut().await}, if transfer.is_some()=>{
+                        transfer=None;
+                        if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),ok,post);}
+                    },
+                    cmd = rx.recv() => {
+                        let cmd=match cmd{Some(Command::Upload(id,files))=>Some(Command::Job(id,Job::Upload(files))),other=>other};
+                        let (id, body, reply) = match cmd {
+                            Some(Command::Upload(..))=>unreachable!(),
+                            Some(Command::Find(n,q,rooms))=>{index.find(n,q,rooms);continue;}
+                            Some(Command::ClearIndex)=>{scan=None;auto=false;index.enable(false);index.clear();post(Update::Backfill(false,String::new()));continue;}
+                            Some(Command::AutoIndex(on))=>{auto=on; index.enable(on);scan=(on && !snapshot).then(start_scan);post(Update::Backfill(on,String::new()));continue;}
+                            Some(Command::Cancel)=>{
+                                transfer=None;
+                                if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),false,post);}
+                                continue;
+                            }
+                            Some(Command::Job(id,job))=>{
+                                if transfer.is_some(){jobs::finish(&id,&job,0,false,post);}
+                                else{
+                                    let client=&client;
+                                    let job=std::rc::Rc::new(job);
+                                    active=Some((id.clone(),job.clone()));
+                                    completed.set(0);
+                                    let completed=&completed;
+                                    transfer=Some(Box::pin(async move {matches!(timeout(Duration::from_secs(180),jobs::execute(client,&id,&job,completed,post)).await,Ok(Some(())))}));
+                                }
+                                continue;
+                            }
+                            Some(Command::Verify)=>{let _=verification_tx.try_send(verification::Start::Outgoing);continue;}
+                            None if profile.is_some()=>return "Сеанс сохранён.",
+                            None|Some(Command::Logout) => break 'session,
+                            Some(Command::Recover(id,_)|Command::History(id,_)) if retrieval.is_some()=>{
+                                post(Update::HistoryFailed(id,"Дождитесь загрузки предыдущей страницы."));
+                                continue;
+                            }
+                            Some(Command::Recover(id,key))=>{
+                                retrieval=Some(Box::pin(fetch_history(&queue,&client,id,Page::Recent,Some(key),post)));
+                                continue;
+                            }
+                            Some(Command::History(id,page))=>{
+                                retrieval=Some(Box::pin(fetch_history(&queue,&client,id,page,None,post)));
+                                continue;
+                            }
+                            Some(Command::Read(id,event)) => {
+                                use matrix_sdk::ruma::{EventId, api::client::receipt::create_receipt::v3::ReceiptType, events::receipt::ReceiptThread};
+                                let receipt = async {
+                                    let room = client.get_room(&id)?;
+                                    if room.state() != RoomState::Joined || !room.encryption_state().is_encrypted() { return None; }
+                                    room.send_single_receipt(ReceiptType::Read,ReceiptThread::Unthreaded,EventId::parse(event).ok()?).await.ok()
+                                };
+                                let ok = matches!(timeout(Duration::from_secs(12),receipt).await, Ok(Some(_)));
+                                post(Update::Notice(if ok {"Публичная отметка отправлена"} else {"Ошибка отправки отметки"}));
+                                continue;
+                            }
+                            Some(Command::React(id,target,key,remove)) => {
+                                let result=timeout(Duration::from_secs(20),react(&client,&id,target,key,remove,&me)).await;
+                                let ok=if let Ok(Some(update))=result {post(update);true} else {false};
+                                post(Update::ReactionDone(id,ok));
+                                continue;
+                            }
+                            Some(Command::Send(id,body,reply)) => (id,body,reply),
+                        };
+                        match timeout(Duration::from_secs(40), send(&client, &id, &body, reply.as_deref())).await {
+                            Ok(Some(event)) => post(Update::Sent(id, Message {
+                                media:None,
+                                time:chrono::Local::now().format("%H:%M").to_string(), id: event, sender: me.clone(), body, reply,
+                            })),
+                            _ => post(Update::Failed(id)),
+                        }
+                    }
+                }
             };
             let Ok(mut batch) = result else {
                 if online || delay == 0 {
@@ -753,6 +781,10 @@ async fn run(
                 if alert {
                     post(Update::Alert);
                 }
+            }
+            if snapshot && auto {
+                post(Update::Backfill(true, "Подготовка индекса".into()));
+                scan = Some(start_scan());
             }
             snapshot = false;
             if !online {
