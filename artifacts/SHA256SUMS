@@ -1,0 +1,14 @@
+dee75c3c8f9f600ad75bc0c93249e767d3047845a4dd668327ce43ab039ba266  deps/cargo-1.96.0-x86_64-unknown-linux-gnu.tar.xz
+d1406dea139dba8b99409d78222272fe25fe30cc5dad7e11c70874f45e4ed17f  deps/ffmpeg-7.1.6.tar.xz
+f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe  deps/ffmpeg.tar.xz
+c09c7c646248f14f473f5f7a029af15ee57c3a9f9bc93dfa72d9621938586b82  deps/rust-std-1.96.0-x86_64-unknown-linux-gnu.tar.xz
+7d7fa1d0cfb0fab71a956bb78f41107202c17f30ab56c45288e869a37fd9633d  deps/rustc-1.96.0-x86_64-unknown-linux-gnu.tar.xz
+9efd29b1ad34248ef89b344210d6b983da0b818efee171b974b3a936e8f089e5  deps/clang20-20.1.8-1.1-x86_64_v3.pkg.tar.zst
+c9100c1f9d86820c9a275656c030da8036486dad74ef953df62847f0fb570ccd  deps/cmake-4.5.2-1.1-x86_64_v3.pkg.tar.zst
+fd972318411031cfb2da8626455611c09bee0f690ab803abd3f26c1d69542bf2  deps/compiler-rt20-20.1.8-2.1-x86_64_v3.pkg.tar.zst
+d6590b94912082bef080fbccda796c2ae9e122860b0c4de5bd2e0b13dcf97177  deps/cppdap-1.58.0-3.1-x86_64_v3.pkg.tar.zst
+73326ad59b79b1e5ce517f92ca771b42dbecaca60bfd5690115f6bf9fa165c6d  deps/llvm20-libs-20.1.8-2.1-x86_64_v3.pkg.tar.zst
+7c7467d1155101d60c08d9fe714948958a6ec12cff281287c0002727013182fb  deps/nasm-3.02-1.1-x86_64_v3.pkg.tar.zst
+1b7f417b3275e6d53595c1413dca9a92212918f990484377444594fb3af772d4  deps/ninja-1.13.2-3.1-x86_64_v3.pkg.tar.zst
+49b92a1d142d3ef8f07cc3d61b6771cb2dded35afdefa66bba4898a040d18aee  deps/rhash-1.4.6-1.1-x86_64_v3.pkg.tar.zst
+79bee2283bbebd5576d91e21d988ec3eb5c5f4e3e7fbaeecd8f2c4213f0ef5d8  deps/squashfs-tools-4.7.5-1.1-x86_64_v3.pkg.tar.zst

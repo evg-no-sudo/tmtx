@@ -1,0 +1,62 @@
+#!/usr/bin/python3 -I
+"""Polkit entry point. No user paths, network downloads or shell commands."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+KEY = '/usr/lib/tmtx/release.gpg'
+FINGERPRINT = 'B0087791464AF8BD10BB8F571BD49CAAD78228ED'
+LIMIT = 256 * 1024 * 1024
+
+
+def run(*args, data=None):
+    return subprocess.run(args, input=data, stdin=subprocess.DEVNULL if data is None else None,
+                          stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
+
+
+def install(version, stream, work):
+    if not re.fullmatch(r'[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}-[1-9][0-9]{0,8}', version):
+        raise ValueError('invalid release')
+    size = int.from_bytes(stream.read(4), 'big')
+    if not 0 < size <= 8192:
+        raise ValueError('invalid signature')
+    package = work / f'tmtx-{version}-x86_64.pkg.tar.zst'
+    signature = Path(str(package) + '.sig')
+    signature.write_bytes(stream.read(size))
+    with package.open('xb') as out:
+        while chunk := stream.read(1024 * 1024):
+            if out.tell() + len(chunk) > LIMIT:
+                raise ValueError('oversized package')
+            out.write(chunk)
+    # Only inspect the archive after verifying our private copy.
+    run('/usr/bin/gpgv', '--keyring', KEY, signature, package)
+    meta = run('/usr/bin/bsdtar', '-xOf', package, '.PKGINFO').splitlines()
+    for field, expected in [('pkgname', 'tmtx'), ('pkgver', version), ('arch', 'x86_64')]:
+        if [line for line in meta if line.startswith(field + ' = ')] != [f'{field} = {expected}']:
+            raise ValueError('wrong package identity')
+    name, current = run('/usr/bin/pacman', '-Q', 'tmtx').split()
+    if name != 'tmtx' or int(run('/usr/bin/vercmp', version, current)) <= 0:
+        raise ValueError('not an upgrade')
+    # Give this transaction its own keyring. No global pacman-key changes.
+    ring = work / 'gnupg'
+    ring.mkdir(mode=0o700)
+    gpg = ('/usr/bin/gpg', '--no-options', '--homedir', ring, '--batch', '--no-autostart')
+    run(*gpg, '--import', KEY)
+    run(*gpg, '--import-ownertrust', data=FINGERPRINT + ':6:\n')
+    run(*gpg, '--check-trustdb')
+    os.umask(0o022)
+    run('/usr/bin/pacman', '--gpgdir', ring, '-U', '--noconfirm', package)
+
+
+if __name__ == '__main__':
+    if os.geteuid() != 0 or len(sys.argv) != 2:
+        raise SystemExit(2)
+    os.umask(0o077)
+    os.environ.clear()
+    os.environ.update(PATH='/usr/bin', LANG='C', HOME='/root')
+    os.chdir('/')
+    with tempfile.TemporaryDirectory(dir='/var/tmp', prefix='tmtx-') as tmp:
+        install(sys.argv[1], sys.stdin.buffer, Path(tmp))

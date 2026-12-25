@@ -1,0 +1,121 @@
+#!/usr/bin/python3 -I
+"""Unprivileged GitHub Releases client. The working directory belongs to Qt."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+
+PROJECT = 'evg-no-sudo/tmtx'
+API = f'https://api.github.com/repos/{PROJECT}/releases?per_page=50'
+KEY = '/usr/lib/tmtx/release.gpg'
+VERSION = Path('/usr/lib/tmtx/version')
+LIMIT = 256 * 1024 * 1024
+HOSTS = {'api.github.com', 'github.com', 'release-assets.githubusercontent.com',
+         'objects.githubusercontent.com', 'github-releases.githubusercontent.com'}
+
+
+class Redirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        url = urllib.parse.urlsplit(newurl)
+        if url.scheme != 'https' or url.netloc not in HOSTS:
+            raise ValueError('unexpected redirect')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch(url):
+    request = urllib.request.Request(url, headers={'User-Agent': 'TMTX-Arch'})
+    return urllib.request.build_opener(Redirects()).open(request, timeout=30)
+
+
+def parts(version):
+    if not re.fullmatch(r'(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}-[1-9][0-9]{0,8}', version):
+        raise ValueError('invalid version')
+    return tuple(map(int, re.split('[.-]', version)))
+
+
+def filename(version):
+    return f'tmtx-{version}-x86_64.pkg.tar.zst'
+
+
+def latest(releases, current, beta):
+    if not isinstance(releases, list):
+        raise ValueError('invalid release list')
+    best = parts(current)
+    result = 'current'
+    for release in releases:
+        if release.get('draft') is not False or (not beta and release.get('prerelease') is not False):
+            continue
+        tag = release.get('tag_name', '')
+        if not tag.startswith('v'):
+            continue
+        version = tag[1:]
+        try:
+            candidate = parts(version)
+        except ValueError:
+            continue
+        if candidate <= best:
+            continue
+        assets = {asset['name']: asset['size'] for asset in release['assets']
+                  if asset.get('state') == 'uploaded'}
+        name = filename(version)
+        size = assets.get(name, 0)
+        if 0 < size <= LIMIT and 0 < assets.get(name + '.sig', 0) <= 8192:
+            best, result = candidate, f'{version} {size}'
+    return result
+
+
+def download(version, size):
+    if parts(version) <= parts(VERSION.read_text().strip()) or not 0 < size <= LIMIT:
+        raise ValueError('invalid update')
+    url = f'https://github.com/{PROJECT}/releases/download/v{version}/{filename(version)}'
+    with fetch(url + '.sig') as response:
+        signature = response.read(8193)
+    if not 0 < len(signature) <= 8192:
+        raise ValueError('invalid signature size')
+    Path('signature').write_bytes(signature)
+    with fetch(url) as response, open('bundle', 'wb') as out:
+        out.write(len(signature).to_bytes(4, 'big'))
+        out.write(signature)
+        received = 0
+        while chunk := response.read(512 * 1024):
+            received += len(chunk)
+            if received > size:
+                raise ValueError('oversized download')
+            out.write(chunk)
+            print(received, size, flush=True)
+        if received != size:
+            raise ValueError('truncated download')
+    with open('bundle', 'rb') as data:
+        data.seek(4 + len(signature))
+        subprocess.run(['/usr/bin/gpgv', '--keyring', KEY, 'signature', '-'],
+                       stdin=data, check=True, timeout=60)
+
+
+def main():
+    if os.geteuid() == 0:
+        raise SystemExit('download must not run as root')
+    os.umask(0o077)
+    if sys.argv[1] == 'check':
+        with fetch(API) as response:
+            payload = response.read(2097153)
+        if len(payload) > 2097152:
+            raise ValueError('oversized response')
+        print(latest(json.loads(payload), VERSION.read_text().strip(), sys.argv[2] == 'beta'))
+    elif sys.argv[1] == 'download':
+        try:
+            download(sys.argv[2], int(sys.argv[3]))
+        except Exception:
+            Path('bundle').unlink(missing_ok=True)
+            raise
+        finally:
+            Path('signature').unlink(missing_ok=True)
+    else:
+        raise SystemExit(2)
+
+
+if __name__ == '__main__':
+    main()

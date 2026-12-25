@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TMTX
+Comment=Matrix messenger
+Comment[ru]=Мессенджер Matrix
+Exec=tmtx
+Icon=tmtx
+Terminal=false
+Categories=Network;InstantMessaging;Chat;

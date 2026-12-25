@@ -1,0 +1,29 @@
+pkgname=tmtx
+pkgver=1.0.0
+pkgrel=@REL@
+pkgdesc='TMTX desktop client for Matrix, KDE Wayland testing build'
+arch=(x86_64)
+license=('GPL-3.0-or-later')
+depends=(python polkit gnupg pacman libarchive bash glibc gcc-libs dbus libglvnd fontconfig freetype2 libpulse libxkbcommon wayland libxcb libx11 zlib glib2 zstd libpng krb5 ca-certificates libxext libxrandr brotli bzip2 libdrm libva)
+conflicts=(telematrix telematrix-bin)
+optdepends=('kwallet: Secret Service on KDE Plasma' 'gnome-keyring: Secret Service on GNOME and Cinnamon' 'xdg-desktop-portal-kde: KDE file picker')
+options=(!strip !debug !lto)
+source=('TMTX-CachyOS-KDE-x86_64.tar.gz' 'tmtx.desktop' 'tmtx.svg' 'install' 'releases' 'release.gpg' 'dev.tmtx.update.policy')
+sha256sums=(@HASHES@)
+package() {
+    install -d "$pkgdir/usr/lib/tmtx"
+    install -m755 "$srcdir"/{install,releases} "$pkgdir/usr/lib/tmtx/"
+    install -m644 "$srcdir/release.gpg" "$pkgdir/usr/lib/tmtx/"
+    printf '%s-%s\n' "$pkgver" "$pkgrel" > "$pkgdir/usr/lib/tmtx/version"
+    install -Dm644 "$srcdir/dev.tmtx.update.policy" "$pkgdir/usr/share/polkit-1/actions/dev.tmtx.update.policy"
+    cd "$srcdir/TMTX-CachyOS-KDE-x86_64"
+    sha256sum --quiet -c SHA256SUMS || return 1
+    install -d "$pkgdir/opt/tmtx" "$pkgdir/usr/bin"
+    cp -R . "$pkgdir/opt/tmtx/"
+    chmod -R go-w "$pkgdir/opt/tmtx"
+    printf '%s\n' '#!/bin/sh' 'exec /opt/tmtx/wayland.sh "$@"' > "$pkgdir/usr/bin/tmtx"
+    chmod 755 "$pkgdir/usr/bin/tmtx"
+    install -Dm644 "$srcdir/tmtx.desktop" "$pkgdir/usr/share/applications/dev.telematrix.TeleMatrix.desktop"
+    install -Dm644 "$srcdir/tmtx.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/tmtx.svg"
+    install -Dm644 licenses/LICENSE "$pkgdir/usr/share/licenses/tmtx/LICENSE"
+}
