@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod appearance;
+mod navigation;
 mod network;
+mod paste;
 mod profile;
-use network::Command;
+mod retry;
+mod signin;
+mod verification;
+use network::{Command, Page};
 use profile::Mode;
 mod release;
 mod updater;
-use eframe::egui::{self, Align, Color32, Frame, Layout, RichText};
+use eframe::egui::{self, Align, Frame, Layout, RichText};
 
 use network::{Id, Login, Message, Session, Update};
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,8 +25,61 @@ const REACTIONS: [(&str, &str); 5] = [
     ("👎", "Не нравится"),
 ];
 
+// Position = number of visible texts before a missing event. Equal positions
+// keep server order even when keys arrive in the opposite order.
+#[derive(Default)]
+struct Gaps(Vec<(String, usize)>);
+impl Gaps {
+    fn add(&mut self, id: String, messages: &[Message]) -> Option<String> {
+        if messages.iter().any(|m| m.id == id) || self.0.iter().any(|(e, _)| e == &id) {
+            return None;
+        }
+        let evicted = (self.0.len() >= 512).then(|| self.0.remove(0).0);
+        self.0.push((id, messages.len()));
+        evicted
+    }
+    fn remove(&mut self, id: &str, messages: &mut Vec<Message>) {
+        self.0.retain(|(e, _)| e != id);
+        if let Some(idx) = messages.iter().position(|m| m.id == id) {
+            messages.remove(idx);
+            for (_, pos) in &mut self.0 {
+                if *pos > idx {
+                    *pos -= 1;
+                }
+            }
+        }
+    }
+    fn resolve(&mut self, id: &str, msg: Option<&Message>, messages: &mut Vec<Message>) -> bool {
+        let Some(i) = self.0.iter().position(|(e, _)| e == id) else {
+            return false;
+        };
+        let (_, pos) = self.0.remove(i);
+        if let Some(m) = msg.filter(|m| m.id == id && !messages.iter().any(|v| v.id == id)) {
+            messages.insert(pos, m.clone());
+            for (_, idx) in &mut self.0[i..] {
+                *idx += 1;
+            }
+        }
+        true
+    }
+}
+#[derive(Default)]
+struct Archive {
+    missing: Gaps,
+    messages: Vec<Message>,
+    next: Option<String>,
+    previous: Vec<Option<String>>,
+    current: Option<String>,
+}
+
 #[derive(Default)]
 struct Room {
+    direct: bool,
+    unread: u64,
+    removed_during_load: BTreeSet<String>,
+    missing: Gaps,
+    loading: bool,
+    archive: Option<Archive>,
     id: Option<Id>,
     pending: bool,
     reacting: bool,
@@ -35,6 +94,14 @@ struct Room {
 
 #[derive(Default)]
 struct Preview {
+    paste: paste::Paste,
+    appearance: appearance::Appearance,
+    config: Option<std::path::PathBuf>,
+    settings: bool,
+    save_failed: bool,
+    login_reveal: bool,
+    nav: navigation::Navigation,
+    verification: Option<verification::Dialog>,
     remember: bool,
     recovery: Zeroizing<String>,
     reveal: bool,
@@ -42,6 +109,7 @@ struct Preview {
     updater: updater::Updater,
     session: Option<Session>,
     me: String,
+    device_id: String,
     online: bool,
     stopping: bool,
     status: String,
@@ -55,6 +123,35 @@ struct Preview {
     global: bool,
 }
 
+// Paint read marks independently of the bundled font's glyph coverage.
+fn timestamp(ui: &mut egui::Ui, time: &str, read: bool, color: egui::Color32) -> egui::Response {
+    let label =
+        ui.painter()
+            .layout_no_wrap(time.to_owned(), egui::FontId::proportional(12.), color);
+    let size = egui::vec2(
+        label.size().x + if read { 25. } else { 0. },
+        label.size().y.max(16.),
+    );
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    ui.painter().galley(
+        rect.left_center() - egui::vec2(0., label.size().y / 2.),
+        label,
+        color,
+    );
+    if read {
+        for offset in [0., 5.] {
+            let at = rect.right_center() + egui::vec2(offset - 18., 0.);
+            ui.painter().add(egui::Shape::line(
+                vec![at, at + egui::vec2(3., 3.), at + egui::vec2(11., -4.)],
+                egui::Stroke::new(1.6, color),
+            ));
+        }
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("Прочтения и реакции")
+}
+
 fn reaction_label(key: &str) -> &str {
     REACTIONS
         .into_iter()
@@ -64,9 +161,104 @@ fn reaction_label(key: &str) -> &str {
 }
 
 impl Room {
-    fn quote(&self, event: &str) -> String {
+    fn trim(&mut self) {
+        while self.messages.len() > 500 {
+            let id = self.messages[0].id.clone();
+            self.missing.remove(&id, &mut self.messages);
+            if !self.has_target(&id) {
+                self.reactions.retain(|_, (target, _, _)| target != &id);
+            }
+        }
+    }
+    fn visible(&self) -> &[Message] {
+        self.archive
+            .as_ref()
+            .map_or(&self.messages, |a| &a.messages)
+    }
+    fn has_target(&self, event: &str) -> bool {
         self.messages
             .iter()
+            .chain(self.visible())
+            .any(|m| m.id == event)
+            || self.missing.0.iter().any(|(id, _)| id == event)
+            || self
+                .archive
+                .as_ref()
+                .is_some_and(|a| a.missing.0.iter().any(|(id, _)| id == event))
+    }
+    fn close_history(&mut self) {
+        self.archive = None;
+        self.reactions.retain(|_, (id, _, _)| {
+            self.messages.iter().any(|m| &m.id == id) || self.missing.0.iter().any(|(e, _)| e == id)
+        });
+    }
+    fn load_page(&mut self, page: Page, next: Option<String>, items: Vec<Update>) {
+        let mut archive = self.archive.take().unwrap_or_default();
+        match &page {
+            Page::Recent => archive.previous.clear(),
+            Page::Older(_) => archive.previous.push(archive.current.take()),
+            Page::Newer(_) => {
+                archive.previous.pop();
+            }
+        }
+        archive.current = page.cursor().map(str::to_owned);
+        archive.next = next.filter(|n| {
+            !archive.previous.iter().any(|prev| prev.as_ref() == Some(n))
+                && Some(n) != archive.current.as_ref()
+        });
+        archive.messages.clear();
+        archive.missing.0.clear();
+        let mut removed = std::mem::take(&mut self.removed_during_load);
+        let mut seen = BTreeSet::new();
+        for update in items {
+            match update {
+                Update::Undecrypted(_, event) => {
+                    archive.missing.add(event, &archive.messages);
+                }
+                Update::Text(_, msg) if seen.insert(msg.id.clone()) => {
+                    self.missing
+                        .resolve(&msg.id, Some(&msg), &mut self.messages);
+                    archive.messages.push(msg)
+                }
+                Update::Reaction(_, id, target, key, user) => {
+                    self.reactions.insert(id, (target, key, user));
+                }
+                Update::Removed(_, id) => {
+                    removed.insert(id);
+                }
+                _ => {}
+            }
+        }
+        for id in &removed {
+            archive.missing.remove(id, &mut archive.messages);
+            self.missing.remove(id, &mut self.messages);
+        }
+        self.trim();
+        if self.reply.as_ref().is_some_and(|id| removed.contains(id)) {
+            self.reply = None;
+        }
+        let targets: BTreeSet<_> = self
+            .messages
+            .iter()
+            .chain(&archive.messages)
+            .map(|m| &m.id)
+            .chain(
+                self.missing
+                    .0
+                    .iter()
+                    .chain(&archive.missing.0)
+                    .map(|(id, _)| id),
+            )
+            .collect();
+        self.reactions
+            .retain(|id, (t, _, _)| !removed.contains(id) && targets.contains(t));
+        self.archive = Some(archive);
+        self.loading = false;
+    }
+    fn quote(&self, event: &str) -> String {
+        self.visible()
+            .iter()
+            .chain(&self.messages)
             .find(|m| m.id == event)
             .map(|m| {
                 let text: String = m
@@ -103,8 +295,8 @@ impl Room {
     }
 
     fn read_by(&self, index: usize) -> Vec<&str> {
-        let target = &self.messages[index];
-        let anchors = self.messages[index..]
+        let target = &self.visible()[index];
+        let anchors = self.visible()[index..]
             .iter()
             .map(|m| &m.id)
             .collect::<BTreeSet<_>>();
@@ -118,27 +310,31 @@ impl Room {
 
 impl Preview {
     fn demo() -> Self {
-        Self {
+        let mut app = Self {
             me: "Вы".into(),
             query: String::new(),
             global: true,
             rooms: vec![
                 Room {
                     title: "Анна".into(),
+                    direct: true,
                     messages: vec![
                         Message {
+                            time: "10:38".into(),
                             id: "$demo0".into(),
                             sender: "Собеседник".into(),
                             reply: None,
                             body: "Какой значок лучше видно в трее?".into(),
                         },
                         Message {
+                            time: "10:39".into(),
                             id: "$demo1".into(),
                             sender: "Вы".into(),
                             reply: None,
                             body: "Мне нравится бирюзовый. А тебе?".into(),
                         },
                         Message {
+                            time: "10:46".into(),
                             id: "$demo2".into(),
                             sender: "Собеседник".into(),
                             reply: None,
@@ -149,7 +345,9 @@ impl Preview {
                 },
                 Room {
                     title: "Дизайн TMTX".into(),
+                    unread: 2,
                     messages: vec![Message {
+                        time: "10:37".into(),
                         id: "$demo3".into(),
                         sender: "Собеседник".into(),
                         reply: None,
@@ -159,7 +357,39 @@ impl Preview {
                 },
             ],
             ..Default::default()
+        };
+        for (title, direct, unread, text) in [
+            ("Михаил", true, 0, "Скину вечером"),
+            ("Походы", false, 6, "Прогноз отличный!"),
+            ("Дарья", true, 0, "Спасибо за фото!"),
+            ("Команда TMTX", false, 0, "Новая сборка готова"),
+            ("Иван", true, 0, "Созвонимся завтра"),
+        ] {
+            app.rooms.push(Room {
+                title: title.into(),
+                direct,
+                unread,
+                messages: vec![Message {
+                    time: ["10:14", "09:52", "09:08", "08:48", "08:20"][app.rooms.len() - 2].into(),
+                    id: format!("$demo{}", app.rooms.len() + 4),
+                    sender: title.into(),
+                    body: text.into(),
+                    reply: None,
+                }],
+                ..Default::default()
+            });
         }
+        let id = |i: usize| Id::try_from(format!("!demo{i}:example.org")).unwrap();
+        for (i, r) in app.rooms.iter_mut().enumerate() {
+            r.id = Some(id(i));
+        }
+        app.nav
+            .spaces
+            .insert(id(8), ("Работа".into(), vec![id(1), id(2), id(5)]));
+        app.nav
+            .spaces
+            .insert(id(9), ("Друзья".into(), vec![id(0), id(3), id(4), id(6)]));
+        app
     }
 }
 
@@ -171,10 +401,10 @@ impl Preview {
         }
         let mut hits = Vec::new();
         for (i, room) in self.rooms.iter().enumerate() {
-            if !self.global && i != self.current {
+            if !self.nav.includes(room) || (!self.global && i != self.current) {
                 continue;
             }
-            for (j, msg) in room.messages.iter().enumerate() {
+            for (j, msg) in room.visible().iter().enumerate() {
                 if msg.body.to_lowercase().contains(&q) {
                     hits.push((i, j));
                 }
@@ -190,7 +420,7 @@ impl Preview {
         if room.draft.trim().is_empty() || room.pending {
             return;
         }
-        if let Some(id) = &room.id {
+        if let Some(id) = room.id.as_ref().filter(|_| self.session.is_some()) {
             if self.online
                 && self
                     .session
@@ -202,6 +432,7 @@ impl Preview {
             }
         } else {
             room.messages.push(Message {
+                time: chrono::Local::now().format("%H:%M").to_string(),
                 id: format!("$sent{}", room.messages.len()),
                 sender: self.me.clone(),
                 reply: room.reply.take(),
@@ -212,21 +443,56 @@ impl Preview {
 
     fn apply(&mut self, update: Update) {
         match update {
-            Update::Recovered(n) => {
-                self.notice = format!("Прочитано текстовых сообщений из истории: {n}")
+            Update::Uploaded(id, n) => {
+                self.notice = self.paste.complete(&id, n);
+                if n > 0 {
+                    if let Some(room) = self.by_id(&id) {
+                        room.close_history();
+                    }
+                }
             }
-            Update::History(id, items) => {
+            Update::Verification(dialog) => self.verification = Some(dialog),
+            Update::Undecrypted(id, event) => {
                 if let Some(room) = self.by_id(&id) {
-                    let mut old = std::mem::take(&mut room.messages);
-                    for update in items {
-                        if let Update::Removed(_, event) = &update {
-                            old.retain(|m| m.id != *event);
+                    if let Some(old) = room.missing.add(event, &room.messages) {
+                        if !room.has_target(&old) {
+                            room.reactions.retain(|_, (id, _, _)| id != &old);
                         }
-                        self.apply(update);
                     }
-                    for msg in old {
-                        self.apply(Update::Text(id.clone(), msg));
+                }
+            }
+            Update::Resolved(id, event, update) => {
+                if let Some(room) = self.by_id(&id) {
+                    let text = match update.as_deref() {
+                        Some(Update::Text(r, m)) if r == &id => Some(m),
+                        _ => None,
+                    };
+                    let mut relevant = room.missing.resolve(&event, text, &mut room.messages);
+                    if let Some(a) = &mut room.archive {
+                        relevant |= a.missing.resolve(&event, text, &mut a.messages);
                     }
+                    room.trim();
+                    if relevant && text.is_none() {
+                        room.reactions.retain(|_, (id, _, _)| id != &event);
+                        if let Some(u) = update {
+                            if matches!(&*u, Update::Reaction(..) | Update::Removed(..)) {
+                                self.apply(*u);
+                            }
+                        }
+                    }
+                }
+            }
+            Update::HistoryFailed(id, reason) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.loading = false;
+                    room.removed_during_load.clear();
+                    self.notice = reason.into();
+                }
+            }
+            Update::History(id, page, next, items) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.load_page(page, next, items);
+                    self.notice.clear();
                 }
             }
             Update::Notice(text) => self.notice = text.into(),
@@ -248,12 +514,13 @@ impl Preview {
             }
             Update::Reaction(id, key, target, emoji, user) => {
                 if let Some(room) = self.by_id(&id) {
-                    if room.messages.iter().any(|m| m.id == target) {
+                    if room.has_target(&target) {
                         room.reactions.insert(key, (target, emoji, user));
                     }
                 }
             }
-            Update::Identity(me) => {
+            Update::Identity(me, device) => {
+                self.device_id = device;
                 self.me = me;
                 self.status = "Синхронизация…".into();
             }
@@ -265,6 +532,16 @@ impl Preview {
                     "Нет связи. Повторяем подключение…"
                 }
                 .into();
+            }
+            Update::Space(id, title, kids) => {
+                self.nav.spaces.insert(id, (title, kids));
+                self.nav.refresh();
+            }
+            Update::Flags(id, direct, unread) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.direct = direct;
+                    room.unread = unread;
+                }
             }
             Update::Room(id, title) => {
                 if let Some(r) = self.by_id(&id) {
@@ -278,6 +555,9 @@ impl Preview {
                 }
             }
             Update::Left(id) => {
+                if self.nav.spaces.remove(&id).is_some() {
+                    self.nav.refresh();
+                }
                 if let Some(index) = self.rooms.iter().position(|r| r.id.as_ref() == Some(&id)) {
                     self.rooms.remove(index);
                     if index <= self.current {
@@ -287,18 +567,20 @@ impl Preview {
             }
             Update::Text(id, msg) => {
                 if let Some(room) = self.by_id(&id) {
-                    if !room.messages.iter().any(|m| m.id == msg.id) {
-                        if room.messages.len() >= 500 {
-                            let old = room.messages.remove(0);
-                            room.reactions.retain(|_, (id, _, _)| id != &old.id);
-                        }
+                    if !room
+                        .missing
+                        .resolve(&msg.id, Some(&msg), &mut room.messages)
+                        && !room.messages.iter().any(|m| m.id == msg.id)
+                    {
                         room.messages.push(msg);
                     }
+                    room.trim();
                 }
             }
             Update::Sent(id, msg) => {
                 if let Some(room) = self.by_id(&id) {
                     room.pending = false;
+                    room.close_history();
                     room.draft.clear();
                     room.reply = None;
                 }
@@ -306,10 +588,16 @@ impl Preview {
             }
             Update::Removed(id, event) => {
                 if let Some(room) = self.by_id(&id) {
+                    if room.loading {
+                        room.removed_during_load.insert(event.clone());
+                    }
                     if room.reply.as_ref() == Some(&event) {
                         room.reply = None;
                     }
-                    room.messages.retain(|m| m.id != event);
+                    room.missing.remove(&event, &mut room.messages);
+                    if let Some(a) = &mut room.archive {
+                        a.missing.remove(&event, &mut a.messages);
+                    }
                     room.reactions
                         .retain(|id, (target, _, _)| id != &event && target != &event);
                 }
@@ -323,6 +611,8 @@ impl Preview {
             Update::End(reason) => {
                 *self = Self {
                     updater: std::mem::take(&mut self.updater),
+                    appearance: self.appearance,
+                    config: self.config.take(),
                     status: reason.into(),
                     global: true,
                     ..Default::default()
@@ -335,82 +625,31 @@ impl Preview {
         self.rooms.iter_mut().find(|r| r.id.as_ref() == Some(id))
     }
 
-    fn login(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.vertical_centered(|ui| {
-                ui.add_space(ui.available_height() * 0.16);
-                ui.heading("TMTX   /   Rust");
-                ui.label("Тестовый сеанс Matrix");
-                ui.add_space(12.);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.server)
-                        .desired_width(330.)
-                        .hint_text("https://matrix.example.org"),
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.user)
-                        .desired_width(330.)
-                        .hint_text("Имя пользователя"),
-                );
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut *self.password)
-                        .desired_width(330.)
-                        .password(true)
-                        .hint_text("Пароль"),
-                );
-                if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field.id) {
-                    state.clear_undoer();
-                    state.store(ctx, field.id);
-                }
-                ui.checkbox(
-                    &mut self.remember,
-                    "Сохранить новый сеанс в системной связке ключей",
-                );
-                let ready = network::server(&self.server).is_some()
-                    && !self.user.trim().is_empty()
-                    && !self.password.is_empty();
-                if ui.add_enabled(ready, egui::Button::new("Войти")).clicked()
-                    || (ready
-                        && field.lost_focus()
-                        && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-                {
-                    self.session = Some(Session::start(
-                        Login {
-                            mode: if self.remember {
-                                Mode::Save
-                            } else {
-                                Mode::Temporary
-                            },
-                            server: self.server.clone(),
-                            user: self.user.clone(),
-                            password: std::mem::take(&mut self.password),
-                        },
-                        ctx.clone(),
-                    ));
-                    self.status = "Подключение…".into();
-                }
-                ui.label(&self.status);
-                if ui.button("Продолжить сохранённый сеанс").clicked() {
-                    self.password = Zeroizing::new(String::new());
-                    self.remember = true;
-                    self.session = Some(Session::start(
-                        Login {
-                            mode: Mode::Resume,
-                            server: String::new(),
-                            user: String::new(),
-                            password: Default::default(),
-                        },
-                        ctx.clone(),
-                    ));
-                    self.status = "Открываем связку ключей…".into();
-                }
-                ui.label("Тестовая версия. Без сохранения ключи хранятся до выхода.");
-            });
-        });
-    }
-
     fn show(&mut self, ctx: &egui::Context) {
-        self.updater.show(ctx);
+        let before = self.appearance;
+        before.apply(ctx);
+        self.updater.show(ctx, self.settings);
+        self.content(ctx);
+        self.preferences(ctx);
+        if let (Some(session), Some(room)) = (&self.session, self.rooms.get(self.current)) {
+            self.paste.dialog(
+                ctx,
+                room.id.as_ref(),
+                &room.title,
+                session,
+                self.online && !self.stopping,
+                &mut self.notice,
+            );
+        }
+        if self.appearance != before {
+            if let Some(path) = &self.config {
+                self.save_failed = self.appearance.save(path).is_err();
+            }
+            ctx.request_repaint();
+        }
+    }
+    fn content(&mut self, ctx: &egui::Context) {
+        let c = self.appearance.colors();
         while let Some(event) = self.session.as_ref().and_then(|s| s.events.try_recv().ok()) {
             if matches!(event, Update::End(_)) {
                 ctx.memory_mut(|m| m.data.clear());
@@ -423,73 +662,121 @@ impl Preview {
             return;
         }
         if live {
-            egui::TopBottomPanel::top("session").show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(!self.stopping, egui::Button::new("Выйти"))
-                        .clicked()
-                    {
-                        self.stopping = self.session.as_ref().unwrap().request(Command::Logout);
-                    }
-                    ui.label(&self.me);
-                    ui.label("Проверка устройства недоступна");
-                    if let Some(id) = self.rooms.get(self.current).and_then(|r| r.id.clone()) {
-                        if ui.button("Восстановить").clicked() {
-                            self.recover_room = Some(id.clone());
-                        }
-                        if ui.button("История").clicked()
-                            && self.session.as_ref().unwrap().request(Command::History(id))
+            if self.recover_room.is_some()
+                && self.recover_room.as_ref()
+                    != self.rooms.get(self.current).and_then(|r| r.id.as_ref())
+            {
+                self.recovery = Default::default();
+                self.reveal = false;
+                self.recover_room = None;
+            }
+            egui::TopBottomPanel::top("session")
+                .frame(Frame::new().fill(c.base).inner_margin(8))
+                .show(ctx, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add_enabled(!self.stopping, egui::Button::new("Выйти"))
+                            .clicked()
                         {
-                            self.notice = "Загрузка…".into();
+                            self.stopping = self.session.as_ref().unwrap().request(Command::Logout);
                         }
-                    }
-                });
-                if !self.notice.is_empty() {
-                    ui.label(&self.notice);
-                }
-                if let Some(id) = self.recover_room.clone() {
-                    ui.label("Ключ восстановления или парольная фраза Matrix");
-                    let field = ui.add(
-                        egui::TextEdit::singleline(&mut *self.recovery)
-                            .password(!self.reveal)
-                            .desired_width(470.),
-                    );
-                    if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field.id) {
-                        state.clear_undoer();
-                        state.store(ctx, field.id);
-                    }
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut self.reveal, "Показать");
+                        if self.me.is_empty() {
+                            return;
+                        }
+                        ui.label(&self.me)
+                            .on_hover_text(format!("Это устройство · {}", self.device_id));
                         if ui
                             .add_enabled(
-                                !self.recovery.is_empty(),
-                                egui::Button::new("Восстановить ключи"),
+                                self.online && self.verification.is_none() && !self.stopping,
+                                egui::Button::new("Проверить устройство"),
                             )
                             .clicked()
                         {
-                            self.notice =
-                                if self.session.as_ref().unwrap().request(Command::Recover(
-                                    id,
-                                    std::mem::take(&mut self.recovery),
-                                )) {
-                                    "Восстановление…"
-                                } else {
-                                    "Очередь занята"
-                                }
-                                .into();
-                            self.recover_room = None;
-                            self.reveal = false;
+                            if !self.session.as_ref().unwrap().request(Command::Verify) {
+                                self.notice = "Очередь запросов занята. Повторите попытку.".into();
+                            }
                         }
-                        if ui.button("Отмена").clicked() {
-                            self.recover_room = None;
-                            self.reveal = false;
-                            self.recovery = Default::default();
+                        if let Some(id) = self
+                            .rooms
+                            .get(self.current)
+                            .filter(|r| self.nav.includes(r))
+                            .and_then(|r| r.id.clone())
+                        {
+                            let room = &mut self.rooms[self.current];
+                            ui.add_enabled_ui(!room.loading && self.recover_room.is_none(), |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    if ui.button("Восстановить").clicked() {
+                                        self.recover_room = Some(id.clone());
+                                    }
+                                    if ui.button("История").clicked() {
+                                        room.loading = self
+                                            .session
+                                            .as_ref()
+                                            .unwrap()
+                                            .request(Command::History(id, Page::Recent));
+                                    }
+                                });
+                            });
                         }
                     });
-                }
-            });
+                    if self
+                        .verification
+                        .as_mut()
+                        .is_some_and(|dialog| dialog.show(ui, c))
+                    {
+                        self.verification = None;
+                    }
+                    if !self.notice.is_empty() {
+                        ui.label(&self.notice);
+                    }
+                    if let Some(id) = self.recover_room.clone() {
+                        ui.label("Ключ восстановления или парольная фраза Matrix");
+                        let field = ui.add(
+                            egui::TextEdit::singleline(&mut *self.recovery)
+                                .password(!self.reveal)
+                                .desired_width(470.),
+                        );
+                        if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field.id)
+                        {
+                            state.clear_undoer();
+                            state.store(ctx, field.id);
+                        }
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut self.reveal, "Показать");
+                            if ui
+                                .add_enabled(
+                                    !self.recovery.is_empty(),
+                                    egui::Button::new("Восстановить ключи"),
+                                )
+                                .clicked()
+                            {
+                                self.notice =
+                                    if self.session.as_ref().unwrap().request(Command::Recover(
+                                        id.clone(),
+                                        std::mem::take(&mut self.recovery),
+                                    )) {
+                                        self.rooms[self.current].loading = true;
+                                        "Восстановление…"
+                                    } else {
+                                        "Очередь занята"
+                                    }
+                                    .into();
+                                self.recover_room = None;
+                                self.reveal = false;
+                            }
+                            if ui.button("Отмена").clicked() {
+                                self.recover_room = None;
+                                self.reveal = false;
+                                self.recovery = Default::default();
+                            }
+                        });
+                    }
+                });
             if self.stopping || self.rooms.is_empty() || !self.online {
                 egui::CentralPanel::default().show(ctx, |ui| {
+                    if ui.button("Настройки").clicked() {
+                        self.settings = true;
+                    }
                     ui.label(if self.stopping {
                         "Завершение сеанса…"
                     } else {
@@ -499,102 +786,22 @@ impl Preview {
                 return;
             }
         }
-        let accent = Color32::from_rgb(90, 229, 205);
-        egui::SidePanel::left("rooms")
-            .default_width(270.)
-            .frame(
-                Frame::new()
-                    .fill(Color32::from_rgb(25, 36, 51))
-                    .inner_margin(16),
-            )
-            .show(ctx, |ui| {
-                ui.heading(RichText::new("TMTX").size(23.).color(accent));
-                ui.label(if live {
-                    "Зашифрованные комнаты"
-                } else {
-                    "Локальная демонстрация"
-                });
-                ui.add_space(16.);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.query)
-                        .id("room-search".into())
-                        .hint_text("Найти сообщение"),
-                );
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.global, true, "Все чаты");
-                    ui.selectable_value(&mut self.global, false, "В комнате");
-                });
-                ui.separator();
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    if self.query.trim().is_empty() {
-                        for (i, room) in self.rooms.iter().enumerate() {
-                            let row = ui.vertical(|ui| {
-                                ui.add(
-                                    egui::Label::new(RichText::new(&room.title).size(18.).color(
-                                        if self.current == i {
-                                            accent
-                                        } else {
-                                            Color32::WHITE
-                                        },
-                                    ))
-                                    .truncate(),
-                                );
-                                if !room.draft.is_empty() {
-                                    ui.colored_label(accent, "Черновик");
-                                } else if let Some(last) = room.messages.last() {
-                                    ui.add(egui::Label::new(&last.body).truncate());
-                                }
-                            });
-                            let r = ui
-                                .interact(
-                                    row.response.rect,
-                                    ui.id().with(("room", &room.id, i)),
-                                    egui::Sense::click(),
-                                )
-                                .on_hover_cursor(egui::CursorIcon::PointingHand);
-                            if r.clicked() {
-                                self.current = i;
-                            }
-                            r.context_menu(|ui| {
-                                if ui.button("Открыть чат").clicked() {
-                                    self.current = i;
-                                    ui.close();
-                                }
-                                if ui.button("Поиск в комнате").clicked() {
-                                    self.current = i;
-                                    self.global = false;
-                                    ui.close();
-                                    ui.memory_mut(|m| m.request_focus("room-search".into()));
-                                }
-                                if ui.button("Копировать название").clicked() {
-                                    ui.ctx().copy_text(room.title.clone());
-                                    ui.close();
-                                }
-                            });
-                            ui.separator();
-                        }
-                    } else {
-                        let hits = self.matches();
-                        if hits.is_empty() {
-                            ui.label("Совпадений нет");
-                        }
-                        for (i, j) in hits {
-                            ui.colored_label(accent, &self.rooms[i].title);
-                            if ui.link(&self.rooms[i].messages[j].body).clicked() {
-                                self.current = i;
-                                self.query.clear();
-                                ui.memory_mut(|m| m.data.insert_temp("jump".into(), j));
-                            }
-                        }
-                    }
+        let accent = c.accent;
+        if !self.nav.includes(&self.rooms[self.current]) {
+            if let Some(i) = self.rooms.iter().position(|r| self.nav.includes(r)) {
+                self.current = i;
+            }
+        }
+        if !self.sidebar(ctx) {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.centered_and_justified(|ui| {
+                    ui.label("Нет доступных чатов. Выберите другое пространство или категорию.")
                 });
             });
+            return;
+        }
         egui::TopBottomPanel::bottom("composer")
-            .frame(
-                Frame::new()
-                    .fill(Color32::from_rgb(25, 36, 51))
-                    .inner_margin(14),
-            )
+            .frame(Frame::new().fill(c.base).inner_margin(14))
             .show(ctx, |ui| {
                 let room = &mut self.rooms[self.current];
                 if let Some(target) = &room.reply {
@@ -612,11 +819,24 @@ impl Preview {
                 ui.horizontal(|ui| {
                     let room = &mut self.rooms[self.current];
                     let available = !room.pending;
+                    let draft_id = ui.make_persistent_id(("draft", self.current, &room.id));
+                    if let Some(id) = room.id.as_ref().filter(|_| live && available) {
+                        self.paste.input(ui, id, draft_id, &mut self.notice);
+                        if ui
+                            .add_enabled(!self.paste.busy(), egui::Button::new("+"))
+                            .on_hover_text("Вставить из буфера обмена")
+                            .clicked()
+                        {
+                            self.paste.start(ui.ctx(), id.clone(), None, None);
+                            ui.memory_mut(|m| m.request_focus(draft_id));
+                        }
+                    }
                     let field = ui.add_enabled(
                         available,
                         egui::TextEdit::singleline(&mut room.draft)
-                            .id_salt(("draft", self.current, &room.id))
+                            .id(draft_id)
                             .desired_width((ui.available_width() - 120.).max(60.))
+                            .margin(egui::Margin::symmetric(10, 9))
                             .hint_text("Сообщение"),
                     );
                     if ui
@@ -635,7 +855,13 @@ impl Preview {
                                 if ui.button(label).clicked() {
                                     ui.close();
                                     field.request_focus();
-                                    ui.ctx().send_viewport_cmd(cmd);
+                                    if let Some(id) = room.id.as_ref().filter(|_| {
+                                        live && matches!(cmd, egui::ViewportCommand::RequestPaste)
+                                    }) {
+                                        self.paste.start(ui.ctx(), id.clone(), None, None);
+                                    } else {
+                                        ui.ctx().send_viewport_cmd(cmd);
+                                    }
                                 }
                             }
                             if ui.button("Выделить всё").clicked() {
@@ -658,13 +884,18 @@ impl Preview {
                     if ui
                         .add_enabled(
                             available,
-                            egui::Button::new(if !available {
-                                "Отправка…"
-                            } else if live {
-                                "Отправить"
-                            } else {
-                                "Добавить"
-                            }),
+                            egui::Button::new(
+                                RichText::new(if !available {
+                                    "Отправка…"
+                                } else if live {
+                                    "Отправить"
+                                } else {
+                                    "Добавить"
+                                })
+                                .color(c.button_text),
+                            )
+                            .fill(c.button)
+                            .corner_radius(17),
                         )
                         .clicked()
                         || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
@@ -679,41 +910,113 @@ impl Preview {
         egui::CentralPanel::default()
             .frame(
                 Frame::new()
-                    .fill(Color32::from_rgb(15, 23, 35))
+                    .fill(c.wall)
                     .inner_margin(16),
             )
             .show(ctx, |ui| {
+                appearance::background(ui,self.appearance);
+                let room = &mut self.rooms[self.current];
+                if let (Some(a), Some(id), Some(session)) = (&room.archive, &room.id, &self.session)
+                {
+                    let mut page = None;
+                    let mut close = false;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!(
+                            "История · стр. {} · сообщений {}",
+                            a.previous.len() + 1,
+                            a.messages.len()
+                        ));
+                        if ui
+                            .add_enabled(
+                                !room.loading && a.next.is_some(),
+                                egui::Button::new("Раньше"),
+                            )
+                            .clicked()
+                        {
+                            page = a.next.clone().map(Page::Older);
+                        }
+                        if ui
+                            .add_enabled(
+                                !room.loading && !a.previous.is_empty(),
+                                egui::Button::new("Позже"),
+                            )
+                            .clicked()
+                        {
+                            page = a
+                                .previous
+                                .last()
+                                .map(|t| t.clone().map_or(Page::Recent, Page::Newer));
+                        }
+                        close = ui
+                            .add_enabled(!room.loading, egui::Button::new("К чату"))
+                            .clicked();
+                    });
+                    if !a.missing.0.is_empty() {
+                        ui.colored_label(c.warning,format!("Не удалось расшифровать событий: {}. Если ключи уже получены, обновите историю.",a.missing.0.len()));
+                    }else if a.messages.is_empty(){
+                        ui.label("На этой странице нет текстовых сообщений.");
+                    }
+                    if a.next.is_none(){ui.label("Начало доступной истории");}
+                    if let Some(page) = page {
+                        room.loading = session.request(Command::History(id.clone(), page));
+                    }
+                    if close {
+                        room.close_history();
+                    }
+                }
+                if room.archive.is_none() && !room.missing.0.is_empty(){
+                    ui.colored_label(c.warning,format!("Не удалось расшифровать событий: {}. Откройте «Восстановить» или дождитесь ключей.",room.missing.0.len()));
+                }
+                if room.loading {
+                    ui.label("Загрузка истории…");
+                }
                 let room = &self.rooms[self.current];
-                ui.heading(RichText::new(&room.title).color(Color32::WHITE));
-                if let Some(id) = &room.id {
-                    ui.label(format!("Сквозное шифрование  ·  {id}"));
+                let header=egui::Rect::from_min_size(ui.max_rect().min-egui::vec2(16.,16.),egui::vec2(ui.max_rect().width()+32.,70.));
+                if room.archive.is_none() && !room.loading && room.missing.0.is_empty(){ui.painter().rect_filled(header,0,c.base);}
+                ui.horizontal(|ui|{
+                    let (r,_)=ui.allocate_exact_size(egui::vec2(40.,40.),egui::Sense::hover());
+                    appearance::avatar(ui,r.center(),&room.title,!room.direct);
+                    ui.vertical(|ui|{
+                        ui.spacing_mut().item_spacing.y=2.;
+                        ui.add(egui::Label::new(RichText::new(&room.title).size(18.).strong().color(c.ink)).truncate());
+                        if let Some(id)=room.id.as_ref().filter(|_|live){
+                            ui.colored_label(c.accent,"Сквозное шифрование").on_hover_text(id.as_str());
+                        }else{ui.colored_label(c.dim,"Демонстрация · без подключения к Matrix");}
+                    });
+                });
+                if room.id.is_some() {
                     if room.failed {
                         ui.colored_label(
-                            Color32::LIGHT_RED,
+                            c.warning,
                             "Нет подтверждения отправки. Проверьте чат перед повтором.",
                         );
                     }
-                } else {
-                    ui.label("Без подключения к Matrix");
                 }
                 ui.separator();
                 ui.add_space(12.);
                 let jump = ui.memory_mut(|m| m.data.remove_temp::<usize>("jump".into()));
                 egui::ScrollArea::vertical()
-                    .id_salt(("chat", &room.id, self.current))
+                    .id_salt((
+                        "chat",
+                        &room.id,
+                        self.current,
+                        room.archive.as_ref().map(|a| a.previous.len()),
+                    ))
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
                         let mut summaries = room.reaction_summary();
-                        for (j, msg) in room.messages.iter().enumerate() {
+                        let marks:BTreeSet<_>=room.readers.iter().filter(|(who,_)|*who!=&self.me).map(|(_,id)|id).collect();
+                        let latest_read=room.visible().iter().rposition(|msg|marks.contains(&msg.id));
+                        for (j, msg) in room.visible().iter().enumerate() {
                             let (layout, fill) = if msg.sender == self.me {
                                 (
                                     Layout::right_to_left(Align::Center),
-                                    Color32::from_rgb(14, 101, 103),
+                                    c.sent,
                                 )
                             } else {
                                 (
                                     Layout::left_to_right(Align::Center),
-                                    Color32::from_rgb(45, 55, 78),
+                                    c.base,
                                 )
                             };
                             let reactions = summaries.remove(msg.id.as_str()).unwrap_or_default();
@@ -726,15 +1029,21 @@ impl Preview {
                                         .corner_radius(13)
                                         .inner_margin(12)
                                         .show(ui, |ui| {
-                                            ui.set_max_width(ui.available_width() * 0.76);
+                                            let limit=ui.available_width()*0.76;
+                                            let width=if msg.body.len()<=256 && msg.reply.is_none() && reactions.is_empty() && (!live || msg.sender==self.me || room.direct){
+                                                let text=ui.painter().layout_no_wrap(msg.body.clone(),egui::FontId::proportional(16.),c.ink);
+                                                (text.size().x+2.).max(60.).min(limit)
+                                            }else{limit};
+                                            ui.set_max_width(width);
+                                            ui.spacing_mut().item_spacing.y=3.;
                                             ui.vertical(|ui| {
-                                                if live && msg.sender != self.me {
+                                                if live && !room.direct && msg.sender != self.me {
                                                     ui.colored_label(accent, &msg.sender);
                                                 }
                                                 if let Some(target) = &msg.reply {
                                                     if ui.link(room.quote(target)).clicked() {
                                                         if let Some(i) = room
-                                                            .messages
+                                                            .visible()
                                                             .iter()
                                                             .position(|m| m.id == *target)
                                                         {
@@ -748,7 +1057,7 @@ impl Preview {
                                                 ui.add(
                                                     egui::Label::new(
                                                         RichText::new(&msg.body)
-                                                            .color(Color32::WHITE)
+                                                            .color(c.ink)
                                                             .size(16.),
                                                     )
                                                     .wrap(),
@@ -771,7 +1080,9 @@ impl Preview {
                                                         }
                                                     });
                                                 }
-                                                ui.button("Прочтения и реакции")
+                                                let read=msg.sender==self.me && latest_read.is_some_and(|last|last>=j);
+                                                timestamp(ui, &msg.time, read, if msg.sender==self.me{c.ink}else{c.dim})
+
                                             })
                                             .inner
                                         });
@@ -849,7 +1160,8 @@ impl Preview {
                                         }
                                         if let (Some(id), Some(session)) = (&room.id, &self.session)
                                         {
-                                            if msg.sender != self.me
+                                            if room.archive.is_none()
+                                                && msg.sender != self.me
                                                 && j + 1 == room.messages.len()
                                                 && ui
                                                     .button("Публично отметить прочитанным")
@@ -921,14 +1233,11 @@ fn configure(ctx: &egui::Context) {
         s.spacing.item_spacing = egui::vec2(8., 10.);
         s.spacing.button_padding = egui::vec2(10., 6.);
         s.spacing.interact_size.y = 30.;
-        s.visuals.override_text_color = Some(Color32::from_rgb(195, 207, 220));
-        s.visuals.selection.bg_fill = Color32::from_rgb(14, 101, 103);
-        s.visuals.extreme_bg_color = Color32::from_rgb(15, 23, 35);
     });
 }
 fn main() -> eframe::Result {
     eframe::run_native(
-        "TMTX · Rust",
+        "TMTX",
         eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_app_id("tmtx-rust-preview")
@@ -942,14 +1251,21 @@ fn main() -> eframe::Result {
         },
         Box::new(|cc| {
             configure(&cc.egui_ctx);
-            Ok(Box::new(if !std::env::args().any(|arg| arg == "--demo") {
+            let mut app = if !std::env::args().any(|arg| arg == "--demo") {
                 Preview {
                     global: true,
                     ..Default::default()
                 }
             } else {
                 Preview::demo()
-            }))
+            };
+            app.config = appearance::Appearance::path();
+            app.appearance = app
+                .config
+                .as_deref()
+                .and_then(appearance::Appearance::load)
+                .unwrap_or_default();
+            Ok(Box::new(app))
         }),
     )
 }
@@ -983,6 +1299,7 @@ mod tests {
         let id = Id::try_from("!r:example.org").unwrap();
         p.apply(Update::Room(id.clone(), "Room".into()));
         let msg = |n: &str| Message {
+            time: "12:00".into(),
             id: n.into(),
             sender: "@a:example.org".into(),
             reply: None,
@@ -1043,6 +1360,7 @@ mod tests {
         p.apply(Update::Text(
             id.clone(),
             Message {
+                time: "12:00".into(),
                 id: "$m".into(),
                 sender: "a".into(),
                 body: "original".into(),

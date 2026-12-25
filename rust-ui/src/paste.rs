@@ -1,0 +1,418 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use crate::network::{Command, Id, Session, Upload};
+use eframe::egui;
+use std::{
+    io::{Cursor, Read},
+    os::unix::fs::OpenOptionsExt,
+    path::PathBuf,
+    sync::mpsc,
+};
+const LIMIT: usize = 24 * 1024 * 1024;
+const MAX_FILES: usize = 8;
+const LARGE: &str = "До 8 файлов и 24 МиБ за одну отправку.";
+const INVALID: &str = "Нужен обычный локальный файл без символических ссылок.";
+const IMAGE: &str = "Не удалось прочитать изображение. Максимум 24 млн пикселей.";
+type Result<T> = std::result::Result<T, &'static str>;
+
+struct Item {
+    file: Upload,
+    preview: Option<egui::ColorImage>,
+    texture: Option<egui::TextureHandle>,
+    path: Option<PathBuf>,
+}
+
+fn valid_size(w: u32, h: u32) -> bool {
+    w > 0 && h > 0 && w <= 16384 && h <= 16384 && u64::from(w) * u64::from(h) <= 24_000_000
+}
+
+fn item(name: String, bytes: Vec<u8>, path: Option<PathBuf>) -> Result<Item> {
+    if bytes.len() > LIMIT {
+        return Err(LARGE);
+    }
+    let mut mime = mime::APPLICATION_OCTET_STREAM;
+    let mut dimensions = None;
+    let mut preview = None;
+    if let Ok(format @ (image::ImageFormat::Png | image::ImageFormat::Jpeg)) =
+        image::guess_format(&bytes)
+    {
+        let size = image::ImageReader::with_format(Cursor::new(&bytes), format)
+            .into_dimensions()
+            .map_err(|_| IMAGE)?;
+        if !valid_size(size.0, size.1) {
+            return Err(IMAGE);
+        }
+        let img = image::load_from_memory_with_format(&bytes, format).map_err(|_| IMAGE)?;
+        let img = img.thumbnail(300, 160).to_rgba8();
+        preview = Some(egui::ColorImage::from_rgba_unmultiplied(
+            [img.width() as usize, img.height() as usize],
+            img.as_raw(),
+        ));
+        dimensions = Some(size);
+        mime = if format == image::ImageFormat::Png {
+            mime::IMAGE_PNG
+        } else {
+            mime::IMAGE_JPEG
+        };
+    }
+    Ok(Item {
+        file: Upload {
+            name,
+            data: bytes.into(),
+            mime,
+            dimensions,
+        },
+        preview,
+        texture: None,
+        path,
+    })
+}
+
+fn files(paths: Vec<PathBuf>) -> Result<Vec<Item>> {
+    if paths.is_empty() || paths.len() > MAX_FILES {
+        return Err(LARGE);
+    }
+    let mut left = LIMIT;
+    let mut items = Vec::new();
+    for path in paths {
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or(INVALID)?
+            .to_string();
+        if !path.is_absolute()
+            || path
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+            || path.to_string_lossy().chars().any(|c| {
+                c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+            })
+            || !path.symlink_metadata().map_err(|_| INVALID)?.is_file()
+        {
+            return Err(INVALID);
+        }
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&path)
+            .map_err(|_| INVALID)?;
+        let meta = f.metadata().map_err(|_| INVALID)?;
+        if !meta.is_file() || meta.len() == 0 {
+            return Err(INVALID);
+        }
+        if meta.len() > left as u64 {
+            return Err(LARGE);
+        }
+        let mut bytes = Vec::new();
+        f.take(left as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| INVALID)?;
+        if bytes.len() as u64 != meta.len() {
+            return Err(INVALID);
+        }
+        left -= bytes.len();
+        items.push(item(name, bytes, Some(path))?);
+    }
+    Ok(items)
+}
+enum Contents {
+    Text(String),
+    Items(Vec<Item>),
+}
+fn clipboard(text: Option<String>) -> Result<Contents> {
+    let mut cb = match arboard::Clipboard::new() {
+        Ok(c) => c,
+        Err(_) => return text.map(Contents::Text).ok_or("Буфер обмена недоступен."),
+    };
+    if let Ok(paths) = cb.get().file_list() {
+        if !paths.is_empty() {
+            return files(paths).map(Contents::Items);
+        }
+    }
+    if let Ok(img) = cb.get_image() {
+        use image::ImageEncoder;
+        let (w, h) = (img.width as u32, img.height as u32);
+        if !valid_size(w, h) {
+            return Err(IMAGE);
+        }
+        let mut png = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut png)
+            .write_image(&img.bytes, w, h, image::ExtendedColorType::Rgba8)
+            .map_err(|_| IMAGE)?;
+        return Ok(Contents::Items(vec![item("Снимок.png".into(), png, None)?]));
+    }
+    text.or_else(|| cb.get_text().ok())
+        .map(Contents::Text)
+        .ok_or("В буфере нет текста, PNG или локальных файлов.")
+}
+
+#[derive(Default)]
+pub struct Paste {
+    reading: Option<(Id, mpsc::Receiver<Result<Contents>>)>,
+    pending: Option<(Id, Vec<Item>)>,
+    sending: bool,
+    failed: bool,
+}
+impl Paste {
+    pub fn busy(&self) -> bool {
+        self.sending || self.reading.is_some()
+    }
+    pub fn complete(&mut self, room: &Id, n: usize) -> String {
+        let Some((id, items)) = &mut self.pending else {
+            return String::new();
+        };
+        if id != room || !self.sending {
+            return String::new();
+        }
+        self.sending = false;
+        self.failed = items.len() > n;
+        items.drain(..n.min(items.len()));
+        if items.is_empty() {
+            self.pending = None;
+            format!("Отправлено вложений: {n}")
+        } else {
+            format!("Отправлено: {n}. Проверьте чат перед повтором.")
+        }
+    }
+    pub fn start(
+        &mut self,
+        ctx: &egui::Context,
+        id: Id,
+        paths: Option<Vec<PathBuf>>,
+        text: Option<String>,
+    ) {
+        if self.reading.is_some() || self.pending.is_some() {
+            return;
+        }
+        self.failed = false;
+        let (tx, rx) = mpsc::channel();
+        self.reading = Some((id, rx));
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = if let Some(paths) = paths {
+                files(paths).map(Contents::Items)
+            } else {
+                clipboard(text)
+            };
+            let _ = tx.send(result);
+            ctx.request_repaint();
+        });
+    }
+    pub fn input(&mut self, ui: &mut egui::Ui, id: &Id, field: egui::Id, notice: &mut String) {
+        let focus = ui.memory(|m| m.has_focus(field));
+        let mut paste = false;
+        let mut text = None;
+        let mut paths = None;
+        ui.input_mut(|i| {
+            if !i.raw.dropped_files.is_empty() {
+                paths = Some(
+                    i.raw
+                        .dropped_files
+                        .iter()
+                        .filter_map(|f| f.path.clone())
+                        .collect(),
+                );
+            }
+            if !focus || self.sending {
+                return;
+            }
+            i.events.retain(|e| {
+                match e {
+                    egui::Event::Paste(s) => {
+                        if s.starts_with('/')
+                            || s.starts_with("file:")
+                            || s.starts_with("copy\n")
+                            || s.starts_with("cut\n")
+                        {
+                            paste = true;
+                            text = Some(s.clone());
+                            return false;
+                        }
+                    }
+                    egui::Event::Key {
+                        key: egui::Key::Paste,
+                        pressed: true,
+                        ..
+                    } => {
+                        paste = true;
+                        return false;
+                    }
+                    egui::Event::Key {
+                        key: egui::Key::Insert,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } if modifiers.shift => {
+                        paste = true;
+                        return false;
+                    }
+                    _ => (),
+                }
+                true
+            });
+        });
+        if paths.is_some() || paste {
+            self.start(ui.ctx(), id.clone(), paths, text)
+        }
+        if let Some((owner, rx)) = &self.reading {
+            if owner != id {
+                self.reading = None;
+                return;
+            }
+            let res = match rx.try_recv() {
+                Ok(v) => v,
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(_) => Err("Ошибка чтения буфера."),
+            };
+            self.reading = None;
+            match res {
+                Ok(Contents::Text(text)) if focus => {
+                    ui.input_mut(|i| i.events.push(egui::Event::Paste(text)))
+                }
+                Ok(Contents::Text(_)) => (),
+                Ok(Contents::Items(items)) => self.pending = Some((id.clone(), items)),
+                Err(msg) => *notice = msg.into(),
+            }
+        }
+    }
+
+    pub fn dialog(
+        &mut self,
+        ctx: &egui::Context,
+        room: Option<&Id>,
+        title: &str,
+        session: &Session,
+        online: bool,
+        notice: &mut String,
+    ) {
+        let Some((id, items)) = &mut self.pending else {
+            return;
+        };
+        if Some(&*id) != room && !self.sending {
+            self.pending = None;
+            return;
+        }
+        if self.sending {
+            return;
+        }
+        let mut cancel = false;
+        let modal = egui::Modal::new("upload".into()).show(ctx, |ui| {
+            ui.set_width(365.);
+            ui.heading("Отправить вложения?");
+            ui.label(format!("Чат «{title}»"));
+            ui.add(egui::Label::new(id.as_str()).truncate())
+                .on_hover_text(id.as_str());
+            ui.label("Текст черновика останется в поле ввода.");
+            egui::ScrollArea::vertical()
+                .max_height((ctx.screen_rect().height() - 225.).max(95.))
+                .show(ui, |ui| {
+                    for it in items.iter_mut() {
+                        ui.separator();
+                        if let Some(img) = it.preview.take() {
+                            it.texture = Some(ctx.load_texture("preview", img, Default::default()))
+                        }
+                        if let Some(t) = &it.texture {
+                            ui.image(t);
+                        }
+                        ui.strong(&it.file.name);
+                        if let Some(path) = &it.path {
+                            ui.add(egui::Label::new(path.display().to_string()).wrap());
+                        }
+                        ui.small(format!("{} байт", it.file.data.len()));
+                    }
+                });
+            if self.failed {
+                ui.label(notice.as_str());
+            }
+            ui.horizontal(|ui| {
+                cancel = ui.button("Отмена").clicked();
+                if ui
+                    .add_enabled(online, egui::Button::new("Отправить вложения"))
+                    .clicked()
+                {
+                    self.sending = session.request(Command::Upload(
+                        id.clone(),
+                        items.iter().map(|it| it.file.clone()).collect(),
+                    ));
+                    if self.sending {
+                        *notice = "Идёт отправка вложений…".into();
+                    } else {
+                        self.failed = true;
+                        *notice = "Очередь занята. Повторите попытку.".into();
+                    }
+                }
+            });
+        });
+        if (cancel || modal.should_close()) && !self.sending {
+            self.pending = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn files_are_snapshots_and_paths_are_not_upload_names() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("файл 1.txt");
+        std::fs::write(&p, b"first").unwrap();
+        let mut v = files(vec![p.clone()]).unwrap();
+        std::fs::write(&p, b"other").unwrap();
+        let f = v.pop().unwrap().file;
+        assert_eq!(f.name, "файл 1.txt");
+        assert_eq!(&**f.data, b"first");
+        assert_eq!(f.mime, mime::APPLICATION_OCTET_STREAM);
+    }
+    #[test]
+    fn rejects_special_paths_unsafe_names_and_overflow() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("file");
+        let link = d.path().join("link");
+        std::fs::write(&path, b"ok").unwrap();
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        let spoof = d.path().join("file\u{202e}gpj");
+        std::fs::write(&spoof, b"ok").unwrap();
+        for p in [
+            d.path().into(),
+            link,
+            spoof,
+            "/dev/null".into(),
+            "relative".into(),
+        ] {
+            assert!(files(vec![p]).is_err());
+        }
+        assert!(files(vec![path.clone(); 9]).is_err());
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len((LIMIT + 1) as u64)
+            .unwrap();
+        assert!(files(vec![path]).is_err());
+    }
+    #[test]
+    fn detects_png_by_bytes_and_limits_dimensions() {
+        let data = include_bytes!("../icon.png").to_vec();
+        let pic = item("not-an-extension".into(), data.clone(), None).unwrap();
+        assert_eq!(pic.file.mime, mime::IMAGE_PNG);
+        assert!(pic.file.dimensions.is_some() && pic.preview.is_some());
+        assert_eq!(*pic.file.data, data);
+        assert!(!valid_size(6000, 6000));
+        assert!(item("fake.png".into(), data[..12].to_vec(), None).is_err());
+    }
+    #[test]
+    fn only_unsent_items_remain_on_partial_failure() {
+        let mut p = Paste::default();
+        let room = Id::try_from("!r:example.org").unwrap();
+        p.pending = Some((
+            room.clone(),
+            vec![
+                item("one".into(), vec![1], None).unwrap(),
+                item("two".into(), vec![2], None).unwrap(),
+            ],
+        ));
+        p.sending = true;
+        p.complete(&room, 1);
+        assert_eq!(p.pending.as_ref().unwrap().1.len(), 1);
+        assert_eq!(p.pending.as_ref().unwrap().1[0].file.name, "two");
+        assert!(!p.sending);
+    }
+}

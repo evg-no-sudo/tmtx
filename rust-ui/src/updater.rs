@@ -194,7 +194,7 @@ impl Updater {
             ctx.request_repaint();
         });
     }
-    pub fn show(&mut self, ctx: &egui::Context) {
+    pub fn show(&mut self, ctx: &egui::Context, settings: bool) {
         if self.info.is_none() {
             self.info = Some(installed());
             if self.info.as_ref().is_some_and(Option::is_some)
@@ -218,6 +218,14 @@ impl Updater {
                 }
                 _ => {}
             }
+        }
+        if !settings
+            && matches!(
+                self.state,
+                State::Idle | State::Current | State::Checking | State::Error
+            )
+        {
+            return;
         }
         let mut action = None;
         egui::TopBottomPanel::top("update").show(ctx, |ui| {

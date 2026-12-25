@@ -7,6 +7,12 @@ default-run = "tmtx-ui-preview"
 license = "GPL-3.0-or-later"
 
 [dependencies]
+arboard = {version = "3.7", features = ["wayland-data-control"]}
+image = { version = "0.25", default-features=false, features=["png","jpeg"] }
+libc = "0.2"
+mime = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 eframe = { version = "0.32", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 matrix-sdk = { version = "=0.21.0", default-features = false, features = ["e2e-encryption","bundled-sqlite"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring"] }
@@ -14,3 +20,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 zeroize = "1"
 url = "2"
 tempfile = "3"
+
+[dev-dependencies]
+matrix-sdk-crypto = "=0.21.0"
+
+# Preserve binary-only paste requests that upstream's text path discards.
+[patch.crates-io]
+egui-winit = { path = "vendor/egui-winit" }

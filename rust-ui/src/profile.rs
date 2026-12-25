@@ -26,7 +26,11 @@ pub struct Profile {
     root: PathBuf,
 }
 
-fn secrets(action: &str, input: Option<&str>) -> Option<Zeroizing<String>> {
+const UNAVAILABLE: &str = "Связка ключей недоступна. Проверьте Secret Service и secret-tool.";
+const NOT_FOUND: &str = "Сохранённый сеанс не найден.";
+const EXISTS: &str = "Профиль уже существует. Выберите «Продолжить сохранённый сеанс».";
+const DAMAGED: &str = "Не удалось открыть сохранённый профиль.";
+fn secrets(action: &str, input: Option<&str>) -> Result<Option<Zeroizing<String>>, &'static str> {
     let mut cmd = Command::new("/usr/bin/secret-tool");
     cmd.arg(action);
     if action == "store" {
@@ -34,29 +38,51 @@ fn secrets(action: &str, input: Option<&str>) -> Option<Zeroizing<String>> {
     }
     let mut child = cmd
         .args(["application", "dev.tmtx.rustpreview", "profile", "default"])
-        .stderr(Stdio::null())
+        .env("LC_ALL", "C")
+        .stderr(Stdio::piped())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
-        .ok()?;
+        .map_err(|_| UNAVAILABLE)?;
     if let Some(text) = input {
-        child.stdin.take()?.write_all(text.as_bytes()).ok()?;
+        if child
+            .stdin
+            .take()
+            .ok_or(UNAVAILABLE)?
+            .write_all(text.as_bytes())
+            .is_err()
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(UNAVAILABLE);
+        }
     }
     drop(child.stdin.take());
     let start = Instant::now();
-    while child.try_wait().ok()?.is_none() {
-        if start.elapsed() > Duration::from_secs(30) {
+    while child.try_wait().map_err(|_| UNAVAILABLE)?.is_none() {
+        if start.elapsed() > Duration::from_secs(60) {
             let _ = child.kill();
             let _ = child.wait();
-            return None;
+            return Err("Связка ключей не ответила за минуту.");
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    let out = child.wait_with_output().ok()?;
+    let out = child.wait_with_output().map_err(|_| UNAVAILABLE)?;
     if !out.status.success() {
-        return None;
+        if action == "lookup" && out.status.code() == Some(1) && out.stderr.is_empty() {
+            return Ok(None);
+        }
+        let error = String::from_utf8_lossy(&out.stderr);
+        if error.contains("libqca-ossl") || error.contains("createDLGroup") {
+            return Err(
+                "KWallet не смог открыть защищённый канал. Проверьте плагин OpenSSL для QCA Qt 6.",
+            );
+        }
+        return Err(UNAVAILABLE);
     }
-    Some(Zeroizing::new(String::from_utf8(out.stdout).ok()?))
+    Ok(Some(Zeroizing::new(
+        String::from_utf8(out.stdout).map_err(|_| DAMAGED)?,
+    )))
 }
 fn random_key() -> Option<Zeroizing<String>> {
     let mut bytes = Zeroizing::new([0u8; 32]);
@@ -69,46 +95,51 @@ fn random_key() -> Option<Zeroizing<String>> {
     ))
 }
 impl Profile {
-    pub fn open(mode: Mode) -> Option<Self> {
-        let root = PathBuf::from(std::env::var_os("HOME")?).join(".local/share/tmtx-rust-preview");
+    pub fn open(mode: Mode) -> Result<Self, &'static str> {
+        let root = PathBuf::from(std::env::var_os("HOME").ok_or(DAMAGED)?)
+            .join(".local/share/tmtx-rust-preview");
         if !root.is_absolute() {
-            return None;
+            return Err(DAMAGED);
         }
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&root)
-            .ok()?;
-        let meta = root.symlink_metadata().ok()?;
+            .map_err(|_| DAMAGED)?;
+        let meta = root.symlink_metadata().map_err(|_| DAMAGED)?;
         if !meta.is_dir()
             || meta.mode() & 0o077 != 0
-            || meta.uid() != fs::metadata("/proc/self").ok()?.uid()
+            || meta.uid() != fs::metadata("/proc/self").map_err(|_| DAMAGED)?.uid()
         {
-            return None;
+            return Err(DAMAGED);
         }
-        let lock = File::open(&root).ok()?;
-        lock.try_lock().ok()?;
+        let lock = File::open(&root).map_err(|_| DAMAGED)?;
+        lock.try_lock()
+            .map_err(|_| "Профиль используется другим процессом TMTX.")?;
         let db = root.join("store");
         let (key, saved) = if mode == Mode::Resume {
-            if !db.symlink_metadata().ok()?.is_dir() {
-                return None;
+            if !db.symlink_metadata().map_err(|_| NOT_FOUND)?.is_dir() {
+                return Err(DAMAGED);
             }
-            let raw = secrets("lookup", None)?;
+            let raw = secrets("lookup", None)?.ok_or(NOT_FOUND)?;
             let (key, url, session): (String, String, MatrixSession) =
-                serde_json::from_str(&raw).ok()?;
+                serde_json::from_str(&raw).map_err(|_| DAMAGED)?;
             if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return None;
+                return Err(DAMAGED);
             }
             (Zeroizing::new(key), Some((url, session)))
         } else {
-            if db.try_exists().ok()? || secrets("lookup", None).is_some() {
-                return None;
+            if db.try_exists().map_err(|_| DAMAGED)? || secrets("lookup", None)?.is_some() {
+                return Err(EXISTS);
             }
-            let key = random_key()?;
-            fs::DirBuilder::new().mode(0o700).create(&db).ok()?;
+            let key = random_key().ok_or(DAMAGED)?;
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&db)
+                .map_err(|_| DAMAGED)?;
             (key, None)
         };
-        Some(Self {
+        Ok(Self {
             db,
             key,
             saved,
@@ -119,12 +150,12 @@ impl Profile {
     }
     pub fn store(&mut self, url: &str, session: &MatrixSession) -> Option<()> {
         let text = Zeroizing::new(serde_json::to_string(&(&*self.key, url, session)).ok()?);
-        secrets("store", Some(&text))?;
+        secrets("store", Some(&text)).ok()??;
         self.disposable = false;
-        (secrets("lookup", None)? == text).then_some(())
+        (secrets("lookup", None).ok()?? == text).then_some(())
     }
     pub fn clear(&self) -> Option<()> {
-        secrets("clear", None)?;
+        secrets("clear", None).ok()??;
         if self.db != self.root.join("store") {
             return None;
         }

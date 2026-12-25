@@ -22,6 +22,7 @@ WRAP
  args=(--config "$root/deps/arch/etc/makepkg.conf" --nodeps)
 fi
 cp "$repo/tmtx-rust-preview" rust-ui/icon.png packaging/mint/tmtx-rust-preview.desktop rust-ui/README.md rust-ui/LICENSE "$work/"
+cat rust-ui/vendor/egui-winit/LICENSE-APACHE >>"$work/LICENSE"
 cp "$repo/tmtx-install" packaging/rust/dev.tmtx.rustpreview.update.policy "$work/"
 gpg --batch --dearmor <packaging/arch/tmtx.asc >"$work/release.gpg"
 cd "$work"
