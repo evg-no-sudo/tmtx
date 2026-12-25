@@ -132,6 +132,13 @@ fn wayland_copy(pixels: &image::RgbaImage) -> std::io::Result<()> {
 }
 
 impl Gallery {
+    pub fn release_graphics(&mut self) {
+        self.loaded.clear();
+        self.skipped.clear();
+        self.viewer = None;
+        self.decode = None;
+    }
+
     pub fn busy(&self) -> bool {
         self.request.is_some() || self.decode.is_some()
     }
@@ -293,7 +300,7 @@ impl Gallery {
                             ((pixels.width() as f32 * factor) as u32).max(1),
                             ((pixels.height() as f32 * factor) as u32).max(1),
                         );
-                        if self.loaded.len() >= 32 {
+                        if self.loaded.len() >= 12 {
                             self.loaded.pop_first();
                         }
                         self.loaded.insert(

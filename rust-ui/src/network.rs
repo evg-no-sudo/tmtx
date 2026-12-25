@@ -63,6 +63,7 @@ pub struct Message {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Page {
+    Resume,
     Recent,
     Older(String),
     Newer(String),
@@ -71,7 +72,7 @@ pub enum Page {
 impl Page {
     pub fn cursor(&self) -> Option<&str> {
         match self {
-            Self::Recent => None,
+            Self::Recent | Self::Resume => None,
             Self::Older(v) | Self::Newer(v) => Some(v),
         }
     }
@@ -85,6 +86,8 @@ pub struct Upload {
     pub dimensions: Option<(u32, u32)>,
 }
 pub enum Command {
+    Find(u64, String, Vec<Id>),
+    ClearIndex,
     Job(Id, Job),
     Cancel,
     Upload(Id, Vec<Upload>),
@@ -98,6 +101,10 @@ pub enum Command {
 }
 
 pub enum Update {
+    Hits(u64, Vec<crate::search::Hit>),
+    IndexFailed,
+    Alert,
+    Quiet(Id),
     Progress(usize, usize),
     Bytes(Id, String, Vec<u8>),
     Downloaded(Id, String, bool),
@@ -148,13 +155,13 @@ impl Session {
         )
     }
 
-    pub fn start(login: Login, ctx: egui::Context) -> Self {
+    pub fn start(login: Login, _ctx: egui::Context) -> Self {
         let (tx, rx) = channel::channel(8);
         let (out, events) = mpsc::channel();
         let task = thread::spawn(move || {
             let post = |event| {
                 if out.send(event).is_ok() {
-                    ctx.request_repaint();
+                    crate::desktop::wake();
                 }
             };
             let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -291,7 +298,7 @@ async fn history(
             .ok()?;
     }
     let mut options = matrix_sdk::room::MessagesOptions::backward();
-    options.limit = 100u32.into();
+    options.limit = if page == Page::Resume { 20u32 } else { 100u32 }.into();
     options.from = page.cursor().map(str::to_owned);
     let response = room.messages(options).await.ok()?;
     let next = response
@@ -302,7 +309,7 @@ async fn history(
     let items = std::cell::RefCell::new(Vec::new());
     for ev in events.into_iter().rev() {
         if ev.kind.is_utd() {
-            if let Some(u) = queue.borrow_mut().remember(id, &ev, false) {
+            if let Some(u) = queue.borrow_mut().remember(id, &ev, page == Page::Resume) {
                 items.borrow_mut().push(u);
             }
             continue;
@@ -489,6 +496,12 @@ async fn run(
     else {
         return "Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа.";
     };
+    let (results, mut found) = channel::unbounded_channel();
+    let index = crate::search::Worker::new(profile.as_ref(), results);
+    let post = &|u| {
+        index.observe(&u);
+        post(u);
+    };
     let me = client.user_id().unwrap().to_string();
     post(Update::Identity(
         me.clone(),
@@ -505,6 +518,8 @@ async fn run(
         let (verification_tx, requests) = verification::listen(&client);
         let verification = verification::serve(&client, requests, post);
         tokio::pin!(verification);
+        let started = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let mut snapshot = true;
         let mut online = false;
         let mut delay = 0;
         // Keep sync, send and logout responsive while fetching old keys or events.
@@ -527,94 +542,97 @@ async fn run(
             tokio::pin!(sync);
             let result = loop {
                 tokio::select! {
-                    result = &mut sync => break result,
-                    _=&mut verification=>return "Служба верификации остановлена.",
-                    signal=async {keys.as_mut().unwrap().next().await}, if keys.is_some()=>{
-                        match signal {
-                            Some(Ok(batch))=>for key in batch{queue.borrow_mut().mark(&key.room_id,&key.session_id);},
-                            Some(Err(_))=>queue.borrow_mut().mark_all(),
-                            None=>keys=None,
-                        }
-                    }
-                    _=tokio::task::yield_now(), if queue.borrow().ready()=>{
-                        // Process a single event per turn, letting sync and commands make progress.
-                        let mut work=queue.take();
-                        work.retry_one(&client,post).await;
-                        queue.replace(work);
-                    }
-                    () = async { if let Some(task)=retrieval.as_mut(){task.await} }, if retrieval.is_some()=>{
-                        retrieval=None;
-                    },
-                    ok=async {transfer.as_mut().unwrap().as_mut().await}, if transfer.is_some()=>{
-                        transfer=None;
-                        if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),ok,post);}
-                    },
-                    cmd = rx.recv() => {
-                        let cmd=match cmd{Some(Command::Upload(id,files))=>Some(Command::Job(id,Job::Upload(files))),other=>other};
-                        let (id, body, reply) = match cmd {
-                            Some(Command::Upload(..))=>unreachable!(),
-                            Some(Command::Cancel)=>{
-                                transfer=None;
-                                if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),false,post);}
-                                continue;
-                            }
-                            Some(Command::Job(id,job))=>{
-                                if transfer.is_some(){jobs::finish(&id,&job,0,false,post);}
-                                else{
-                                    let client=&client;
-                                    let job=std::rc::Rc::new(job);
-                                    active=Some((id.clone(),job.clone()));
-                                    completed.set(0);
-                                    let completed=&completed;
-                                    transfer=Some(Box::pin(async move {matches!(timeout(Duration::from_secs(180),jobs::execute(client,&id,&job,completed,post)).await,Ok(Some(())))}));
-                                }
-                                continue;
-                            }
-                            Some(Command::Verify)=>{let _=verification_tx.try_send(verification::Start::Outgoing);continue;}
-                            None if profile.is_some()=>return "Сеанс сохранён.",
-                            None|Some(Command::Logout) => break 'session,
-                            Some(Command::Recover(id,_)|Command::History(id,_)) if retrieval.is_some()=>{
-                                post(Update::HistoryFailed(id,"Дождитесь загрузки предыдущей страницы."));
-                                continue;
-                            }
-                            Some(Command::Recover(id,key))=>{
-                                retrieval=Some(Box::pin(fetch_history(&queue,&client,id,Page::Recent,Some(key),post)));
-                                continue;
-                            }
-                            Some(Command::History(id,page))=>{
-                                retrieval=Some(Box::pin(fetch_history(&queue,&client,id,page,None,post)));
-                                continue;
-                            }
-                            Some(Command::Read(id,event)) => {
-                                use matrix_sdk::ruma::{EventId, api::client::receipt::create_receipt::v3::ReceiptType, events::receipt::ReceiptThread};
-                                let receipt = async {
-                                    let room = client.get_room(&id)?;
-                                    if room.state() != RoomState::Joined || !room.encryption_state().is_encrypted() { return None; }
-                                    room.send_single_receipt(ReceiptType::Read,ReceiptThread::Unthreaded,EventId::parse(event).ok()?).await.ok()
-                                };
-                                let ok = matches!(timeout(Duration::from_secs(12),receipt).await, Ok(Some(_)));
-                                post(Update::Notice(if ok {"Публичная отметка отправлена"} else {"Ошибка отправки отметки"}));
-                                continue;
-                            }
-                            Some(Command::React(id,target,key,remove)) => {
-                                let result=timeout(Duration::from_secs(20),react(&client,&id,target,key,remove,&me)).await;
-                                let ok=if let Ok(Some(update))=result {post(update);true} else {false};
-                                post(Update::ReactionDone(id,ok));
-                                continue;
-                            }
-                            Some(Command::Send(id,body,reply)) => (id,body,reply),
-                        };
-                        match timeout(Duration::from_secs(40), send(&client, &id, &body, reply.as_deref())).await {
-                            Ok(Some(event)) => post(Update::Sent(id, Message {
-                                media:None,
-                                time:chrono::Local::now().format("%H:%M").to_string(), id: event, sender: me.clone(), body, reply,
-                            })),
-                            _ => post(Update::Failed(id)),
-                        }
-                    }
-                }
+                                   result = &mut sync => break result,
+                Some(h)=found.recv()=>post(h),
+                                   _=&mut verification=>return "Служба верификации остановлена.",
+                                   signal=async {keys.as_mut().unwrap().next().await}, if keys.is_some()=>{
+                                       match signal {
+                                           Some(Ok(batch))=>for key in batch{queue.borrow_mut().mark(&key.room_id,&key.session_id);},
+                                           Some(Err(_))=>queue.borrow_mut().mark_all(),
+                                           None=>keys=None,
+                                       }
+                                   }
+                                   _=tokio::task::yield_now(), if queue.borrow().ready()=>{
+                                       // Process a single event per turn, letting sync and commands make progress.
+                                       let mut work=queue.take();
+                                       work.retry_one(&client,post).await;
+                                       queue.replace(work);
+                                   }
+                                   () = async { if let Some(task)=retrieval.as_mut(){task.await} }, if retrieval.is_some()=>{
+                                       retrieval=None;
+                                   },
+                                   ok=async {transfer.as_mut().unwrap().as_mut().await}, if transfer.is_some()=>{
+                                       transfer=None;
+                                       if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),ok,post);}
+                                   },
+                                   cmd = rx.recv() => {
+                                       let cmd=match cmd{Some(Command::Upload(id,files))=>Some(Command::Job(id,Job::Upload(files))),other=>other};
+                                       let (id, body, reply) = match cmd {
+                                           Some(Command::Upload(..))=>unreachable!(),
+                                           Some(Command::Find(n,q,rooms))=>{index.find(n,q,rooms);continue;}
+                                           Some(Command::ClearIndex)=>{index.clear();continue;}
+                                           Some(Command::Cancel)=>{
+                                               transfer=None;
+                                               if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),false,post);}
+                                               continue;
+                                           }
+                                           Some(Command::Job(id,job))=>{
+                                               if transfer.is_some(){jobs::finish(&id,&job,0,false,post);}
+                                               else{
+                                                   let client=&client;
+                                                   let job=std::rc::Rc::new(job);
+                                                   active=Some((id.clone(),job.clone()));
+                                                   completed.set(0);
+                                                   let completed=&completed;
+                                                   transfer=Some(Box::pin(async move {matches!(timeout(Duration::from_secs(180),jobs::execute(client,&id,&job,completed,post)).await,Ok(Some(())))}));
+                                               }
+                                               continue;
+                                           }
+                                           Some(Command::Verify)=>{let _=verification_tx.try_send(verification::Start::Outgoing);continue;}
+                                           None if profile.is_some()=>return "Сеанс сохранён.",
+                                           None|Some(Command::Logout) => break 'session,
+                                           Some(Command::Recover(id,_)|Command::History(id,_)) if retrieval.is_some()=>{
+                                               post(Update::HistoryFailed(id,"Дождитесь загрузки предыдущей страницы."));
+                                               continue;
+                                           }
+                                           Some(Command::Recover(id,key))=>{
+                                               retrieval=Some(Box::pin(fetch_history(&queue,&client,id,Page::Recent,Some(key),post)));
+                                               continue;
+                                           }
+                                           Some(Command::History(id,page))=>{
+                                               retrieval=Some(Box::pin(fetch_history(&queue,&client,id,page,None,post)));
+                                               continue;
+                                           }
+                                           Some(Command::Read(id,event)) => {
+                                               use matrix_sdk::ruma::{EventId, api::client::receipt::create_receipt::v3::ReceiptType, events::receipt::ReceiptThread};
+                                               let receipt = async {
+                                                   let room = client.get_room(&id)?;
+                                                   if room.state() != RoomState::Joined || !room.encryption_state().is_encrypted() { return None; }
+                                                   room.send_single_receipt(ReceiptType::Read,ReceiptThread::Unthreaded,EventId::parse(event).ok()?).await.ok()
+                                               };
+                                               let ok = matches!(timeout(Duration::from_secs(12),receipt).await, Ok(Some(_)));
+                                               post(Update::Notice(if ok {"Публичная отметка отправлена"} else {"Ошибка отправки отметки"}));
+                                               continue;
+                                           }
+                                           Some(Command::React(id,target,key,remove)) => {
+                                               let result=timeout(Duration::from_secs(20),react(&client,&id,target,key,remove,&me)).await;
+                                               let ok=if let Ok(Some(update))=result {post(update);true} else {false};
+                                               post(Update::ReactionDone(id,ok));
+                                               continue;
+                                           }
+                                           Some(Command::Send(id,body,reply)) => (id,body,reply),
+                                       };
+                                       match timeout(Duration::from_secs(40), send(&client, &id, &body, reply.as_deref())).await {
+                                           Ok(Some(event)) => post(Update::Sent(id, Message {
+                                               media:None,
+                                               time:chrono::Local::now().format("%H:%M").to_string(), id: event, sender: me.clone(), body, reply,
+                                           })),
+                                           _ => post(Update::Failed(id)),
+                                       }
+                                   }
+                               }
             };
-            let Ok(batch) = result else {
+            let Ok(mut batch) = result else {
                 if online || delay == 0 {
                     post(Update::Online(false));
                 }
@@ -627,6 +645,18 @@ async fn run(
             for id in batch.rooms.left.into_keys() {
                 queue.borrow_mut().forget(&id, None);
                 post(Update::Left(id));
+            }
+            // The SDK suppresses a duplicate next_batch on resume. Recreate
+            // the room list locally and fetch timelines only as rooms are opened.
+            let quiet = snapshot && batch.rooms.joined.is_empty();
+            if quiet {
+                for room in client.joined_rooms() {
+                    batch
+                        .rooms
+                        .joined
+                        .entry(room.room_id().to_owned())
+                        .or_default();
+                }
             }
             for (id, update) in batch.rooms.joined {
                 let Some(room) = client.get_room(&id) else {
@@ -669,6 +699,9 @@ async fn run(
                     .map(|n| n.to_string())
                     .unwrap_or_else(|_| id.to_string());
                 post(Update::Room(id.clone(), title));
+                if quiet {
+                    post(Update::Quiet(id.clone()));
+                }
                 post(Update::Access(
                     id.clone(),
                     jobs::rights(&room).await,
@@ -684,6 +717,7 @@ async fn run(
                         ephemeral(&id, event, post);
                     }
                 }
+                let mut alert = false;
                 for ev in update.timeline.events {
                     if ev.kind.is_utd() {
                         if let Some(u) = queue.borrow_mut().remember(&id, &ev, true) {
@@ -695,6 +729,20 @@ async fn run(
                     let Ok(AnySyncTimelineEvent::MessageLike(event)) = raw.deserialize() else {
                         continue;
                     };
+                    if !snapshot && ev.encryption_info().is_some() {
+                        if let Like::RoomMessage(SyncRoomMessageEvent::Original(msg)) = &event {
+                            use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent::Sync;
+                            let incoming = msg.sender.as_str() != me
+                                && u64::from(msg.origin_server_ts.get()) >= started
+                                && !matches!(
+                                    msg.content.relates_to,
+                                    Some(Relation::Replacement(_))
+                                );
+                            if incoming && batch.notifications.get(&id).is_some_and(|notes|notes.iter().any(|note|{
+                                matches!(&note.event, Sync(n) if n.get_field::<String>("event_id").ok().flatten().is_some_and(|id| id==msg.event_id.as_str()))
+                            })) {alert=true;}
+                        }
+                    }
                     timeline(&id, event, ev.encryption_info().is_some(), &|u| {
                         if let Update::Removed(_, target) = &u {
                             queue.borrow_mut().forget(&id, Some(target));
@@ -702,7 +750,11 @@ async fn run(
                         post(u)
                     });
                 }
+                if alert {
+                    post(Update::Alert);
+                }
             }
+            snapshot = false;
             if !online {
                 post(Update::Online(true));
                 online = true;
@@ -710,6 +762,7 @@ async fn run(
         }
         drop(retrieval);
     }
+    drop(index);
     match timeout(Duration::from_secs(12), client.logout()).await {
         Ok(Ok(())) => {
             drop(client);
@@ -787,6 +840,12 @@ pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Upd
             if let Some(target) = redaction.content.redacts.or(redaction.redacts) {
                 post(Update::Removed(id.clone(), target.to_string()));
             }
+        }
+        Like::RoomEncrypted(
+            matrix_sdk::ruma::events::room::encrypted::SyncRoomEncryptedEvent::Redacted(msg),
+        ) => post(Update::Removed(id.clone(), msg.event_id.to_string())),
+        Like::RoomMessage(SyncRoomMessageEvent::Redacted(msg)) => {
+            post(Update::Removed(id.clone(), msg.event_id.to_string()))
         }
         Like::RoomMessage(SyncRoomMessageEvent::Original(msg)) if encrypted => {
             let reply = match msg.content.relates_to {

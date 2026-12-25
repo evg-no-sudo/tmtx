@@ -7,6 +7,13 @@ default-run = "tmtx-ui-preview"
 license = "GPL-3.0-or-later"
 
 [dependencies]
+winit = { version = "0.30", default-features = false, features = ["wayland", "x11"] }
+ksni = "0.4"
+zbus = {version="6",default-features=false,features=["tokio"]}
+blake3 = "1"
+chacha20poly1305 = "0.11"
+getrandom = "0.4"
+rusqlite = "0.43"
 arboard = {version = "3.7", features = ["wayland-data-control"]}
 image = { version = "0.25", default-features=false, features=["png","jpeg"] }
 libc = "0.2"
@@ -27,3 +34,11 @@ matrix-sdk-crypto = "=0.21.0"
 # Preserve binary-only paste requests that upstream's text path discards.
 [patch.crates-io]
 egui-winit = { path = "vendor/egui-winit" }
+
+# Reduce resident code size without rebuilding every dependency in release mode.
+[profile.dev.package.egui]
+opt-level = "s"
+[profile.dev.package.epaint]
+opt-level = "s"
+[profile.dev.package.matrix-sdk-base]
+opt-level = "s"

@@ -768,3 +768,87 @@ fn mixed_selection_respects_permission_changes() {
     s.left("Отмена");
     assert!(commands.try_recv().is_err());
 }
+
+#[test]
+fn indexed_search_filters_and_rejects_late_answers() {
+    let mut screen = Screen::new(1000., 700.);
+    let (session, mut commands) = Session::fixture();
+    screen.app.session = Some(session);
+    screen.app.online = true;
+    screen.app.query = "ТЕСТ".into();
+    screen.settle();
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    screen.settle();
+    let Command::Find(n, q, ids) = commands.try_recv().unwrap() else {
+        panic!("missing query")
+    };
+    assert_eq!(q, "тест");
+    assert!(ids.len() > 1);
+    let room = screen.app.rooms[0].id.clone().unwrap();
+    screen.app.global = false;
+    screen.settle();
+    screen.app.apply(Update::Hits(
+        n,
+        vec![search::Hit {
+            room: room.clone(),
+            event: "$old".into(),
+            sender: "a".into(),
+            body: "устаревший результат".into(),
+            time: "".into(),
+        }],
+    ));
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    screen.settle();
+    let Command::Find(new, _, rooms) = commands.try_recv().unwrap() else {
+        panic!("missing local query")
+    };
+    assert_eq!(rooms, [room.clone()]);
+    assert_ne!(n, new);
+    assert!(!screen.text.iter().any(|(t, _)| t.contains("устаревший")));
+    screen.app.apply(Update::Hits(
+        new,
+        vec![search::Hit {
+            room: room.clone(),
+            event: "$old".into(),
+            sender: "a".into(),
+            body: "тест истории".into(),
+            time: "".into(),
+        }],
+    ));
+    screen.settle();
+    screen.find("тест истории");
+    screen.app.apply(Update::Removed(room, "$old".into()));
+    screen.settle();
+    assert!(!screen.text.iter().any(|(t, _)| t.contains("тест истории")));
+}
+
+#[test]
+fn quiet_room_resumes_without_losing_live_messages() {
+    let mut s = Screen::new(1000., 700.);
+    let (session, mut rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    let id = s.app.rooms[0].id.clone().unwrap();
+    let mut old = s.app.rooms[0].messages[0].clone();
+    old.id = "$earlier".into();
+    let duplicate = s.app.rooms[0].messages[1].clone();
+    s.app.apply(Update::Quiet(id.clone()));
+    s.settle();
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Command::History(_, Page::Resume))
+    ));
+    s.app.apply(Update::History(
+        id.clone(),
+        Page::Resume,
+        None,
+        vec![Update::Text(id.clone(), old), Update::Text(id, duplicate)],
+    ));
+    s.settle();
+    let room = &s.app.rooms[0];
+    assert!(room.archive.is_none() && !room.loading);
+    assert_eq!(room.visible().len(), 4);
+    assert_eq!(room.visible()[0].id, "$earlier");
+    assert_eq!(room.visible().last().unwrap().id, "$demo2");
+    assert!(rx.try_recv().is_err());
+}

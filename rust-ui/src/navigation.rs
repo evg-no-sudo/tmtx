@@ -62,11 +62,31 @@ impl Preview {
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .default_width(345.)
+            .default_width(360.)
+            .vscroll(true)
+            .max_height((ctx.screen_rect().height() - 85.).max(200.))
             .anchor(Align2::CENTER_CENTER, vec2(0., 0.))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = 6.;
-                ui.heading("Оформление");
+                if let Some(session) = &self.session {
+                    if ui
+                        .button("Очистить поисковый индекс")
+                        .on_hover_text(
+                            "Новые и повторно загруженные сообщения будут добавлены снова",
+                        )
+                        .clicked()
+                        && session.request(Command::ClearIndex)
+                    {
+                        self.search.invalidate();
+                    }
+                }
+                desktop::settings(ui);
+                ui.horizontal(|ui| {
+                    ui.heading("Оформление");
+                    if ui.button("Готово").clicked() {
+                        self.settings = false;
+                    }
+                });
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut prefs.dark, false, "Светлая");
                     ui.selectable_value(&mut prefs.dark, true, "Тёмная");
@@ -108,9 +128,6 @@ impl Preview {
                 ui.separator();
                 if ui.button("Сбросить оформление").clicked() {
                     *prefs = Default::default();
-                }
-                if ui.button("Готово").clicked() {
-                    self.settings = false;
                 }
             });
         self.settings &= open && !ctx.input(|i| i.key_pressed(egui::Key::Escape));
@@ -399,21 +416,7 @@ impl Preview {
                                 });
                             }
                         } else {
-                            let hits = self.matches();
-                            if hits.is_empty() {
-                                ui.label("Совпадений нет");
-                            }
-                            for (i, j) in hits {
-                                ui.colored_label(c.accent, &self.rooms[i].title);
-                                if ui
-                                    .link(self.rooms[i].body(&self.rooms[i].visible()[j]))
-                                    .clicked()
-                                {
-                                    self.current = i;
-                                    self.query.clear();
-                                    ui.memory_mut(|m| m.data.insert_temp("jump".into(), j));
-                                }
-                            }
+                            self.search_panel(ui, c.accent);
                         }
                     });
             });

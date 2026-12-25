@@ -2,12 +2,14 @@
 #![recursion_limit = "256"]
 mod actions;
 mod appearance;
+mod desktop;
 mod media;
 mod navigation;
 mod network;
 mod paste;
 mod profile;
 mod retry;
+mod search;
 mod signin;
 mod verification;
 use network::{Command, Page};
@@ -96,6 +98,7 @@ struct Room {
     unread: u64,
     removed_during_load: BTreeSet<String>,
     missing: Gaps,
+    quiet: bool,
     loading: bool,
     archive: Option<Archive>,
     id: Option<Id>,
@@ -112,6 +115,7 @@ struct Room {
 
 #[derive(Default)]
 struct Preview {
+    search: search::Search,
     prompt: Option<(Id, actions::Prompt)>,
     media: media::Gallery,
     working: bool,
@@ -217,7 +221,7 @@ impl Room {
     fn load_page(&mut self, page: Page, next: Option<String>, items: Vec<Update>) {
         let mut archive = self.archive.take().unwrap_or_default();
         match &page {
-            Page::Recent => archive.previous.clear(),
+            Page::Recent | Page::Resume => archive.previous.clear(),
             Page::Older(_) => archive.previous.push(archive.current.take()),
             Page::Newer(_) => {
                 archive.previous.pop();
@@ -278,7 +282,27 @@ impl Room {
             .collect();
         self.reactions
             .retain(|id, (t, _, _)| !removed.contains(id) && targets.contains(t));
-        self.archive = Some(archive);
+        if page == Page::Resume {
+            let mut initial = archive.messages;
+            let ids: BTreeSet<_> = initial.iter().map(|m| m.id.clone()).collect();
+            for id in &ids {
+                self.missing.remove(id, &mut self.messages);
+            }
+            for (_, pos) in &mut self.missing.0 {
+                *pos += initial.len();
+            }
+            archive.missing.0.retain(|(e, _)| {
+                !self.messages.iter().any(|m| &m.id == e)
+                    && !self.missing.0.iter().any(|(id, _)| id == e)
+            });
+            archive.missing.0.append(&mut self.missing.0);
+            self.missing = archive.missing;
+            initial.append(&mut self.messages);
+            self.messages = initial;
+            self.trim();
+        } else {
+            self.archive = Some(archive);
+        }
         self.loading = false;
     }
     fn quote(&self, event: &str) -> String {
@@ -474,7 +498,29 @@ impl Preview {
     }
 
     fn apply(&mut self, update: Update) {
+        if matches!(
+            &update,
+            Update::Text(..)
+                | Update::Edited(..)
+                | Update::Removed(..)
+                | Update::History(..)
+                | Update::Resolved(..)
+                | Update::Left(..)
+        ) {
+            self.search.invalidate();
+        }
         match update {
+            Update::Quiet(id) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.quiet = true;
+                }
+            }
+            Update::Alert => desktop::alert(),
+            Update::Hits(n, h) => self.search.results(n, h),
+            Update::IndexFailed => {
+                self.search.failed();
+                self.notice = "Ошибка поискового индекса".into();
+            }
             Update::Access(id, rights, pins) => {
                 if let Some(room) = self.by_id(&id) {
                     room.rights = rights;
@@ -888,6 +934,15 @@ impl Preview {
                 });
             });
             return;
+        }
+        if !self.rooms.iter().any(|r| r.loading) {
+            let room = &mut self.rooms[self.current];
+            if room.quiet && room.archive.is_none() {
+                if let (Some(s), Some(id)) = (&self.session, &room.id) {
+                    room.loading = s.request(Command::History(id.clone(), Page::Resume));
+                    room.quiet = !room.loading;
+                }
+            }
         }
         egui::TopBottomPanel::bottom("composer")
             .frame(Frame::new().fill(c.base).inner_margin(14))
@@ -1346,11 +1401,6 @@ impl Preview {
         }
     }
 }
-impl eframe::App for Preview {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        self.show(ctx);
-    }
-}
 #[cfg(test)]
 mod ui_tests;
 fn configure(ctx: &egui::Context) {
@@ -1361,38 +1411,63 @@ fn configure(ctx: &egui::Context) {
     });
 }
 fn main() -> eframe::Result {
-    eframe::run_native(
-        "TMTX",
-        eframe::NativeOptions {
-            viewport: egui::ViewportBuilder::default()
-                .with_app_id("tmtx-rust-preview")
-                .with_inner_size([1000., 700.])
-                .with_min_inner_size([720., 480.])
-                .with_icon(
-                    eframe::icon_data::from_png_bytes(include_bytes!("../icon.png"))
-                        .expect("embedded icon"),
-                ),
-            ..Default::default()
-        },
-        Box::new(|cc| {
-            configure(&cc.egui_ctx);
-            let mut app = if !std::env::args().any(|arg| arg == "--demo") {
-                Preview {
-                    global: true,
-                    ..Default::default()
+    use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
+    let mut event_loop =
+        winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event().build()?;
+    desktop::start(event_loop.create_proxy());
+    let mut previous: Option<std::rc::Rc<std::cell::RefCell<Preview>>> = None;
+    loop {
+        let slot = std::rc::Rc::new(std::cell::RefCell::new(previous.take()));
+        let output = slot.clone();
+        let mut window = eframe::create_native(
+            "TMTX",
+            eframe::NativeOptions {
+                viewport: egui::ViewportBuilder::default()
+                    .with_app_id("tmtx-rust-preview")
+                    .with_inner_size([1000., 700.])
+                    .with_min_inner_size([720., 480.])
+                    .with_icon(
+                        eframe::icon_data::from_png_bytes(include_bytes!("../icon.png"))
+                            .expect("embedded icon"),
+                    ),
+                ..Default::default()
+            },
+            Box::new(move |cc| {
+                configure(&cc.egui_ctx);
+                desktop::attach(&cc.egui_ctx);
+                if let Some(app) = slot.borrow().as_ref() {
+                    return Ok(Box::new(desktop::Window(app.clone())));
                 }
-            } else {
-                Preview::demo()
-            };
-            app.config = appearance::Appearance::path();
-            app.appearance = app
-                .config
-                .as_deref()
-                .and_then(appearance::Appearance::load)
-                .unwrap_or_default();
-            Ok(Box::new(app))
-        }),
-    )
+                let mut app = if !std::env::args().any(|arg| arg == "--demo") {
+                    Preview {
+                        global: true,
+                        ..Default::default()
+                    }
+                } else {
+                    Preview::demo()
+                };
+                app.config = appearance::Appearance::path();
+                app.appearance = app
+                    .config
+                    .as_deref()
+                    .and_then(appearance::Appearance::load)
+                    .unwrap_or_default();
+                let state = std::rc::Rc::new(std::cell::RefCell::new(app));
+                *slot.borrow_mut() = Some(state.clone());
+                Ok(Box::new(desktop::Window(state)))
+            }),
+            &event_loop,
+        );
+        event_loop.run_app_on_demand(&mut window)?;
+        drop(window);
+        let Some(app) = output.take() else {
+            return Ok(());
+        };
+        if !desktop::background(&mut app.borrow_mut(), &mut event_loop)? {
+            return Ok(());
+        }
+        previous = Some(app);
+    }
 }
 
 #[cfg(test)]

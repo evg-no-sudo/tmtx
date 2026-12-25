@@ -238,6 +238,14 @@ pub struct Paste {
     failed: bool,
 }
 impl Paste {
+    pub fn release_graphics(&mut self) {
+        if let Some((_, items)) = &mut self.pending {
+            for item in items {
+                item.texture = None;
+            }
+        }
+    }
+
     pub fn sending(&self) -> bool {
         self.sending
     }
