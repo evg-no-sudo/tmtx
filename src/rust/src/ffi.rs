@@ -9108,3 +9108,19 @@ pub unsafe extern "C" fn tm_update_verify_file(
         }
     }
 }
+
+/// Returns a JSON array owned by the caller, or null on invalid input.
+/// # Safety
+/// data must reference len readable bytes. Release the result with tm_free_string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tm_clipboard_files(data: *const u8, len: usize) -> *mut c_char {
+    if data.is_null() || len > 1024 * 1024 {
+        return ptr::null_mut();
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+    std::str::from_utf8(bytes)
+        .ok()
+        .and_then(crate::clipboard::local_files)
+        .and_then(|files| serde_json::to_string(&files).ok())
+        .map_or(ptr::null_mut(), |s| str_to_c(&s))
+}

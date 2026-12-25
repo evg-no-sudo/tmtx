@@ -8,6 +8,11 @@
 
 #include <QAbstractTextDocumentLayout>
 #include <QMimeData>
+#include <QJsonArray>
+#include <QJsonDocument>
+extern "C" {
+#include "protocol_ffi.h"
+}
 #include <QPainter>
 #include <QPaintEvent>
 #include <QScrollBar>
@@ -145,9 +150,40 @@ void FormattedTextEdit::paintEvent(QPaintEvent *e) {
     QTextEdit::paintEvent(e);
 }
 
+static const auto kGnomeFiles = QStringLiteral("x-special/gnome-copied-files");
+
+bool FormattedTextEdit::canInsertFromMimeData(const QMimeData *source) const {
+    return source && (source->hasText() || source->hasImage() || source->hasUrls()
+        || source->hasFormat(kGnomeFiles) || source->hasFormat("image/png"));
+}
+
 void FormattedTextEdit::insertFromMimeData(const QMimeData *source) {
-    // Strip all formatting on paste.
-    // Insert plain text only, regardless of HTML/RTF on the clipboard.
+    if (!source || isReadOnly()) return;
+    if (source->hasFormat(kGnomeFiles) || source->hasUrls()) {
+        const auto data = source->data(source->hasFormat(kGnomeFiles)
+            ? kGnomeFiles : QStringLiteral("text/uri-list"));
+        const auto local = source->hasFormat(kGnomeFiles)
+            || data.contains('\0')
+            || data.startsWith("file:") || data.contains("\nfile:");
+        if (local) {
+            auto *json = tm_clipboard_files(
+                reinterpret_cast<const uint8_t *>(data.constData()), data.size());
+            QStringList files;
+            if (json) {
+                const auto array = QJsonDocument::fromJson(QByteArray(json)).array();
+                tm_free_string(json);
+                for (const auto &entry : array) files.append(entry.toString());
+            }
+            emit attachmentsPasted(files, {});
+            return;
+        }
+    }
+    if (source->hasImage() || source->hasFormat("image/png")) {
+        auto image = qvariant_cast<QImage>(source->imageData());
+        if (image.isNull()) image.loadFromData(source->data("image/png"), "PNG");
+        emit attachmentsPasted({}, image);
+        return;
+    }
     if (source->hasText()) {
         insertPlainText(source->text());
     }

@@ -80,14 +80,8 @@ void TrayIcon::render() {
         return;
     }
     constexpr int kSize = 64;
-    const QPixmap base(QStringLiteral(":/telematrix/app/icon.png"));
-    QPixmap canvas = base.isNull()
-        ? QPixmap(kSize, kSize)
-        : base.scaled(kSize, kSize, Qt::KeepAspectRatio,
-                      Qt::SmoothTransformation);
-    if (base.isNull()) {
-        canvas.fill(Qt::transparent);
-    }
+    auto canvas = QApplication::windowIcon().pixmap(QSize(kSize, kSize), 1.0);
+    if (canvas.isNull()) return;
 
     if (_count > 0) {
         QPainter painter(&canvas);

@@ -13,6 +13,9 @@
 #include <QString>
 #include <optional>
 
+#include <memory>
+#include <QTemporaryDir>
+
 namespace TeleMatrix {
 
 struct PendingLocalMediaUpload {
@@ -38,6 +41,7 @@ struct PendingLocalMediaUpload {
     int width = 0;
     int height = 0;
     quint64 durationMs = 0;
+    std::shared_ptr<QTemporaryDir> clipboardDir;
 };
 
 class HistoryPendingLocalMediaState {

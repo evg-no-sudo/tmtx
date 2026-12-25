@@ -146,6 +146,7 @@ signals:
     void voiceRecorded(const QString &path, quint64 durationMs, const QByteArray &waveform);
     /// Emitted when the attach button is clicked (to show popup chooser).
     void attachPopupRequested();
+    void attachmentsPasted(QStringList paths, QImage image);
     /// Emitted when compose content changes (for live draft previews).
     /// Carries only plain text: HTML is serialized lazily on room switch-away
     /// (HistoryDraftStore::capture), never per keystroke — toHtml() is slow.

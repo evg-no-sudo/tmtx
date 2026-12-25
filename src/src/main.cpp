@@ -94,7 +94,7 @@ int main(int argc, char *argv[]) {
     app.setApplicationVersion(QStringLiteral(TELEMATRIX_VERSION_STR));
     app.setOrganizationName(u"TeleMatrix"_s);
     app.setOrganizationDomain(u"telematrix.app"_s);
-    app.setWindowIcon(QIcon(u":/telematrix/app/icon.png"_s));
+    app.setWindowIcon(QIcon(u":/telematrix/app/icon.svg"_s));
 
 #ifdef Q_OS_LINUX
     // Matches resources/linux/dev.telematrix.TeleMatrix.desktop — drives the

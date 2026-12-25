@@ -15,6 +15,7 @@
 #include <QMediaPlayer>
 #include <QMimeDatabase>
 #include <QTimer>
+#include <QStandardPaths>
 #include <QVideoFrame>
 #include <QVideoSink>
 
@@ -233,6 +234,19 @@ PreparedFile prepareFile(const QString &path) {
     // Otherwise it is a generic file.
     result.kind = PreparedFileKind::File;
     return result;
+}
+
+QVector<PreparedFile> prepareClipboardImage(const QImage &image) {
+    if (image.isNull() || image.sizeInBytes() > 128 * 1024 * 1024) return {};
+    auto root = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (root.isEmpty()) root = QDir::tempPath();
+    auto dir = std::make_shared<QTemporaryDir>(QDir(root).filePath("tmtx-XXXXXX"));
+    if (!dir->isValid()) return {};
+    const auto path = dir->filePath("clipboard.png");
+    if (!image.save(path, "PNG")) return {};
+    auto file = prepareFile(path);
+    file.clipboardDir = std::move(dir);
+    return {file};
 }
 
 QVector<PreparedFile> prepareFiles(const QStringList &paths) {

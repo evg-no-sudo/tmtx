@@ -544,7 +544,7 @@ public:
         setCursor(Qt::PointingHandCursor);
         // The description is shown as a hover tooltip, not an inline line.
         setToolTip(hint);
-        const auto labelW = QFontMetrics(st::msgFont).horizontalAdvance(text);
+        const auto labelW = qCeil(QFontMetricsF(st::msgFont).horizontalAdvance(text));
         const auto wanted = kLeftPad + kBox + kGap + labelW + 2;
         setFixedSize(qMin(wanted, maxWidth), 52); // kButtonBarHeight
     }

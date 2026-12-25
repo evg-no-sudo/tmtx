@@ -24,6 +24,7 @@ WRAP
  args=(--config "$root/deps/arch/etc/makepkg.conf" --nodeps)
 fi
 (cd release; sha256sum -c TMTX-CachyOS-KDE-x86_64.tar.gz.sha256)
+cmp src/resources/icons/tmtx.svg packaging/arch/tmtx.svg
 cp release/TMTX-CachyOS-KDE-x86_64.tar.gz packaging/arch/{tmtx.svg,tmtx.desktop,install,releases,dev.tmtx.update.policy} "$work/"
 gpg --batch --dearmor <packaging/arch/tmtx.asc >"$work/release.gpg"
 cd "$work"

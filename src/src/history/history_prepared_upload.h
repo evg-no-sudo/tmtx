@@ -10,6 +10,9 @@
 #include <QString>
 #include <QVector>
 
+#include <memory>
+#include <QTemporaryDir>
+
 namespace TeleMatrix {
 
 enum class PreparedFileKind { Image, Video, File };
@@ -24,11 +27,14 @@ struct PreparedFile {
     int durationMs = 0;
     QImage preview;          // thumbnail for display
     PreparedFileKind kind = PreparedFileKind::File;
+    std::shared_ptr<QTemporaryDir> clipboardDir;
 };
 
 /// Prepare files for upload preview.
 /// Classifies each file, probes metadata, generates preview thumbnails.
 QVector<PreparedFile> prepareFiles(const QStringList &paths);
+
+QVector<PreparedFile> prepareClipboardImage(const QImage &image);
 
 /// Prepare a single file.
 PreparedFile prepareFile(const QString &path);

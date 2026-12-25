@@ -4390,31 +4390,33 @@ void HistoryWidget::setupInput() {
         }
     });
 
-    // Attach popup flow: button click -> popup -> file dialog -> preview -> send.
-    connect(_input, &HistoryInput::attachPopupRequested, this, [this] {
-        if (_currentRoomId.isEmpty()) {
-            return;
-        }
-        const auto paths = QFileDialog::getOpenFileNames(
-            window(),
-            tr("Send File"),
-            QString(),
-            tr("All Files (*)"));
-        if (paths.isEmpty()) {
-            return;
-        }
-        const auto files = prepareFiles(paths);
+    const auto confirmFiles = [this](QStringList paths, const QImage &image) {
+        if (_currentRoomId.isEmpty() || _isInvitedRoom || !_bridge) return;
+        const auto room = _currentRoomId;
+        QPointer<HistoryWidget> guard(this);
+        auto files = image.isNull() ? prepareFiles(paths) : prepareClipboardImage(image);
+        if (!guard || room != _currentRoomId) return;
         if (files.isEmpty()) {
+            if (_toast) _toast->showToast(tr("Could not paste this attachment."));
             return;
         }
-        auto *dialog = new HistorySendFilesDialog(
+        QPointer<HistorySendFilesDialog> dialog = new HistorySendFilesDialog(
             window(), files, _controller->settings().sendSubmitWay(),
-        _controller->settings().compressImages());
-        if (dialog->exec() == QDialog::Accepted) {
-            sendDialogFiles(
-                dialog->files(), dialog->caption(), dialog->compressImages());
+            _controller->settings().compressImages());
+        const auto accepted = dialog->exec() == QDialog::Accepted;
+        if (dialog && guard && accepted && room == _currentRoomId && !_isInvitedRoom && _bridge) {
+            sendDialogFiles(dialog->files(), dialog->caption(), dialog->compressImages());
         }
-        dialog->deleteLater();
+        if (dialog) dialog->deleteLater();
+    };
+    connect(_input, &HistoryInput::attachmentsPasted, this, confirmFiles);
+    connect(_input, &HistoryInput::attachPopupRequested, this, [this, confirmFiles] {
+        const auto room = _currentRoomId;
+        if (room.isEmpty()) return;
+        QPointer<HistoryWidget> guard(this);
+        const auto paths = QFileDialog::getOpenFileNames(
+            window(), tr("Send File"), QString(), tr("All Files (*)"));
+        if (guard && room == _currentRoomId && !paths.isEmpty()) confirmFiles(paths, {});
     });
 
     // Media send now goes straight through sendPreparedFile -> sendPreparedMedia
@@ -8270,6 +8272,7 @@ void HistoryWidget::appendOptimisticMediaEcho(
         .width = mc.width,
         .height = mc.height,
         .durationMs = mc.durationMs,
+        .clipboardDir = file.clipboardDir,
     });
     if (_list) {
         _list->appendMessage(echo);
@@ -8366,6 +8369,7 @@ void HistoryWidget::adoptUploadedMediaAsResolved(const TimelineItem &item) {
         || !QFileInfo::exists(pending->uploadPath)) {
         return;
     }
+    if (pending->clipboardDir) return;
     MediaCache::insertPath(url, pending->uploadPath);
 }
 

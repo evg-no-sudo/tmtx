@@ -34,7 +34,11 @@ public:
         return _emoji && _emoji->correcting();
     }
 
+signals:
+    void attachmentsPasted(QStringList paths, QImage image);
+
 protected:
+    bool canInsertFromMimeData(const QMimeData *source) const override;
     void paintEvent(QPaintEvent *e) override;
     void insertFromMimeData(const QMimeData *source) override;
     [[nodiscard]] QVariant loadResource(int type, const QUrl &name) override;

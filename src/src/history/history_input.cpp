@@ -454,10 +454,13 @@ HistoryInput::HistoryInput(
     _field->installEventFilter(this);
 
     // Custom right-click context menu.
+    _field->setAcceptDrops(false);
+    connect(_field, &Ui::FormattedTextEdit::attachmentsPasted,
+        this, &HistoryInput::attachmentsPasted);
     _field->setContextMenuPolicy(Qt::CustomContextMenu);
     QObject::connect(_field, &QWidget::customContextMenuRequested,
         this, [this](const QPoint &pos) {
-            showContextMenu(_field->mapToGlobal(pos));
+            showContextMenu(_field->viewport()->mapToGlobal(pos));
         });
 
     // Toggle record ↔ send icon and auto-resize when text changes.
@@ -2203,7 +2206,7 @@ void HistoryInput::showContextMenu(const QPoint &globalPos) {
 
     const bool hasSelection = _field->textCursor().hasSelection();
     const bool hasText = !fieldPlainText().isEmpty();
-    const bool canPaste = !QApplication::clipboard()->text().isEmpty();
+    const bool canPaste = _field->canPaste();
 
     // Undo / Redo.
     auto *undoAct = menu->addAction(tr("Undo"));
@@ -2247,7 +2250,7 @@ void HistoryInput::showContextMenu(const QPoint &globalPos) {
     QObject::connect(selectAllAct, &QAction::triggered, _field, &QTextEdit::selectAll);
     selectAllAct->setEnabled(hasText);
 
-    menu->popup(globalPos);
+    menu->popupAtMessage(QRect(globalPos, QSize(1, 1)), false);
     QObject::connect(menu, &HistoryPopupMenuStyle::PopupMenu::aboutToHide, menu, &QObject::deleteLater);
 }
 

@@ -2579,6 +2579,10 @@ Make sure your recovery key is backed up — you'll need it to restore your encr
   <context>
     <name>TeleMatrix::HistoryWidget</name>
     <message>
+      <source>Could not paste this attachment.</source>
+      <translation>Не удалось вставить вложение. Выберите до 64 обычных локальных файлов или изображение до 128 МиБ в памяти.</translation>
+    </message>
+    <message>
       <source>Delete all selected messages (%1) for everyone?</source>
       <translation>Удалить у всех выбранные сообщения (%1)?</translation>
     </message>

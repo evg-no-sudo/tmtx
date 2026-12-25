@@ -17,6 +17,7 @@ pub mod app_cache_store;
 mod audio_duration_store;
 mod auth_service;
 pub mod cache_manager;
+pub mod clipboard;
 mod container_store;
 pub mod encrypted_sqlite;
 mod encryption_service;
