@@ -92,6 +92,7 @@ pub struct Upload {
     pub dimensions: Option<(u32, u32)>,
 }
 pub enum Command {
+    Call(crate::calls::Action),
     People(u64, String),
     Start(create::Start),
     KeyFile(crate::key_file::Job),
@@ -137,13 +138,15 @@ impl Message {
     }
 }
 pub enum Update {
+    Call(crate::calls::Status),
     Profiles(
         Id,
         Option<String>,
         Option<matrix_sdk::ruma::OwnedMxcUri>,
         std::collections::BTreeMap<String, crate::avatars::Member>,
     ),
-    Picture(crate::avatars::Source, Option<egui::ColorImage>),
+    Picture(crate::avatars::Source, Option<crate::avatars::Picture>),
+    CachedPicture(crate::avatars::Source, crate::avatars::Picture),
     OfferRecovery,
     People(u64, create::Results),
     Started(create::Started),
@@ -872,7 +875,7 @@ async fn interruptible<T>(
 async fn run(
     login: Login,
     mut rx: channel::Receiver<Command>,
-    mut photos: channel::Receiver<crate::avatars::Source>,
+    photos: channel::Receiver<crate::avatars::Source>,
     mut stop: tokio::sync::oneshot::Receiver<()>,
     post: &impl Fn(Update),
 ) -> &'static str {
@@ -950,7 +953,7 @@ async fn run(
                 ))
             };
             let mut scan = None;
-            let mut thumbnails = futures_util::stream::FuturesUnordered::new();
+            let mut calls = crate::calls::Manager::default();
             let mut changes = futures_util::stream::FuturesUnordered::new();
             let mut unlocking = None;
             let mut key_file = None;
@@ -997,6 +1000,7 @@ async fn run(
                             exhausted=true;
                         }
                         result = &mut sync => break result,
+                        status=calls.poll()=>post(Update::Call(status)),
                         ()=async {if let Some(job)=directory.as_mut(){job.await}}, if directory.is_some()=>{directory=None;},
                         ()=async {if let Some(job)=creating.as_mut(){job.await}}, if creating.is_some()=>{creating=None;},
                         result=async {if let Some(job)=key_file.as_mut(){Some(job.await)}else{None}},if key_file.is_some()=>{
@@ -1009,8 +1013,6 @@ async fn run(
                                 post(Update::KeyFile(result));
                             }
                         }
-                        Some(source)=photos.recv(),if thumbnails.len()<3=>{thumbnails.push(crate::avatars::fetch(&client,source));},
-                        Some((source,image))=thumbnails.next(),if !thumbnails.is_empty()=>{post(Update::Picture(source,image));},
                         Some(())=changes.next(),if !changes.is_empty()=>{},
                         ()=async {if let Some(task)=unlocking.as_mut(){task.await}},if unlocking.is_some()=>{unlocking=None;},
                         Some(_) = states.next() => {
@@ -1050,6 +1052,10 @@ async fn run(
                             let cmd=match cmd{Some(Command::Upload(id,files))=>Some(Command::Job(id,Job::Upload(files))),other=>other};
                             let (id, body, reply) = match cmd {
                                 Some(Command::Upload(..))=>unreachable!(),
+                                Some(Command::Call(action))=>{
+                                    if let Some(status)=calls.command(&client,action){post(Update::Call(status));}
+                                    continue;
+                                }
                                 Some(Command::People(n,q))=>{
                                     let client=&client;
                                     directory=Some(Box::pin(async move {post(Update::People(n,create::people(client,q).await));}));
@@ -1173,6 +1179,9 @@ async fn run(
                 settings = SyncSettings::default().token(batch.next_batch);
                 for id in batch.rooms.left.into_keys() {
                     queue.borrow_mut().forget(&id, None);
+                    if let Some(status) = calls.clear(&id) {
+                        post(Update::Call(status));
+                    }
                     post(Update::Left(id));
                 }
                 // The SDK suppresses a duplicate next_batch on resume. Recreate
@@ -1218,6 +1227,9 @@ async fn run(
                     }
                     if !room.encryption_state().is_encrypted() {
                         queue.borrow_mut().forget(&id, None);
+                        if let Some(status) = calls.clear(&id) {
+                            post(Update::Call(status));
+                        }
                         post(Update::Left(id));
                         continue;
                     }
@@ -1227,6 +1239,10 @@ async fn run(
                         .map(|n| n.to_string())
                         .unwrap_or_else(|_| id.to_string());
                     post(Update::Room(id.clone(), title));
+                    post(Update::Call(crate::calls::Status::RoomCall(
+                        id.clone(),
+                        room.has_active_room_call(),
+                    )));
                     let targets = room.direct_targets();
                     let mut others = targets
                         .iter()
@@ -1294,6 +1310,21 @@ async fn run(
                             continue;
                         }
                         let raw = ev.raw();
+                        if !snapshot
+                            && ev.encryption_info().is_some()
+                            && let Ok(Some(ty)) = raw.get_field::<String>("type")
+                            && (ty.starts_with("m.call.")
+                                || matches!(
+                                    ty.as_str(),
+                                    "org.matrix.msc4075.rtc.notification" | "m.rtc.notification"
+                                ))
+                            && raw.json().get().len() <= 65536
+                            && let Ok(data) =
+                                matrix_sdk::ruma::exports::serde_json::from_str(raw.json().get())
+                            && let Some(status) = calls.event(&room, &ty, data)
+                        {
+                            post(Update::Call(status));
+                        }
                         let Ok(AnySyncTimelineEvent::MessageLike(event)) = raw.deserialize() else {
                             continue;
                         };
@@ -1339,7 +1370,20 @@ async fn run(
         }
         Ok(true)
     };
-    let logout = match interruptible(drive, stop).await {
+    let avatars = crate::avatars::serve(
+        &client,
+        profile.as_ref().map(|p| p.key.as_bytes()),
+        photos,
+        post,
+    );
+    let run_with_avatars = async {
+        tokio::pin!(drive);
+        tokio::select! {
+            result=&mut drive=>result,
+            ()=avatars=>drive.await,
+        }
+    };
+    let logout = match interruptible(run_with_avatars, stop).await {
         Some(Err(reason)) => return reason,
         Some(Ok(logout)) => logout,
         None => false,

@@ -409,6 +409,14 @@ impl eframe::App for Window {
         }
     }
 }
+impl Preview {
+    pub(super) fn release_graphics(&mut self) {
+        self.avatars.release_graphics();
+        self.media.release_graphics();
+        self.paste.release_graphics();
+    }
+}
+
 // Destroy the native window while hidden. Wayland cannot unminimize a winit window.
 pub fn background(
     app: &mut Preview,
@@ -419,8 +427,7 @@ pub fn background(
     if !HIDDEN.load(SeqCst) {
         return Ok(false);
     }
-    app.media.release_graphics();
-    app.paste.release_graphics();
+    app.release_graphics();
     app.settings = false;
     app.login_reveal = false;
     app.reveal = false;

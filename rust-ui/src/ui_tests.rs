@@ -1961,3 +1961,68 @@ fn additional_themes_survive_restart() {
         }
     }
 }
+
+#[test]
+fn call_menu_keeps_classic_in_dms_and_requires_consent() {
+    use calls::{Action, Status};
+    let mut s = Screen::new(720., 480.);
+    let (session, mut rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.backup_ready = true;
+    let id = s.app.rooms[0].id.clone().unwrap();
+    s.app.rooms[0].peer = Some("@anna:example.org".into());
+    s.settle();
+    s.click(pos2(647., 36.), PointerButton::Primary);
+    s.find("MatrixRTC");
+    s.find("Element Classic");
+    assert!(rx.try_recv().is_err());
+    s.left("Аудиозвонок");
+    assert!(matches!(rx.try_recv(),Ok(Command::Call(Action::Classic(room,false))) if room==id));
+    s.app.apply(Update::Call(Status::Incoming(
+        id.clone(),
+        "call-1".into(),
+        true,
+    )));
+    s.settle();
+    assert!(rx.try_recv().is_err());
+    s.left("Ответить голосом");
+    assert!(
+        matches!(rx.try_recv(),Ok(Command::Call(Action::Answer(room,key,false))) if room==id && key=="call-1")
+    );
+    s.app.apply(Update::Call(Status::Done("Звонок завершён.")));
+    s.app.current = 1;
+    s.settle();
+    s.click(pos2(647., 36.), PointerButton::Primary);
+    s.find("MatrixRTC");
+    assert!(!s.text.iter().any(|(s, _)| s == "Element Classic"));
+    s.left("Начать звонок");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Command::Call(Action::Rtc(_, options))) if !options.voice && !options.answering
+    ));
+}
+
+#[test]
+fn rtc_ring_offers_only_rtc_and_declines_the_correct_notification() {
+    let mut s = Screen::new(720., 480.);
+    let (session, mut rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.backup_ready = true;
+    let id = s.app.rooms[0].id.clone().unwrap();
+    s.app.rooms[0].peer = Some("@anna:example.org".into());
+    let event = matrix_sdk::ruma::EventId::parse("$ring").unwrap();
+    s.app.apply(Update::Call(calls::Status::Ring(
+        id.clone(),
+        event.clone(),
+        tokio::time::Instant::now() + std::time::Duration::from_secs(30),
+    )));
+    s.settle();
+    s.find("Входящий звонок");
+    assert!(!s.text.iter().any(|(s, _)| s == "Element Classic"));
+    s.left("Отклонить");
+    assert!(
+        matches!(rx.try_recv(),Ok(Command::Call(calls::Action::DeclineRtc(room,key))) if room==id && key==event)
+    );
+}

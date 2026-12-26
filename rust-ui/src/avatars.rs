@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod recent;
 use super::*;
 use matrix_sdk::{
     Client,
     media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
     ruma::{OwnedMxcUri, OwnedUserId, UserId, events::room::MediaSource},
 };
+use recent::Record;
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -72,7 +74,7 @@ pub fn profiles(update: &matrix_sdk::sync::JoinedRoomUpdate) -> BTreeMap<String,
 
 // Keep the room-specific photo in the key: one user can have different
 // pictures in different rooms, and membership updates must invalidate it.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum Source {
     Room(OwnedMxcUri),
     User(OwnedUserId, Option<OwnedMxcUri>),
@@ -134,34 +136,33 @@ fn crop(bytes: &[u8]) -> Option<egui::ColorImage> {
     ))
 }
 
-async fn download(
-    client: &Client,
-    uri: &OwnedMxcUri,
-    format: MediaFormat,
-) -> Option<egui::ColorImage> {
+const REFRESH: Duration = Duration::from_secs(15 * 60);
+const RETRY: Duration = Duration::from_secs(60);
+const MAX: usize = 2 * 1024 * 1024;
+
+async fn decode(bytes: Vec<u8>) -> Option<egui::ColorImage> {
+    if bytes.len() > MAX {
+        return None;
+    }
+    tokio::task::spawn_blocking(move || crop(&bytes))
+        .await
+        .ok()?
+}
+
+async fn download(client: &Client, request: &MediaRequestParameters) -> Option<egui::ColorImage> {
     let load = async {
-        let request = MediaRequestParameters {
-            source: MediaSource::Plain(uri.clone()),
-            format,
-        };
         let media = client.media();
-        let mut download = media.get_media_content(&request, true);
+        let mut download = media.get_media_content(request, true);
         let mut progress = download.subscribe_to_recv_progress();
         let task = std::future::IntoFuture::into_future(download);
         tokio::pin!(task);
-        const MAX: usize = 2 * 1024 * 1024;
         let bytes = loop {
             tokio::select! {
                 Some(p)=progress.next()=>if p.current>MAX||p.total>MAX{return None;},
                 result=&mut task=>break result.ok()?,
             }
         };
-        if bytes.len() > MAX {
-            return None;
-        }
-        tokio::task::spawn_blocking(move || crop(&bytes))
-            .await
-            .ok()?
+        decode(bytes).await
     };
     tokio::time::timeout(Duration::from_secs(6), load)
         .await
@@ -169,28 +170,82 @@ async fn download(
         .flatten()
 }
 
-async fn picture(client: &Client, uri: &OwnedMxcUri) -> Option<egui::ColorImage> {
+async fn picture(client: &Client, uri: &OwnedMxcUri, local_only: bool) -> Option<egui::ColorImage> {
     if !uri.is_valid() {
         return None;
     }
     let thumb = MediaFormat::Thumbnail(MediaThumbnailSettings::new(96u32.into(), 96u32.into()));
-    if let Some(image) = download(client, uri, thumb).await {
-        return Some(image);
+    let requests = [thumb, MediaFormat::File].map(|format| MediaRequestParameters {
+        source: MediaSource::Plain(uri.clone()),
+        format,
+    });
+    let media = client.media();
+    // A server without thumbnail support may have supplied only the original.
+    // Look for both locally before attempting either network request.
+    for request in &requests {
+        if let Ok(Some(bytes)) = media.get_cached_media_content(request).await {
+            if let Some(image) = decode(bytes).await {
+                return Some(image);
+            }
+            // Avoid retrying a corrupt cached thumbnail indefinitely.
+            if !local_only && matches!(request.format, MediaFormat::Thumbnail(_)) {
+                let _ = media.remove_media_content(request).await;
+            }
+        }
     }
-    download(client, uri, MediaFormat::File).await
+    if !local_only {
+        for request in &requests {
+            if let Some(image) = download(client, request).await {
+                return Some(image);
+            }
+        }
+    }
+    None
 }
 
-async fn resolve(client: &Client, source: &Source) -> Option<egui::ColorImage> {
-    let (id, member) = match source {
-        Source::Room(uri) => return picture(client, uri).await,
-        Source::User(id, member) => (id, member),
+pub struct Picture {
+    image: Option<egui::ColorImage>,
+    refresh_in: Option<Duration>,
+}
+
+impl Record {
+    async fn cached(&self, client: &Client) -> Option<Picture> {
+        let image = match &self.uri {
+            Some(uri) => Some(picture(client, uri, true).await?),
+            None => None,
+        };
+        Some(Picture {
+            image,
+            refresh_in: self.refresh_in(),
+        })
+    }
+}
+
+// None means a transient failure. Only a successful profile without a photo
+// is allowed to replace a previously displayed global avatar with initials.
+async fn resolve(client: &Client, source: &Source) -> Option<(Record, Picture)> {
+    let member = match source {
+        Source::Room(uri) => Some(uri),
+        Source::User(_, member) => member.as_ref(),
     };
     if let Some(uri) = member
-        && let Some(image) = picture(client, uri).await
+        && let Some(image) = picture(client, uri, false).await
     {
-        return Some(image);
+        return Some((
+            Record {
+                source: source.clone(),
+                uri: Some(uri.clone()),
+                checked: None,
+            },
+            Picture {
+                image: Some(image),
+                refresh_in: None,
+            },
+        ));
     }
-    // A sync delta can omit membership data, especially after resuming.
+    let Source::User(id, _) = source else {
+        return None;
+    };
     let profile = tokio::time::timeout(
         Duration::from_secs(6),
         client.account().fetch_user_profile_of(id),
@@ -198,38 +253,156 @@ async fn resolve(client: &Client, source: &Source) -> Option<egui::ColorImage> {
     .await
     .ok()?
     .ok()?;
-    let uri: OwnedMxcUri = profile.get("avatar_url")?.as_str()?.into();
-    if member.as_ref() == Some(&uri) {
-        return None;
+    let uri = match profile.get("avatar_url") {
+        None => None,
+        Some(value) if value.is_null() || value.as_str() == Some("") => None,
+        Some(value) => Some(OwnedMxcUri::from(value.as_str()?)),
+    };
+    let image = match &uri {
+        Some(uri) if member == Some(uri) => return None,
+        Some(uri) => Some(picture(client, uri, false).await?),
+        None if member.is_some() => return None,
+        None => None,
+    };
+    Some((
+        Record {
+            source: source.clone(),
+            uri,
+            checked: Some(chrono::Utc::now().timestamp()),
+        },
+        Picture {
+            image,
+            refresh_in: Some(REFRESH),
+        },
+    ))
+}
+
+async fn fetch(
+    client: &Client,
+    source: Source,
+    previous: Option<Record>,
+) -> (Source, Option<Picture>, Option<Record>) {
+    if let Some(record) = previous
+        && record.refresh_in() != Some(Duration::ZERO)
+        && let Some(photo) = record.cached(client).await
+    {
+        return (source, Some(photo), None);
     }
-    picture(client, &uri).await
+    match resolve(client, &source).await {
+        Some((record, photo)) => (source, Some(photo), Some(record)),
+        None => (source, None, None),
+    }
 }
 
-pub async fn fetch(client: &Client, source: Source) -> (Source, Option<egui::ColorImage>) {
-    let image = resolve(client, &source).await;
-    (source, image)
+// Warm up from the saved profile while the first /sync is in flight. Disk
+// reads do not share the three network slots with slow profile lookups.
+pub async fn serve(
+    client: &Client,
+    secret: Option<&[u8]>,
+    mut requests: tokio::sync::mpsc::Receiver<Source>,
+    post: &impl Fn(Update),
+) {
+    use futures_util::{StreamExt, stream};
+    let mut recent = match secret {
+        Some(secret) => Some(recent::Recent::open(client, secret).await),
+        None => None,
+    };
+    let mut warm = stream::iter(
+        recent
+            .as_ref()
+            .map(|r| r.entries.clone())
+            .unwrap_or_default(),
+    )
+    .map(|record| async move {
+        let photo = record.cached(client).await;
+        (record.source, photo)
+    })
+    .buffer_unordered(3);
+    let mut jobs = stream::FuturesUnordered::new();
+    loop {
+        tokio::select! {
+            Some((source, photo)) = warm.next() => {
+                if let Some(photo) = photo { post(Update::CachedPicture(source, photo)); }
+            }
+            request = requests.recv(), if jobs.len() < 3 => {
+                let Some(source) = request else { return };
+                let previous = recent.as_ref()
+                    .and_then(|r| r.entries.iter().find(|e| e.source == source)).cloned();
+                jobs.push(fetch(client, source, previous));
+            }
+            Some((source, photo, record)) = jobs.next(), if !jobs.is_empty() => {
+                if let (Some(recent), Some(record)) = (&mut recent, record) {
+                    recent.remember(client, record).await;
+                }
+                post(Update::Picture(source, photo));
+            }
+        }
+    }
 }
 
-enum Entry {
-    Loading,
-    Decoded(egui::ColorImage),
-    Ready(egui::TextureHandle),
-    Retry(Instant),
+struct Image {
+    pixels: egui::ImageData,
+    texture: Option<egui::TextureHandle>,
+}
+
+impl Image {
+    fn new(image: egui::ColorImage) -> Self {
+        Self {
+            pixels: image.into(),
+            texture: None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Entry {
+    image: Option<Image>,
+    next: Option<Instant>,
+    loading: bool,
+    confirmed: bool,
+    used: u64,
 }
 
 #[derive(Default)]
 pub struct Cache {
-    items: BTreeMap<Source, (Entry, u64)>,
+    items: BTreeMap<Source, Entry>,
     clock: u64,
 }
 
 impl Cache {
-    pub fn finish(&mut self, source: Source, image: Option<egui::ColorImage>) {
-        if let Some((state, _)) = self.items.get_mut(&source) {
-            *state = match image {
-                Some(image) => Entry::Decoded(image),
-                None => Entry::Retry(Instant::now() + Duration::from_secs(300)),
-            };
+    pub fn release_graphics(&mut self) {
+        for entry in self.items.values_mut() {
+            if let Some(image) = &mut entry.image {
+                image.texture = None;
+            }
+        }
+    }
+
+    pub fn warm(&mut self, source: Source, photo: Picture) {
+        // The first sync can win the race with warmup. Show the cached image
+        // while a refresh is pending, but never overwrite a completed result.
+        if let Some(entry) = self.items.get_mut(&source) {
+            if !entry.confirmed && entry.image.is_none() {
+                entry.image = photo.image.map(Image::new);
+            }
+            return;
+        }
+        if self.items.len() < 256 {
+            self.items.insert(source.clone(), Entry::default());
+            self.finish(source, Some(photo));
+        }
+    }
+
+    pub fn finish(&mut self, source: Source, photo: Option<Picture>) {
+        if let Some(entry) = self.items.get_mut(&source) {
+            entry.loading = false;
+            if let Some(photo) = photo {
+                entry.confirmed = true;
+                entry.image = photo.image.map(Image::new);
+                entry.next = photo.refresh_in.map(|delay| Instant::now() + delay);
+            } else {
+                entry.next = Some(Instant::now() + RETRY);
+            }
         }
     }
 
@@ -248,50 +421,64 @@ impl Cache {
             return false;
         };
         self.clock += 1;
-        if let Some((entry, used)) = self.items.get_mut(&source) {
-            *used = self.clock;
-            if matches!(entry, Entry::Decoded(_))
-                && let Entry::Decoded(image) = std::mem::replace(entry, Entry::Loading)
-            {
-                *entry = Entry::Ready(ui.ctx().load_texture(
-                    "avatar",
-                    image,
-                    egui::TextureOptions::LINEAR,
-                ));
-            }
-            match entry {
-                Entry::Ready(texture) => {
-                    egui::Image::new(&*texture)
-                        .corner_radius(19)
-                        .paint_at(ui, rect);
-                    return true;
-                }
-                Entry::Retry(when) if Instant::now() >= *when => {}
-                _ => return false,
-            }
-        }
-        if let Some(s) = session
-            && s.avatars.try_send(source.clone()).is_ok()
-        {
-            if self.items.len() >= 256
-                && !self.items.contains_key(&source)
-                && let Some(old) = self
+        let entry = if let Some(entry) = self.items.get_mut(&source) {
+            entry
+        } else {
+            if self.items.len() >= 256 {
+                let Some(old) = self
                     .items
                     .iter()
-                    .filter(|(_, (state, _))| !matches!(state, Entry::Loading))
-                    .min_by_key(|(_, (_, used))| *used)
+                    .filter(|(_, e)| !e.loading)
+                    .min_by_key(|(_, e)| e.used)
                     .map(|(key, _)| key.clone())
-            {
+                else {
+                    return false;
+                };
                 self.items.remove(&old);
             }
-            self.items.insert(source, (Entry::Loading, self.clock));
+            self.items.entry(source.clone()).or_insert_with(|| Entry {
+                next: Some(Instant::now()),
+                ..Default::default()
+            })
+        };
+        entry.used = self.clock;
+        if !entry.loading
+            && let Some(next) = entry.next
+            && let Some(session) = session
+        {
+            let delay = next.saturating_duration_since(Instant::now());
+            if delay.is_zero() {
+                entry.loading = session.avatars.try_send(source).is_ok();
+                if !entry.loading {
+                    ui.ctx().request_repaint_after(Duration::from_millis(250));
+                }
+            } else {
+                ui.ctx().request_repaint_after(delay);
+            }
         }
-        false
+        let Some(image) = &mut entry.image else {
+            return false;
+        };
+        let texture = image.texture.get_or_insert_with(|| {
+            ui.ctx()
+                .load_texture("avatar", image.pixels.clone(), egui::TextureOptions::LINEAR)
+        });
+        egui::Image::new(&*texture)
+            .corner_radius(19)
+            .paint_at(ui, rect);
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
+    fn loaded(image: egui::ColorImage) -> Option<Picture> {
+        Some(Picture {
+            image: Some(image),
+            refresh_in: None,
+        })
+    }
+
     use super::*;
     use matrix_sdk::{
         ruma::exports::serde_json::from_str,
@@ -315,6 +502,14 @@ mod tests {
             Source::user(user, Some(&"mxc://example.org/a".into()))
         );
         assert_eq!(room.avatar_source(), room.sender_source(user));
+        batch.state = State::After(vec![
+            from_str(&event.replace("mxc://example.org/a", "mxc://example.org/b")).unwrap(),
+        ]);
+        room.members.extend(profiles(&batch));
+        assert_eq!(
+            room.avatar_source(),
+            Source::user(user, Some(&"mxc://example.org/b".into()))
+        );
         batch.state = State::After(vec![
             from_str(&event.replace("\"mxc://example.org/a\"", "null")).unwrap(),
         ]);
@@ -371,88 +566,157 @@ mod tests {
         };
         frame(&mut cache, false);
         assert_eq!(rx.try_recv().unwrap(), uri);
-        cache.finish(uri.clone(), Some(img));
+        cache.finish(uri.clone(), loaded(img));
         frame(&mut cache, true);
         assert!(rx.try_recv().is_err());
     }
-    #[tokio::test]
-    #[ignore = "requires a loopback socket"]
-    async fn local_avatar_download() {
-        use matrix_sdk::ruma::api::MatrixVersion;
-        use std::{
-            io::{BufRead, BufReader, Write},
-            net::TcpListener,
+    #[test]
+    fn tray_restores_cached_avatars_on_first_frame_without_network() {
+        let (mut session, _) = Session::fixture();
+        let (tx, mut requests) = tokio::sync::mpsc::channel(4);
+        session.avatars = tx;
+        let mut app = Preview::default();
+        let user = Source::user("@anna:example.org", None).unwrap();
+        let group = Source::Room("mxc://example.org/group".into());
+        let frame = |ctx: &egui::Context, app: &mut Preview, ready: [bool; 2]| {
+            let output = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    for (n, source) in [&user, &group, &user].into_iter().enumerate() {
+                        assert_eq!(
+                            app.avatars.paint(
+                                ui,
+                                egui::pos2(45., 45. + n as f32 * 50.),
+                                Some(source.clone()),
+                                Some(&session)
+                            ),
+                            ready[n % 2]
+                        );
+                    }
+                });
+            });
+            output
+                .textures_delta
+                .set
+                .iter()
+                .filter(|(_, delta)| delta.image.size() == [96, 96])
+                .count()
         };
+        let first = egui::Context::default();
+        assert_eq!(frame(&first, &mut app, [false, false]), 0);
+        assert_eq!(requests.try_recv().unwrap(), user);
+        assert_eq!(requests.try_recv().unwrap(), group);
+        let image = crop(include_bytes!("../icon.png")).unwrap();
+        app.apply(Update::Picture(user.clone(), loaded(image.clone())));
+        assert_eq!(frame(&first, &mut app, [true, false]), 1);
+        drop(first);
+        app.release_graphics();
+        // An in-flight thumbnail can arrive while there is no native window.
+        app.apply(Update::Picture(group.clone(), loaded(image)));
+        for _ in 0..3 {
+            let restored = egui::Context::default();
+            assert_eq!(frame(&restored, &mut app, [true, true]), 2);
+            assert_eq!(frame(&restored, &mut app, [true, true]), 0);
+            assert!(requests.try_recv().is_err());
+            drop(restored);
+            app.release_graphics();
+        }
+    }
+
+    #[test]
+    fn refresh_keeps_the_texture_until_success_or_confirmed_removal() {
+        let user = Source::user("@alice:example.org", None).unwrap();
+        let image = egui::ColorImage::filled([96, 96], egui::Color32::RED);
+        let mut cache = Cache::default();
+        cache.warm(
+            user.clone(),
+            Picture {
+                image: Some(image.clone()),
+                refresh_in: Some(Duration::ZERO),
+            },
+        );
+        let (mut session, _) = Session::fixture();
+        let (tx, mut requests) = tokio::sync::mpsc::channel(4);
+        session.avatars = tx;
+        let ctx = egui::Context::default();
+        let paint = |cache: &mut Cache, visible| {
+            let _ = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    assert_eq!(
+                        cache.paint(ui, egui::pos2(45., 45.), Some(user.clone()), Some(&session)),
+                        visible
+                    );
+                });
+            });
+        };
+        paint(&mut cache, true);
+        paint(&mut cache, true);
+        assert_eq!(requests.try_recv().unwrap(), user);
+        assert!(requests.try_recv().is_err());
+        cache.finish(user.clone(), None);
+        paint(&mut cache, true);
+        assert!(requests.try_recv().is_err());
+        cache.items.get_mut(&user).unwrap().next = Some(Instant::now());
+        paint(&mut cache, true);
+        assert_eq!(requests.try_recv().unwrap(), user);
+        cache.finish(
+            user.clone(),
+            Some(Picture {
+                image: None,
+                refresh_in: Some(REFRESH),
+            }),
+        );
+        cache.warm(user.clone(), loaded(image).unwrap());
+        paint(&mut cache, false);
+        assert!(requests.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn encrypted_index_rejects_another_profile_and_damaged_data() {
+        use matrix_sdk::ruma::api::MatrixVersion;
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
-            let mut steps = Vec::new();
-            for stream in listener.incoming() {
-                let mut stream = stream.unwrap();
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(3)))
-                    .unwrap();
-                let mut lines = BufReader::new(&stream).lines().map(Result::unwrap);
-                let request = lines.next().unwrap();
-                let headers = lines
-                    .take_while(|line| !line.is_empty())
-                    .collect::<Vec<_>>();
-                let (status, mime, body): (_, _, &[u8]) = if request.contains("/profile/") {
-                    assert!(
-                        headers
-                            .iter()
-                            .any(|h| h.eq_ignore_ascii_case("authorization: Bearer fake"))
-                    );
-                    steps.push("profile");
-                    (
-                        "200 OK",
-                        "application/json",
-                        br#"{"avatar_url":"mxc://example.org/a"}"#,
-                    )
-                } else if request.contains("/thumbnail/example.org/a?") {
-                    assert!(request.contains("width=96") && request.contains("height=96"));
-                    steps.push("thumbnail");
-                    (
-                        "404 Not Found",
-                        "application/json",
-                        br#"{"errcode":"M_NOT_FOUND","error":"missing"}"#,
-                    )
-                } else if request.contains("/download/example.org/a") {
-                    steps.push("file");
-                    ("200 OK", "image/png", include_bytes!("../icon.png"))
-                } else {
-                    (
-                        "404 Not Found",
-                        "application/json",
-                        br#"{"errcode":"M_NOT_FOUND","error":"missing"}"#,
-                    )
-                };
-                write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
-                stream.write_all(body).unwrap();
-                if steps.last() == Some(&"file") {
-                    break;
-                }
-            }
-            steps
-        });
         let client = Client::builder()
-            .homeserver_url(format!("http://{addr}"))
+            .homeserver_url("https://example.org")
             .server_versions([MatrixVersion::V1_10])
             .build()
             .await
             .unwrap();
-        let session =
-            from_str(r#"{"access_token":"fake","user_id":"@me:example.org","device_id":"TEST"}"#)
-                .unwrap();
+        let mut index = recent::Recent::open(&client, b"first").await;
+        let user = Source::user("@alice:example.org", None).unwrap();
+        for uri in [Some("mxc://example.org/old".into()), None] {
+            index
+                .remember(
+                    &client,
+                    Record {
+                        source: user.clone(),
+                        uri,
+                        checked: Some(1),
+                    },
+                )
+                .await;
+        }
+        let reopened = recent::Recent::open(&client, b"first").await;
+        assert_eq!(reopened.entries.len(), 1);
+        assert_eq!(reopened.entries[0].refresh_in(), Some(Duration::ZERO));
+        assert!(reopened.entries[0].uri.is_none());
+        assert!(
+            recent::Recent::open(&client, b"second")
+                .await
+                .entries
+                .is_empty()
+        );
         client
-            .matrix_auth()
-            .restore_session(session, Default::default())
+            .state_store()
+            .set_custom_value_no_read(recent::KEY, vec![1, 2, 3])
             .await
             .unwrap();
-        let (_, image) = fetch(&client, Source::user("@a:example.org", None).unwrap()).await;
-        assert_eq!(image.unwrap().size, [96, 96]);
-        assert_eq!(server.join().unwrap(), ["profile", "thumbnail", "file"]);
+        assert!(
+            recent::Recent::open(&client, b"first")
+                .await
+                .entries
+                .is_empty()
+        );
     }
 }
+#[cfg(test)]
+mod loopback;

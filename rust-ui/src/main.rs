@@ -3,6 +3,7 @@
 mod actions;
 mod appearance;
 mod avatars;
+mod calls;
 mod create;
 mod desktop;
 mod dialogs;
@@ -117,6 +118,7 @@ struct Archive {
 
 #[derive(Default)]
 struct Room {
+    ongoing: bool,
     focus_event: Option<String>,
     open_pin: Option<String>,
     rights: network::Rights,
@@ -166,6 +168,7 @@ struct Room {
 
 #[derive(Default)]
 struct Preview {
+    calls: calls::Panel,
     geometry: desktop::Geometry,
     avatars: avatars::Cache,
     offer_recovery: bool,
@@ -796,6 +799,7 @@ impl Preview {
         );
         self.search.observe(&update);
         match update {
+            Update::Call(state) => self.call_status(state),
             Update::People(n, result) => self.create.results(n, result),
             Update::Started(result) => self.open_created(result),
             Update::KeyFile(result) => {
@@ -1102,6 +1106,7 @@ impl Preview {
                 }
             }
             Update::OfferRecovery => self.offer_recovery = !self.backup_ready,
+            Update::CachedPicture(source, photo) => self.avatars.warm(source, photo),
             Update::Picture(source, image) => self.avatars.finish(source, image),
             Update::Profiles(id, peer, picture, members) => {
                 if let Some(room) = self.by_id(&id) {
@@ -1222,6 +1227,7 @@ impl Preview {
             }
         }
         self.notifications(ctx, c);
+        self.call_window(ctx, c);
         self.recovery_window(ctx);
         self.recovery_offer(ctx, c);
         if let (Some(dialog), Some(session)) = (&mut self.key_dialog, &self.session)
@@ -1702,8 +1708,12 @@ impl Preview {
                     self.global = false;
                     ctx.memory_mut(|m| m.request_focus("room-search".into()));
                 }
+                let call = search.translate(egui::vec2(-40., 0.));
+                if let Some(id) = room.id.as_ref().filter(|_| live) {
+                    self.calls.button(ui, call, id, room.ongoing, c);
+                }
                 let history = egui::Rect::from_center_size(
-                    search.left_center() - egui::vec2(46., 0.),
+                    call.left_center() - egui::vec2(46., 0.),
                     egui::vec2(80., 32.),
                 );
                 let show_all = live
@@ -1711,7 +1721,7 @@ impl Preview {
                     && room.archive.is_none()
                     && room.download.is_none()
                     && !room.at_start;
-                let compact = bar.width() < 490.;
+                let compact = bar.width() < 530.;
                 let w = if compact { 48. } else { 108. };
                 let full_rect = egui::Rect::from_center_size(
                     history.left_center() - egui::vec2(w * 0.5 + 6., 0.),
