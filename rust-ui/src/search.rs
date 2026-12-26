@@ -25,6 +25,7 @@ enum Work {
     Put(Hit, String, u64, bool),
     Remove(Id, String),
     Forget(Id),
+    Join(Id),
     Find(u64, String, Vec<Id>),
     Clear,
 }
@@ -32,6 +33,8 @@ struct Index {
     db: Connection,
     tags: Zeroizing<[u8; 32]>,
     cipher: XChaCha20Poly1305,
+    // Reject late pages, edits and key notifications until a fresh join.
+    left: std::cell::RefCell<BTreeSet<Id>>,
 }
 impl Index {
     fn open(db: Connection, secret: &[u8]) -> Result<Self> {
@@ -52,6 +55,7 @@ impl Index {
         let key = Zeroizing::new(blake3::derive_key("TMTX search payload v1", secret));
         Ok(Self {
             db,
+            left: Default::default(),
             tags: Zeroizing::new(blake3::derive_key("TMTX search tags v1", secret)),
             cipher: XChaCha20Poly1305::new((&*key).into()),
         })
@@ -228,7 +232,15 @@ impl Index {
         Ok(())
     }
     fn apply(&self, w: Work) -> Result<Option<Update>> {
+        match &w {
+            Work::Put(h, ..) if self.left.borrow().contains(&h.room) => return Ok(None),
+            Work::Remove(r, _) if self.left.borrow().contains(r) => return Ok(None),
+            _ => {}
+        }
         match w {
+            Work::Join(r) => {
+                self.left.borrow_mut().remove(&r);
+            }
             Work::Enabled(reply) => {
                 let _ = reply.send(self.db.query_row(
                     "SELECT COALESCE((SELECT value FROM preferences WHERE key='auto'),1)",
@@ -244,6 +256,10 @@ impl Index {
                 let _ = reply.send(self.cursor(&r)?);
             }
             Work::Page(r, items, next, reply) => {
+                if self.left.borrow().contains(&r) {
+                    let _ = reply.send(());
+                    return Ok(None);
+                }
                 let tx = self.db.unchecked_transaction()?;
                 for u in &items {
                     if let Some(work) = Worker::document(u) {
@@ -265,10 +281,13 @@ impl Index {
             }
             Work::Forget(r) => {
                 let room = self.tag("room", r.as_str());
+                let tx = self.db.unchecked_transaction()?;
                 self.db.execute("DELETE FROM docs WHERE room=?", [room])?;
                 self.db.execute("DELETE FROM gone WHERE room=?", [room])?;
                 self.db
                     .execute("DELETE FROM progress WHERE room=?", [room])?;
+                tx.commit()?;
+                self.left.borrow_mut().insert(r);
             }
             Work::Remove(r, e) => {
                 let id = self.tag(r.as_str(), &e);
@@ -318,7 +337,26 @@ impl Worker {
                 } else {
                     Index::open(Connection::open_in_memory()?, &random::<32>()?)?
                 };
-                for w in rx {
+                // Batch successive documents without crossing search, checkpoint or clear commands.
+                let mut pending = None;
+                while let Some(w) = pending.take().or_else(|| rx.recv().ok()) {
+                    if matches!(w, Work::Put(..) | Work::Remove(..)) {
+                        let tx = idx.db.unchecked_transaction()?;
+                        idx.apply(w)?;
+                        for _ in 1..100 {
+                            match rx.try_recv() {
+                                Ok(item @ (Work::Put(..) | Work::Remove(..))) => {
+                                    idx.apply(item)?;
+                                }
+                                other => {
+                                    pending = other.ok();
+                                    break;
+                                }
+                            }
+                        }
+                        tx.commit()?;
+                        continue;
+                    }
                     if let Some(u) = idx.apply(w)? {
                         if out.send(u).is_err() {
                             break;
@@ -392,6 +430,7 @@ impl Worker {
             )),
             Update::Removed(r, e) => Some(Work::Remove(r.clone(), e.clone())),
             Update::Left(r) => Some(Work::Forget(r.clone())),
+            Update::Room(r, _) => Some(Work::Join(r.clone())),
             _ => None,
         }
     }
@@ -401,7 +440,7 @@ impl Worker {
             return;
         }
         match u {
-            Update::History(_, _, _, items) => {
+            Update::History(_, _, _, items) | Update::Refill(_, _, items) => {
                 for item in items {
                     self.observe(item)
                 }
@@ -532,7 +571,9 @@ impl Preview {
                 ui.add(egui::Label::new(&h.body).wrap().selectable(true));
                 if ui
                     .add_enabled(
-                        self.online && !self.rooms.iter().any(|r| r.loading),
+                        self.online
+                            && !self.rooms[i].loading
+                            && self.rooms.iter().filter(|r| r.loading).count() < 2,
                         egui::Button::new("Показать в истории"),
                     )
                     .clicked()
@@ -687,5 +728,38 @@ fn encrypted_checkpoint_and_pause_survive_restart() -> Result<()> {
     assert!(i.cursor(&r).is_err());
     i.apply(Work::Clear)?;
     assert_eq!(i.cursor(&r)?, None);
+    Ok(())
+}
+
+#[test]
+fn late_events_cannot_repopulate_a_departed_room() -> Result<()> {
+    let i = Index::open(Connection::open_in_memory()?, &[4; 32])?;
+    let room = Id::try_from("!room:example.org")?;
+    let text = || {
+        Update::Text(
+            room.clone(),
+            Message {
+                id: "$1".into(),
+                body: "delayed".into(),
+                sender: "a".into(),
+                time: "".into(),
+                media: None,
+                reply: None,
+            },
+        )
+    };
+    let hits = || i.find("delayed", std::slice::from_ref(&room));
+    i.apply(Worker::document(&text()).unwrap())?;
+    assert_eq!(hits()?.len(), 1);
+    i.apply(Worker::document(&Update::Left(room.clone())).unwrap())?;
+    i.apply(Worker::document(&text()).unwrap())?;
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    i.apply(Work::Page(room.clone(), vec![text()], Some(None), tx))?;
+    rx.try_recv()?;
+    assert!(hits()?.is_empty());
+    assert_eq!(i.cursor(&room)?, None);
+    i.apply(Worker::document(&Update::Room(room.clone(), String::new())).unwrap())?;
+    i.apply(Worker::document(&text()).unwrap())?;
+    assert_eq!(hits()?.len(), 1);
     Ok(())
 }

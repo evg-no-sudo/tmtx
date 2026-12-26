@@ -66,6 +66,7 @@ pub struct Message {
 pub enum Page {
     Context(String),
     Resume,
+    Prepend(Option<String>),
     Recent,
     Older(String),
     Newer(String),
@@ -74,6 +75,7 @@ pub enum Page {
 impl Page {
     pub fn cursor(&self) -> Option<&str> {
         match self {
+            Self::Prepend(token) => token.as_deref(),
             Self::Context(_) | Self::Recent | Self::Resume => None,
             Self::Older(v) | Self::Newer(v) => Some(v),
         }
@@ -88,6 +90,7 @@ pub struct Upload {
     pub dimensions: Option<(u32, u32)>,
 }
 pub enum Command {
+    KeyFile(crate::key_file::Job),
     Find(u64, String, Vec<Id>),
     ClearIndex,
     AutoIndex(bool),
@@ -96,14 +99,29 @@ pub enum Command {
     Upload(Id, Vec<Upload>),
     Verify,
     Logout,
-    Recover(Id, Zeroizing<String>),
+    Recover(Zeroizing<String>),
+    RefreshIndex,
     History(Id, Page),
+    RoomKeys(Id, bool, Vec<String>, bool),
+    Favourite(Id, bool),
+    MarkUnread(Id, bool),
+    Mute(Id, bool),
     Send(Id, String, Option<String>),
     React(Id, String, String, Option<String>),
     Read(Id, String),
 }
 
 pub enum Update {
+    KeyFile(crate::key_file::Outcome),
+    BackupReady(bool),
+    RetryKeys { changed: bool },
+    PreviousBatch(Id, String),
+    Recovered(Option<bool>),
+    ChatFlags(Id, Option<f64>, bool),
+    Muted(Id, bool),
+    KeysChecked(Id, bool),
+    KeysFinished(Id),
+    KeysArrived(Id),
     Hits(u64, Vec<crate::search::Hit>),
     IndexFailed,
     Backfill(bool, String),
@@ -120,6 +138,7 @@ pub enum Update {
     Flags(Id, bool, u64),
     Verification(verification::Dialog),
     History(Id, Page, Option<String>, Vec<Update>),
+    Refill(Id, Option<String>, Vec<Update>),
     Undecrypted(Id, String),
     Resolved(Id, String, Option<Box<Update>>),
     HistoryFailed(Id, &'static str),
@@ -139,6 +158,8 @@ pub enum Update {
 }
 
 pub struct Session {
+    interrupt: Option<tokio::sync::oneshot::Sender<()>>,
+    logging_out: std::cell::Cell<bool>,
     tx: Option<channel::Sender<Command>>,
     pub events: mpsc::Receiver<Update>,
     task: Option<thread::JoinHandle<()>>,
@@ -153,6 +174,8 @@ impl Session {
             Self {
                 tx: Some(tx),
                 events,
+                interrupt: None,
+                logging_out: Default::default(),
                 task: None,
             },
             rx,
@@ -162,6 +185,7 @@ impl Session {
     pub fn start(login: Login, _ctx: egui::Context) -> Self {
         let (tx, rx) = channel::channel(8);
         let (out, events) = mpsc::channel();
+        let (interrupt, stop) = tokio::sync::oneshot::channel();
         let task = thread::spawn(move || {
             let post = |event| {
                 if out.send(event).is_ok() {
@@ -174,7 +198,7 @@ impl Session {
                 .build();
             let status = match runtime {
                 Ok(rt) => {
-                    let result = rt.block_on(run(login, rx, &post));
+                    let result = rt.block_on(run(login, rx, stop, &post));
                     rt.shutdown_timeout(Duration::from_secs(2));
                     result
                 }
@@ -186,6 +210,8 @@ impl Session {
             tx: Some(tx),
             events,
             task: Some(task),
+            interrupt: Some(interrupt),
+            logging_out: Default::default(),
         }
     }
 
@@ -208,9 +234,22 @@ impl Session {
     }
 
     pub fn request(&self, cmd: Command) -> bool {
-        self.tx.as_ref().is_some_and(|tx| tx.try_send(cmd).is_ok())
+        let logout = matches!(cmd, Command::Logout);
+        let sent = self.tx.as_ref().is_some_and(|tx| tx.try_send(cmd).is_ok());
+        if sent && logout {
+            self.logging_out.set(true);
+        }
+        sent
+    }
+    pub fn finished(&self) -> bool {
+        self.task.as_ref().is_none_or(|task| task.is_finished())
     }
     pub fn stop(&mut self) {
+        if !self.logging_out.get()
+            && let Some(stop) = self.interrupt.take()
+        {
+            let _ = stop.send(());
+        }
         self.tx.take();
     }
 }
@@ -245,6 +284,11 @@ async fn connect(login: Login, profile: &mut Option<Profile>) -> Option<Client> 
         .homeserver_url(&url)
         .http_client(http)
         .request_config(RequestConfig::short_retry())
+        .with_encryption_settings(matrix_sdk::encryption::EncryptionSettings {
+            backup_download_strategy:
+                matrix_sdk::encryption::BackupDownloadStrategy::AfterDecryptionFailure,
+            ..Default::default()
+        })
         .with_enable_share_history_on_invite(false);
     let builder = if let Some(p) = profile.as_ref() {
         builder.sqlite_store(&p.db, Some(&p.key))
@@ -285,6 +329,195 @@ async fn connect(login: Login, profile: &mut Option<Profile>) -> Option<Client> 
     Some(client)
 }
 
+// A verified peer can upload keys after the initial per-room download.
+// Probe the shared backup once per interval, never once per missing message.
+async fn watch_late_keys(client: &Client, post: &impl Fn(Update)) {
+    use matrix_sdk::ruma::api::client::backup::get_latest_backup_info;
+    let mut previous = None;
+    for seconds in [20, 40, 120, 360] {
+        sleep(Duration::from_secs(seconds)).await;
+        let info = timeout(Duration::from_secs(12), async {
+            client
+                .send(get_latest_backup_info::v3::Request::new())
+                .await
+        })
+        .await;
+        if let Ok(Ok(version)) = info {
+            let stamp = (version.version, version.etag);
+            // The first observation also catches changes during initial recovery.
+            let changed = previous.as_ref() != Some(&stamp);
+            previous = Some(stamp);
+            post(Update::RetryKeys { changed });
+        }
+    }
+}
+
+async fn finish_backup(client: &Client) {
+    // Don't discard a temporary store immediately after sending encrypted messages.
+    let _ = timeout(Duration::from_secs(10), async {
+        let backups = client.encryption().backups();
+        if backups.are_enabled().await {
+            let _ = backups.wait_for_steady_state().await;
+        }
+    })
+    .await;
+}
+
+async fn restore_room_keys(queue: &RefCell<Queue>, client: &Client, id: &Id) -> bool {
+    let backups = client.encryption().backups();
+    if !backups.are_enabled().await {
+        return false;
+    }
+    let ok = matches!(
+        timeout(
+            Duration::from_secs(30),
+            backups.download_room_keys_for_room(id)
+        )
+        .await,
+        Ok(Ok(()))
+    );
+    if ok {
+        queue.borrow_mut().note_backup(id);
+    }
+    // A cached key may not generate another SDK room-keys notification.
+    queue.borrow_mut().mark_room(id);
+    ok
+}
+
+async fn restore_visible(
+    queue: &RefCell<Queue>,
+    client: &Client,
+    id: Id,
+    refill: bool,
+    missing: Vec<String>,
+    backup: bool,
+    post: &impl Fn(Update),
+) {
+    let displaced = queue.borrow().outside_cache(&id, missing);
+    let restore = async {
+        if !backup {
+            return true;
+        }
+        matches!(
+            timeout(Duration::from_secs(40), async {
+                encrypted_room(client, &id).await?;
+                let backups = client.encryption().backups();
+                if refill && backups.are_enabled().await {
+                    // A large room backup can time out. Prioritize a few distinct recent
+                    // sessions first, as the Qt client does. Never hold a borrow across await.
+                    let sessions = queue.borrow().recent_sessions(&id);
+                    for session in sessions {
+                        if matches!(
+                            timeout(
+                                Duration::from_secs(2),
+                                backups.download_room_key(&id, &session)
+                            )
+                            .await,
+                            Ok(Ok(true))
+                        ) {
+                            queue.borrow_mut().mark(&id, &session);
+                        }
+                    }
+                }
+                restore_room_keys(queue, client, &id).await.then_some(())
+            })
+            .await,
+            Ok(Some(()))
+        )
+    };
+    // Do not wait for the full backup to show locally decryptable messages.
+    let refill_page = async {
+        if refill {
+            return matches!(
+                timeout(
+                    Duration::from_secs(20),
+                    history(queue, client, &id, Page::Resume, &|u| match u {
+                        Update::History(r, _, next, items) => post(Update::Refill(r, next, items)),
+                        other => post(other),
+                    })
+                )
+                .await,
+                Ok(Some(_))
+            );
+        }
+        true
+    };
+    let (ok, loaded) = tokio::join!(restore, refill_page);
+    queue.borrow_mut().mark_room(&id);
+    // When the account exceeds the ciphertext cache, retry only the
+    // displaced events, without replacing the open page or its scroll cursor.
+    let repaired = displaced.is_empty()
+        || matches!(
+            timeout(
+                Duration::from_secs(30),
+                repair_displaced(queue, client, &id, displaced, post)
+            )
+            .await,
+            Ok(Some(()))
+        );
+    if backup {
+        let success = ok && repaired && loaded;
+        queue.borrow_mut().record_result(&id, success);
+        post(Update::KeysChecked(id.clone(), success));
+    }
+    if loaded {
+        post(Update::KeysFinished(id));
+    } else {
+        post(Update::HistoryFailed(
+            id,
+            "Не удалось обновить историю. Повторите попытку.",
+        ));
+    }
+}
+
+async fn repair_displaced(
+    queue: &RefCell<Queue>,
+    client: &Client,
+    id: &Id,
+    events: Vec<String>,
+    post: &impl Fn(Update),
+) -> Option<()> {
+    let room = encrypted_room(client, id).await?;
+    let mut remaining: std::collections::BTreeSet<_> = events.iter().cloned().collect();
+    // Recover a dense set with a single /messages call. Sparse gaps in
+    // older pages are fetched directly by event ID, with bounded parallelism.
+    if events.len() > 3 {
+        let mut options = matrix_sdk::room::MessagesOptions::backward();
+        options.limit = 100u32.into();
+        if let Ok(page) = room.messages(options).await {
+            for ev in page.chunk {
+                let Some(event) = ev.event_id() else { continue };
+                if remaining.remove(event.as_str()) && room.state() == RoomState::Joined {
+                    queue.borrow_mut().retry_fetched(id, ev, post);
+                }
+            }
+        }
+    }
+    let room = &room;
+    let mut work = futures_util::stream::iter(events.iter().filter(|e| remaining.contains(*e)))
+        .map(|event| async move {
+            let eid = EventId::parse(event).ok()?;
+            let ev = room
+                .event(&eid, Some(RequestConfig::short_retry()))
+                .await
+                .ok()?;
+            (ev.event_id().as_deref() == Some(eid.as_ref())).then_some(ev)
+        })
+        .buffer_unordered(2);
+    let mut complete = true;
+    while let Some(ev) = work.next().await {
+        if room.state() != RoomState::Joined || !room.encryption_state().is_encrypted() {
+            return None;
+        }
+        if let Some(ev) = ev {
+            queue.borrow_mut().retry_fetched(id, ev, post);
+        } else {
+            complete = false;
+        }
+    }
+    complete.then_some(())
+}
+
 async fn history(
     queue: &RefCell<Queue>,
     client: &Client,
@@ -294,12 +527,9 @@ async fn history(
 ) -> Option<usize> {
     let room = encrypted_room(client, id).await?;
     if page == Page::Recent && client.encryption().backups().are_enabled().await {
-        client
-            .encryption()
-            .backups()
-            .download_room_keys_for_room(id)
-            .await
-            .ok()?;
+        // A missing backup must not hide messages for which we already have keys.
+        let ok = restore_room_keys(queue, client, id).await;
+        post(Update::KeysChecked(id.clone(), ok));
     }
     let (events, next) = if let Page::Context(target) = &page {
         let eid = EventId::parse(target).ok()?;
@@ -318,7 +548,7 @@ async fn history(
         (events, response.prev_batch_token.filter(|s| !s.is_empty()))
     } else {
         let mut options = matrix_sdk::room::MessagesOptions::backward();
-        options.limit = if page == Page::Resume { 20u32 } else { 100u32 }.into();
+        options.limit = 100u32.into();
         options.from = page.cursor().map(str::to_owned);
         let response = room.messages(options).await.ok()?;
         let next = response
@@ -328,11 +558,18 @@ async fn history(
         events.reverse();
         (events, next)
     };
+    if room.state() != RoomState::Joined || !room.encryption_state().is_encrypted() {
+        return None;
+    }
     queue.borrow_mut().clear_page(id);
     let items = std::cell::RefCell::new(Vec::new());
     for ev in events {
         if ev.kind.is_utd() {
-            if let Some(u) = queue.borrow_mut().remember(id, &ev, page == Page::Resume) {
+            if let Some(u) = queue.borrow_mut().remember(
+                id,
+                &ev,
+                matches!(page, Page::Resume | Page::Prepend(_)),
+            ) {
                 items.borrow_mut().push(u);
             }
             continue;
@@ -350,6 +587,77 @@ async fn history(
         .count();
     post(Update::History(id.clone(), page, next, items));
     Some(n)
+}
+
+async fn change_chat(client: &Client, cmd: Command, post: &impl Fn(Update)) {
+    use matrix_sdk::notification_settings::RoomNotificationMode;
+    let work = async {
+        match cmd {
+            Command::Favourite(id, value) => {
+                let room = client.get_room(&id)?;
+                room.set_is_favourite(value, Some(0.0)).await.ok()?;
+                post(Update::ChatFlags(
+                    id,
+                    value.then_some(0.0),
+                    room.is_marked_unread(),
+                ));
+            }
+            Command::MarkUnread(id, value) => {
+                let room = client.get_room(&id)?;
+                room.set_unread_flag(value).await.ok()?;
+            }
+            Command::Mute(id, value) => {
+                let mode = if value {
+                    RoomNotificationMode::Mute
+                } else {
+                    RoomNotificationMode::AllMessages
+                };
+                client
+                    .notification_settings()
+                    .await
+                    .set_room_notification_mode(&id, mode)
+                    .await
+                    .ok()?;
+                post(Update::Muted(id, value));
+            }
+            _ => return None,
+        }
+        Some(())
+    };
+    if !matches!(timeout(Duration::from_secs(15), work).await, Ok(Some(()))) {
+        post(Update::Notice(
+            "Не удалось сохранить настройки чата на сервере.",
+        ));
+    }
+}
+
+async fn chat_flags(room: &matrix_sdk::Room, post: &impl Fn(Update)) {
+    use matrix_sdk::ruma::events::tag::TagName;
+    if let Some(mode) = room.user_defined_notification_mode().await {
+        post(Update::Muted(
+            room.room_id().to_owned(),
+            mode == matrix_sdk::notification_settings::RoomNotificationMode::Mute,
+        ));
+    } else {
+        post(Update::Muted(room.room_id().to_owned(), false));
+    }
+    let order = if room.is_favourite() {
+        Some(
+            room.tags()
+                .await
+                .ok()
+                .flatten()
+                .and_then(|tags| tags.get(&TagName::Favorite).and_then(|info| info.order))
+                .unwrap_or(1.0),
+        )
+    } else {
+        None
+    };
+    post(Update::ChatFlags(
+        room.room_id().to_owned(),
+        order,
+        room.is_marked_unread(),
+    ));
 }
 
 async fn encrypted_room(client: &Client, id: &Id) -> Option<matrix_sdk::Room> {
@@ -463,27 +771,8 @@ async fn fetch_history(
     client: &Client,
     id: Id,
     page: Page,
-    key: Option<Zeroizing<String>>,
     post: &impl Fn(Update),
 ) {
-    let recovering = key.is_some();
-    if let Some(key) = key {
-        let ok = matches!(
-            timeout(
-                Duration::from_secs(60),
-                client.encryption().recovery().recover(&key)
-            )
-            .await,
-            Ok(Ok(()))
-        );
-        if !ok {
-            post(Update::HistoryFailed(
-                id,
-                "Не удалось восстановить ключи. Проверьте ключ или фразу.",
-            ));
-            return;
-        }
-    }
     if !matches!(
         timeout(
             Duration::from_secs(60),
@@ -492,309 +781,452 @@ async fn fetch_history(
         .await,
         Ok(Some(_))
     ) {
-        let reason = if recovering {
-            "Ключи импортированы. Повторите загрузку истории."
-        } else {
-            "История недоступна. Повторите попытку."
-        };
-        post(Update::HistoryFailed(id, reason));
+        queue.borrow_mut().record_result(&id, false);
+        post(Update::HistoryFailed(
+            id,
+            "История недоступна. Повторите попытку.",
+        ));
+    }
+}
+
+async fn unlock(client: &Client, key: Zeroizing<String>, post: &impl Fn(Update)) {
+    let result = timeout(
+        Duration::from_secs(60),
+        client.encryption().recovery().recover(&key),
+    )
+    .await;
+    drop(key);
+    let status = if matches!(result, Ok(Ok(()))) {
+        Some(client.encryption().backups().are_enabled().await)
+    } else {
+        None
+    };
+    post(Update::Recovered(status));
+}
+
+async fn interruptible<T>(
+    drive: impl std::future::Future<Output = T>,
+    stop: tokio::sync::oneshot::Receiver<()>,
+) -> Option<T> {
+    tokio::select! {biased;
+        _=stop=>None,
+        result=drive=>Some(result),
     }
 }
 
 async fn run(
     login: Login,
     mut rx: channel::Receiver<Command>,
+    mut stop: tokio::sync::oneshot::Receiver<()>,
     post: &impl Fn(Update),
 ) -> &'static str {
     let mut profile = if login.mode == Mode::Temporary {
         None
     } else {
-        let p = match Profile::open(login.mode) {
+        let p = match Profile::open(login.mode, || {
+            !matches!(
+                stop.try_recv(),
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+            )
+        }) {
             Ok(profile) => profile,
             Err(reason) => return reason,
         };
         Some(p)
     };
-    let Ok(Some(client)) = timeout(Duration::from_secs(60), connect(login, &mut profile)).await
-    else {
+    let resuming = login.mode == Mode::Resume;
+    let connected = tokio::select! {
+        _=&mut stop, if resuming=>return "Сеанс сохранён.",
+        result=timeout(Duration::from_secs(60),connect(login,&mut profile))=>result,
+    };
+    let Ok(Some(client)) = connected else {
         return "Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа.";
     };
-    let (results, mut found) = channel::unbounded_channel();
-    let index = crate::search::Worker::new(profile.as_ref(), results);
-    let post = &|u| {
-        index.observe(&u);
-        post(u);
-    };
-    let me = client.user_id().unwrap().to_string();
-    post(Update::Identity(
-        me.clone(),
-        client.device_id().unwrap().to_string(),
-    ));
-    // The UI starts empty even when the SDK has a persisted sync cursor.
-    // Request a snapshot once so quiet rooms and recent messages reappear.
-    let mut settings = SyncSettings::default()
-        .token(matrix_sdk::config::SyncToken::NoToken)
-        .timeout(Duration::from_secs(25));
-    let queue = RefCell::new(Queue::default());
-    let mut keys = client.encryption().room_keys_received_stream().await;
-    {
-        let (verification_tx, requests) = verification::listen(&client);
-        let verification = verification::serve(&client, requests, post);
-        tokio::pin!(verification);
-        let started = chrono::Utc::now().timestamp_millis().max(0) as u64;
-        let mut snapshot = true;
-        let mut auto = index.enabled().await;
-        let start_scan = || Box::pin(backfill::run(&client, &index, profile.is_none(), post));
-        let mut scan = None;
-        let mut online = false;
-        let mut delay = 0;
-        // Keep sync, send and logout responsive while fetching old keys or events.
-        let mut retrieval: Option<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + '_>>> =
-            None;
-        let completed = std::cell::Cell::new(0);
-        let mut transfer: Option<std::pin::Pin<Box<dyn std::future::Future<Output = bool> + '_>>> =
-            None;
-        let mut active: Option<(Id, std::rc::Rc<Job>)> = None;
+    // Drop in-flight sync, pagination and backfill before waiting for backup.
+    // A close must not queue behind a slow network call. Keep explicit logout distinct.
+    let drive = async {
+        let (results, mut found) = channel::unbounded_channel();
+        let index = crate::search::Worker::new(profile.as_ref(), results);
+        let post = &|u| {
+            index.observe(&u);
+            post(u);
+        };
+        let me = client.user_id().unwrap().to_string();
+        post(Update::Identity(
+            me.clone(),
+            client.device_id().unwrap().to_string(),
+        ));
+        // The UI starts empty even when the SDK has a persisted sync cursor.
+        // Request a snapshot once so quiet rooms and recent messages reappear.
+        let mut settings = SyncSettings::default()
+            .token(matrix_sdk::config::SyncToken::NoToken)
+            .timeout(Duration::from_secs(25));
+        let queue = RefCell::new(Queue::default());
+        // Verification and delivery of the backup secret are independent events.
+        // Subscribe before checking existing state to cover restored sessions too.
+        let backups = client.encryption().backups();
+        let mut states = backups.state_stream();
+        let mut ready = backups.are_enabled().await;
+        post(Update::BackupReady(ready));
+        let mut keys = client.encryption().room_keys_received_stream().await;
+        {
+            let (verification_tx, requests) = verification::listen(&client);
+            let verification = verification::serve(&client, requests, post);
+            tokio::pin!(verification);
+            let started = chrono::Utc::now().timestamp_millis().max(0) as u64;
+            let mut snapshot = true;
+            let mut auto = index.enabled().await;
+            let start_scan = || {
+                Box::pin(backfill::run(
+                    &client,
+                    &index,
+                    &queue,
+                    profile.is_none(),
+                    post,
+                ))
+            };
+            let mut scan = None;
+            let mut changes = futures_util::stream::FuturesUnordered::new();
+            let mut unlocking = None;
+            let mut key_file = None;
+            let mut online = false;
+            let mut delay = 0;
+            // Keep sync, send and logout responsive while fetching old keys or events.
+            // A foreground page can run alongside hydration of another room.
+            type Retrieval<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + 'a>>;
+            let mut watching: Option<Retrieval<'_>> = None;
+            let mut retry = None;
+            let mut exhausted = false;
+            let mut retrieval = futures_util::stream::FuturesUnordered::<Retrieval<'_>>::new();
+            let completed = std::cell::Cell::new(0);
+            let mut transfer: Option<
+                std::pin::Pin<Box<dyn std::future::Future<Output = bool> + '_>>,
+            > = None;
+            let mut active: Option<(Id, std::rc::Rc<Job>)> = None;
 
-        'session: loop {
-            let next = settings.clone();
-            let pause = delay;
-            let sync = async {
-                if pause != 0 {
-                    sleep(Duration::from_secs(pause)).await;
-                }
-                client.sync_once(next).await
-            };
-            tokio::pin!(sync);
-            let result = loop {
-                tokio::select! {
-                    result = &mut sync => break result,
-                    Some(h)=found.recv()=>{if matches!(h,Update::IndexFailed){scan=None;auto=false;}post(h)},
-                    ()=async {if let Some(task)=scan.as_mut(){task.await}}, if scan.is_some() && online && transfer.is_none() && retrieval.is_none()=>{scan=None;},
-                    _=&mut verification=>return "Служба верификации остановлена.",
-                    signal=async {keys.as_mut().unwrap().next().await}, if keys.is_some()=>{
-                        match signal {
-                            Some(Ok(batch))=>for key in batch{queue.borrow_mut().mark(&key.room_id,&key.session_id);},
-                            Some(Err(_))=>queue.borrow_mut().mark_all(),
-                            None=>keys=None,
+            'session: loop {
+                let next = settings.clone();
+                let pause = delay;
+                let sync = async {
+                    if pause != 0 {
+                        sleep(Duration::from_secs(pause)).await;
+                    }
+                    client.sync_once(next).await
+                };
+                tokio::pin!(sync);
+                let result = loop {
+                    if !ready || !queue.borrow().has_pending() {
+                        watching = None;
+                        exhausted = false;
+                    } else if watching.is_none() && !exhausted {
+                        watching = Some(Box::pin(watch_late_keys(&client, post)));
+                    }
+                    if retry.is_none() && queue.borrow().ready() {
+                        retry = Some(Box::pin(Queue::retry_one(&queue, &client, post)));
+                    }
+                    tokio::select! {
+                        ()=async {if let Some(task)=watching.as_mut(){task.await}}, if online && watching.is_some()=>{
+                            watching=None;
+                            exhausted=true;
                         }
-                    }
-                    _=tokio::task::yield_now(), if queue.borrow().ready()=>{
-                        // Process a single event per turn, letting sync and commands make progress.
-                        let mut work=queue.take();
-                        work.retry_one(&client,post).await;
-                        queue.replace(work);
-                    }
-                    () = async { if let Some(task)=retrieval.as_mut(){task.await} }, if retrieval.is_some()=>{
-                        retrieval=None;
-                    },
-                    ok=async {transfer.as_mut().unwrap().as_mut().await}, if transfer.is_some()=>{
-                        transfer=None;
-                        if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),ok,post);}
-                    },
-                    cmd = rx.recv() => {
-                        let cmd=match cmd{Some(Command::Upload(id,files))=>Some(Command::Job(id,Job::Upload(files))),other=>other};
-                        let (id, body, reply) = match cmd {
-                            Some(Command::Upload(..))=>unreachable!(),
-                            Some(Command::Find(n,q,rooms))=>{index.find(n,q,rooms);continue;}
-                            Some(Command::ClearIndex)=>{scan=None;auto=false;index.enable(false);index.clear();post(Update::Backfill(false,String::new()));continue;}
-                            Some(Command::AutoIndex(on))=>{auto=on; index.enable(on);scan=(on && !snapshot).then(start_scan);post(Update::Backfill(on,String::new()));continue;}
-                            Some(Command::Cancel)=>{
-                                transfer=None;
-                                if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),false,post);}
-                                continue;
-                            }
-                            Some(Command::Job(id,job))=>{
-                                if transfer.is_some(){jobs::finish(&id,&job,0,false,post);}
-                                else{
-                                    let client=&client;
-                                    let job=std::rc::Rc::new(job);
-                                    active=Some((id.clone(),job.clone()));
-                                    completed.set(0);
-                                    let completed=&completed;
-                                    transfer=Some(Box::pin(async move {matches!(timeout(Duration::from_secs(180),jobs::execute(client,&id,&job,completed,post)).await,Ok(Some(())))}));
+                        result = &mut sync => break result,
+                        result=async {if let Some(job)=key_file.as_mut(){Some(job.await)}else{None}},if key_file.is_some()=>{
+                            key_file=None;
+                            if let Some(result)=result {
+                                if matches!(result,Ok(crate::key_file::Done::Imported(..))){
+                                    queue.borrow_mut().mark_all();
+                                    if auto {scan=Some(start_scan());}
                                 }
-                                continue;
+                                post(Update::KeyFile(result));
                             }
-                            Some(Command::Verify)=>{let _=verification_tx.try_send(verification::Start::Outgoing);continue;}
-                            None if profile.is_some()=>return "Сеанс сохранён.",
-                            None|Some(Command::Logout) => break 'session,
-                            Some(Command::Recover(id,_)|Command::History(id,_)) if retrieval.is_some()=>{
-                                post(Update::HistoryFailed(id,"Дождитесь загрузки предыдущей страницы."));
-                                continue;
+                        }
+                        Some(())=changes.next(),if !changes.is_empty()=>{},
+                        ()=async {if let Some(task)=unlocking.as_mut(){task.await}},if unlocking.is_some()=>{unlocking=None;},
+                        Some(_) = states.next() => {
+                            let enabled=backups.are_enabled().await;
+                            if enabled!=ready {
+                                ready=enabled;
+                                queue.borrow_mut().reset_backup();
+                                if ready {scan=None;}
+                                post(Update::BackupReady(ready));
                             }
-                            Some(Command::Recover(id,key))=>{
-                                retrieval=Some(Box::pin(fetch_history(&queue,&client,id,Page::Recent,Some(key),post)));
-                                continue;
+                        }
+                        Some(h)=found.recv()=>{if matches!(h,Update::IndexFailed){scan=None;auto=false;}post(h)},
+                        ()=async {if let Some(task)=scan.as_mut(){task.await}}, if scan.is_some() && online=>{scan=None;},
+                        _=&mut verification=>return Err("Служба верификации остановлена."),
+                        signal=async {keys.as_mut().unwrap().next().await}, if keys.is_some()=>{
+                            match signal {
+                                Some(Ok(batch))=>for key in batch{
+                                    queue.borrow_mut().mark(&key.room_id,&key.session_id);
+                                    if queue.borrow_mut().note_eviction(&key.room_id){
+                                        post(Update::KeysArrived(key.room_id));
+                                    }
+                                },
+                                Some(Err(_))=>queue.borrow_mut().mark_all(),
+                                None=>keys=None,
                             }
-                            Some(Command::History(id,page))=>{
-                                retrieval=Some(Box::pin(fetch_history(&queue,&client,id,page,None,post)));
-                                continue;
+                        }
+                        ()=async {if let Some(task)=retry.as_mut(){task.await}}, if retry.is_some()=>{retry=None;}
+                        Some(()) = retrieval.next(), if !retrieval.is_empty()=>{},
+                        ok=async {transfer.as_mut().unwrap().as_mut().await}, if transfer.is_some()=>{
+                            transfer=None;
+                            if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),ok,post);}
+                        },
+                        cmd = rx.recv() => {
+                            // A full command channel can defer history in both window and tray mode.
+                            // Wake the scheduler on the transition back to writable.
+                            if rx.capacity()==1 {crate::desktop::wake();}
+                            let cmd=match cmd{Some(Command::Upload(id,files))=>Some(Command::Job(id,Job::Upload(files))),other=>other};
+                            let (id, body, reply) = match cmd {
+                                Some(Command::Upload(..))=>unreachable!(),
+                                Some(Command::Find(n,q,rooms))=>{index.find(n,q,rooms);continue;}
+                                Some(Command::ClearIndex)=>{scan=None;auto=false;index.enable(false);index.clear();post(Update::Backfill(false,String::new()));continue;}
+                                Some(Command::AutoIndex(on))=>{auto=on; index.enable(on);scan=(on && !snapshot).then(start_scan);post(Update::Backfill(on,String::new()));continue;}
+                                Some(Command::Cancel)=>{
+                                    transfer=None;
+                                    if let Some((id,job))=active.take(){jobs::finish(&id,&job,completed.get(),false,post);}
+                                    continue;
+                                }
+                                Some(Command::Job(id,job))=>{
+                                    if transfer.is_some(){jobs::finish(&id,&job,0,false,post);}
+                                    else{
+                                        let client=&client;
+                                        let job=std::rc::Rc::new(job);
+                                        active=Some((id.clone(),job.clone()));
+                                        completed.set(0);
+                                        let completed=&completed;
+                                        transfer=Some(Box::pin(async move {matches!(timeout(Duration::from_secs(180),jobs::execute(client,&id,&job,completed,post)).await,Ok(Some(())))}));
+                                    }
+                                    continue;
+                                }
+                                Some(cmd @ (Command::Favourite(..)|Command::MarkUnread(..)|Command::Mute(..)))=>{
+                                    if changes.len()<8{changes.push(change_chat(&client,cmd,post));}
+                                    else{post(Update::Notice("Дождитесь сохранения изменений"));}
+                                    continue;
+                                }
+                                Some(Command::Verify)=>{
+                                    if verification_tx.try_send(verification::Start::Outgoing).is_err(){
+                                        post(Update::Notice("Очередь проверок занята. Повторите попытку."));
+                                    }
+                                    continue;
+                                }
+                                None => return Ok(false),
+                                Some(Command::Logout) => break 'session,
+                                Some(Command::History(id,_)|Command::RoomKeys(id,..)) if retrieval.len() >= 3=>{
+                                    post(Update::HistoryFailed(id,"Дождитесь загрузки предыдущей страницы."));
+                                    continue;
+                                }
+                                Some(Command::RoomKeys(id,refill,missing,backup))=>{
+                                    retrieval.push(Box::pin(restore_visible(&queue,&client,id,refill,missing,backup,post)));
+                                    continue;
+                                }
+                                Some(Command::RefreshIndex)=>{
+                                    if auto {scan=Some(start_scan());}
+                                    continue;
+                                }
+                                Some(Command::KeyFile(job))=>{
+                                    if key_file.is_none(){key_file=Some(Box::pin(crate::key_file::run(&client,job)));}
+                                    else{post(Update::KeyFile(Err("Дождитесь окончания операции с ключами.")));}
+                                    continue;
+                                }
+                                Some(Command::Recover(key))=>{
+                                    if unlocking.is_none(){unlocking=Some(Box::pin(unlock(&client,key,post)));}
+                                    continue;
+                                }
+                                Some(Command::History(id,page))=>{
+                                    retrieval.push(Box::pin(fetch_history(&queue,&client,id,page,post)));
+                                    continue;
+                                }
+                                Some(Command::Read(id,event)) => {
+                                    use matrix_sdk::ruma::{EventId, api::client::receipt::create_receipt::v3::ReceiptType, events::receipt::ReceiptThread};
+                                    let receipt = async {
+                                        let room = client.get_room(&id)?;
+                                        if room.state() != RoomState::Joined || !room.encryption_state().is_encrypted() { return None; }
+                                        room.send_single_receipt(ReceiptType::Read,ReceiptThread::Unthreaded,EventId::parse(event).ok()?).await.ok()
+                                    };
+                                    let ok = matches!(timeout(Duration::from_secs(12),receipt).await, Ok(Some(_)));
+                                    post(Update::Notice(if ok {"Публичная отметка отправлена"} else {"Ошибка отправки отметки"}));
+                                    continue;
+                                }
+                                Some(Command::React(id,target,key,remove)) => {
+                                    let result=timeout(Duration::from_secs(20),react(&client,&id,target,key,remove,&me)).await;
+                                    let ok=if let Ok(Some(update))=result {post(update);true} else {false};
+                                    post(Update::ReactionDone(id,ok));
+                                    continue;
+                                }
+                                Some(Command::Send(id,body,reply)) => (id,body,reply),
+                            };
+                            match timeout(Duration::from_secs(40), send(&client, &id, &body, reply.as_deref())).await {
+                                Ok(Some(event)) => post(Update::Sent(id, Message {
+                                    media:None,
+                                    time:chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(), id: event, sender: me.clone(), body, reply,
+                                })),
+                                _ => post(Update::Failed(id)),
                             }
-                            Some(Command::Read(id,event)) => {
-                                use matrix_sdk::ruma::{EventId, api::client::receipt::create_receipt::v3::ReceiptType, events::receipt::ReceiptThread};
-                                let receipt = async {
-                                    let room = client.get_room(&id)?;
-                                    if room.state() != RoomState::Joined || !room.encryption_state().is_encrypted() { return None; }
-                                    room.send_single_receipt(ReceiptType::Read,ReceiptThread::Unthreaded,EventId::parse(event).ok()?).await.ok()
-                                };
-                                let ok = matches!(timeout(Duration::from_secs(12),receipt).await, Ok(Some(_)));
-                                post(Update::Notice(if ok {"Публичная отметка отправлена"} else {"Ошибка отправки отметки"}));
-                                continue;
-                            }
-                            Some(Command::React(id,target,key,remove)) => {
-                                let result=timeout(Duration::from_secs(20),react(&client,&id,target,key,remove,&me)).await;
-                                let ok=if let Ok(Some(update))=result {post(update);true} else {false};
-                                post(Update::ReactionDone(id,ok));
-                                continue;
-                            }
-                            Some(Command::Send(id,body,reply)) => (id,body,reply),
-                        };
-                        match timeout(Duration::from_secs(40), send(&client, &id, &body, reply.as_deref())).await {
-                            Ok(Some(event)) => post(Update::Sent(id, Message {
-                                media:None,
-                                time:chrono::Local::now().format("%H:%M").to_string(), id: event, sender: me.clone(), body, reply,
-                            })),
-                            _ => post(Update::Failed(id)),
                         }
                     }
-                }
-            };
-            let Ok(mut batch) = result else {
-                if online || delay == 0 {
-                    post(Update::Online(false));
-                }
-                online = false;
-                delay = (delay * 2).clamp(2, 60);
-                continue;
-            };
-            delay = 0;
-            settings = SyncSettings::default().token(batch.next_batch);
-            for id in batch.rooms.left.into_keys() {
-                queue.borrow_mut().forget(&id, None);
-                post(Update::Left(id));
-            }
-            // The SDK suppresses a duplicate next_batch on resume. Recreate
-            // the room list locally and fetch timelines only as rooms are opened.
-            let quiet = snapshot && batch.rooms.joined.is_empty();
-            if quiet {
-                for room in client.joined_rooms() {
-                    batch
-                        .rooms
-                        .joined
-                        .entry(room.room_id().to_owned())
-                        .or_default();
-                }
-            }
-            for (id, update) in batch.rooms.joined {
-                let Some(room) = client.get_room(&id) else {
+                };
+                let Ok(mut batch) = result else {
+                    if online || delay == 0 {
+                        post(Update::Online(false));
+                    }
+                    online = false;
+                    delay = (delay * 2).clamp(2, 60);
                     continue;
                 };
-                if room.is_space() {
-                    use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
+                delay = 0;
+                settings = SyncSettings::default().token(batch.next_batch);
+                for id in batch.rooms.left.into_keys() {
+                    queue.borrow_mut().forget(&id, None);
+                    post(Update::Left(id));
+                }
+                // The SDK suppresses a duplicate next_batch on resume. Recreate
+                // the room list locally so even quiet rooms enter the restore queue.
+                if snapshot {
+                    for room in client.joined_rooms() {
+                        batch
+                            .rooms
+                            .joined
+                            .entry(room.room_id().to_owned())
+                            .or_default();
+                    }
+                }
+                for (id, update) in batch.rooms.joined {
+                    let Some(room) = client.get_room(&id) else {
+                        continue;
+                    };
+                    if room.is_space() {
+                        use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
+                        let title = room
+                            .display_name()
+                            .await
+                            .map(|s| s.to_string())
+                            .unwrap_or_else(|_| id.to_string());
+                        let mut children = Vec::new();
+                        if let Ok(events) = room
+                            .get_state_events_static::<SpaceChildEventContent>()
+                            .await
+                        {
+                            for raw in events {
+                                let Ok(ev) = raw.deserialize() else { continue };
+                                if ev
+                                    .as_sync()
+                                    .and_then(|e| e.as_original())
+                                    .is_some_and(|e| !e.content.via.is_empty())
+                                {
+                                    children.push(ev.state_key().to_owned());
+                                }
+                            }
+                        }
+                        post(Update::Space(id, title, children));
+                        continue;
+                    }
+                    if !room.encryption_state().is_encrypted() {
+                        queue.borrow_mut().forget(&id, None);
+                        post(Update::Left(id));
+                        continue;
+                    }
                     let title = room
                         .display_name()
                         .await
-                        .map(|s| s.to_string())
+                        .map(|n| n.to_string())
                         .unwrap_or_else(|_| id.to_string());
-                    let mut children = Vec::new();
-                    if let Ok(events) = room
-                        .get_state_events_static::<SpaceChildEventContent>()
-                        .await
+                    post(Update::Room(id.clone(), title));
+                    chat_flags(&room, post).await;
+                    if snapshot
+                        && !update
+                            .timeline
+                            .events
+                            .iter()
+                            .any(|e| e.kind.is_utd() || e.encryption_info().is_some())
                     {
-                        for raw in events {
-                            let Ok(ev) = raw.deserialize() else { continue };
-                            if ev
-                                .as_sync()
-                                .and_then(|e| e.as_original())
-                                .is_some_and(|e| !e.content.via.is_empty())
-                            {
-                                children.push(ev.state_key().to_owned());
+                        post(Update::Quiet(id.clone()));
+                    }
+                    post(Update::Access(
+                        id.clone(),
+                        jobs::rights(&room).await,
+                        jobs::status(&room),
+                    ));
+                    post(Update::Flags(
+                        id.clone(),
+                        room.direct_targets_length() > 0,
+                        room.unread_notification_counts().notification_count,
+                    ));
+                    for item in update.ephemeral {
+                        if let Ok(event) = item.deserialize() {
+                            ephemeral(&id, event, post);
+                        }
+                    }
+                    let mut alert = false;
+                    if snapshot
+                        && let Some(token) = update.timeline.prev_batch.filter(|t| !t.is_empty())
+                    {
+                        post(Update::PreviousBatch(id.clone(), token));
+                    }
+                    for ev in update.timeline.events {
+                        if ev.kind.is_utd() {
+                            if let Some(u) = queue.borrow_mut().remember(&id, &ev, true) {
+                                post(u);
                             }
+                            continue;
                         }
-                    }
-                    post(Update::Space(id, title, children));
-                    continue;
-                }
-                if !room.encryption_state().is_encrypted() {
-                    queue.borrow_mut().forget(&id, None);
-                    post(Update::Left(id));
-                    continue;
-                }
-                let title = room
-                    .display_name()
-                    .await
-                    .map(|n| n.to_string())
-                    .unwrap_or_else(|_| id.to_string());
-                post(Update::Room(id.clone(), title));
-                if quiet {
-                    post(Update::Quiet(id.clone()));
-                }
-                post(Update::Access(
-                    id.clone(),
-                    jobs::rights(&room).await,
-                    jobs::status(&room),
-                ));
-                post(Update::Flags(
-                    id.clone(),
-                    room.direct_targets_length() > 0,
-                    room.unread_notification_counts().notification_count,
-                ));
-                for item in update.ephemeral {
-                    if let Ok(event) = item.deserialize() {
-                        ephemeral(&id, event, post);
-                    }
-                }
-                let mut alert = false;
-                for ev in update.timeline.events {
-                    if ev.kind.is_utd() {
-                        if let Some(u) = queue.borrow_mut().remember(&id, &ev, true) {
-                            post(u);
-                        }
-                        continue;
-                    }
-                    let raw = ev.raw();
-                    let Ok(AnySyncTimelineEvent::MessageLike(event)) = raw.deserialize() else {
-                        continue;
-                    };
-                    if !snapshot && ev.encryption_info().is_some() {
-                        if let Like::RoomMessage(SyncRoomMessageEvent::Original(msg)) = &event {
-                            use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent::Sync;
-                            let incoming = msg.sender.as_str() != me
-                                && u64::from(msg.origin_server_ts.get()) >= started
-                                && !matches!(
-                                    msg.content.relates_to,
-                                    Some(Relation::Replacement(_))
-                                );
-                            if incoming && batch.notifications.get(&id).is_some_and(|notes|notes.iter().any(|note|{
+                        let raw = ev.raw();
+                        let Ok(AnySyncTimelineEvent::MessageLike(event)) = raw.deserialize() else {
+                            continue;
+                        };
+                        if !snapshot && ev.encryption_info().is_some() {
+                            if let Like::RoomMessage(SyncRoomMessageEvent::Original(msg)) = &event {
+                                use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent::Sync;
+                                let incoming = msg.sender.as_str() != me
+                                    && u64::from(msg.origin_server_ts.get()) >= started
+                                    && !matches!(
+                                        msg.content.relates_to,
+                                        Some(Relation::Replacement(_))
+                                    );
+                                if incoming && batch.notifications.get(&id).is_some_and(|notes|notes.iter().any(|note|{
                                 matches!(&note.event, Sync(n) if n.get_field::<String>("event_id").ok().flatten().is_some_and(|id| id==msg.event_id.as_str()))
                             })) {alert=true;}
+                            }
                         }
+                        timeline(&id, event, ev.encryption_info().is_some(), &|u| {
+                            if let Update::Removed(_, target) = &u {
+                                queue.borrow_mut().forget(&id, Some(target));
+                            }
+                            post(u)
+                        });
                     }
-                    timeline(&id, event, ev.encryption_info().is_some(), &|u| {
-                        if let Update::Removed(_, target) = &u {
-                            queue.borrow_mut().forget(&id, Some(target));
-                        }
-                        post(u)
-                    });
+                    if alert {
+                        post(Update::Alert);
+                    }
                 }
-                if alert {
-                    post(Update::Alert);
+                if snapshot && auto {
+                    post(Update::Backfill(true, "Подготовка индекса".into()));
+                    // On restore the UI starts one scan after the room sweep.
+                    if !ready {
+                        scan = Some(start_scan());
+                    }
+                }
+                snapshot = false;
+                if !online {
+                    post(Update::Online(true));
+                    online = true;
                 }
             }
-            if snapshot && auto {
-                post(Update::Backfill(true, "Подготовка индекса".into()));
-                scan = Some(start_scan());
-            }
-            snapshot = false;
-            if !online {
-                post(Update::Online(true));
-                online = true;
-            }
+            drop(retrieval);
         }
-        drop(retrieval);
+        Ok(true)
+    };
+    let logout = match interruptible(drive, stop).await {
+        Some(Err(reason)) => return reason,
+        Some(Ok(logout)) => logout,
+        None => false,
+    };
+    if !logout && profile.is_some() {
+        // Persistent stores retain pending uploads across restarts.
+        let _ = timeout(Duration::from_secs(2), finish_backup(&client)).await;
+        return "Сеанс сохранён.";
     }
-    drop(index);
+    finish_backup(&client).await;
     match timeout(Duration::from_secs(12), client.logout()).await {
         Ok(Ok(())) => {
             drop(client);
@@ -901,9 +1333,14 @@ pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Upd
                 let (body, media) = match msg.content.msgtype {
                     MessageType::Text(t) => (t.body, None),
                     MessageType::Image(t) => {
-                        let name = t.filename.unwrap_or(t.body);
+                        let name = t.filename.unwrap_or_else(|| t.body.clone());
+                        let label = if t.body == name || t.body.is_empty() {
+                            format!("Изображение · {name}")
+                        } else {
+                            t.body
+                        };
                         (
-                            format!("Изображение · {name}"),
+                            label,
                             Some(Box::new(Media {
                                 name,
                                 source: t.source,
@@ -913,9 +1350,14 @@ pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Upd
                         )
                     }
                     MessageType::File(t) => {
-                        let name = t.filename.unwrap_or(t.body);
+                        let name = t.filename.unwrap_or_else(|| t.body.clone());
+                        let label = if t.body == name || t.body.is_empty() {
+                            format!("Файл · {name}")
+                        } else {
+                            format!("Файл · {name}\n{}", t.body)
+                        };
                         (
-                            format!("Файл · {name}"),
+                            label,
                             Some(Box::new(Media {
                                 name,
                                 source: t.source,
@@ -934,7 +1376,11 @@ pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Upd
                             msg.origin_server_ts.get(),
                         )
                             as i64)
-                        .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
+                        .map(|t| {
+                            t.with_timezone(&chrono::Local)
+                                .format("%Y-%m-%d %H:%M")
+                                .to_string()
+                        })
                         .unwrap_or_default(),
                         id: msg.event_id.to_string(),
                         sender: msg.sender.to_string(),
@@ -1016,5 +1462,46 @@ fn recovery_preserves_unicode_and_significant_spaces() {
     let account_data = original.event_content().clone();
     let restored = SecretStorageKey::from_account_data(phrase, account_data.clone()).unwrap();
     assert!(restored.to_base58() == original.to_base58());
+    let via_key =
+        SecretStorageKey::from_account_data(&original.to_base58(), account_data.clone()).unwrap();
+    assert!(via_key.to_base58() == restored.to_base58());
     assert!(SecretStorageKey::from_account_data(phrase.trim(), account_data).is_err());
+}
+
+#[tokio::test]
+async fn closing_interrupts_a_stalled_request_even_with_a_full_mailbox() {
+    let (mut session, mut rx) = Session::fixture();
+    let (tx, stop) = tokio::sync::oneshot::channel();
+    session.interrupt = Some(tx);
+    for _ in 0..8 {
+        assert!(session.request(Command::Verify));
+    }
+    assert!(!session.request(Command::Logout));
+    let blocked = async {
+        rx.recv().await;
+        std::future::pending::<()>().await
+    };
+    let close = async {
+        tokio::task::yield_now().await;
+        session.stop()
+    };
+    let (result, _) = timeout(Duration::from_secs(1), async {
+        tokio::join!(interruptible(blocked, stop), close)
+    })
+    .await
+    .unwrap();
+    assert!(result.is_none());
+}
+#[tokio::test]
+async fn normal_close_does_not_cancel_explicit_logout() {
+    let (mut session, mut rx) = Session::fixture();
+    let (tx, mut stop) = tokio::sync::oneshot::channel();
+    session.interrupt = Some(tx);
+    assert!(session.request(Command::Logout));
+    session.stop();
+    assert!(matches!(rx.recv().await, Some(Command::Logout)));
+    assert!(matches!(
+        stop.try_recv(),
+        Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+    ));
 }

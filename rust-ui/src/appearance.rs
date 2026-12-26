@@ -127,6 +127,38 @@ impl Appearance {
             ],
         }
         .map(rgb);
+        // Soften the standard preset without changing custom levels or Graphite.
+        let (base, accent, button, wall, sent) = match (self.palette, self.intensity, d) {
+            (0, 2, true) => (
+                base,
+                rgb(0x56cabb),
+                rgb(0x106e69),
+                rgb(0x101c25),
+                rgb(0x174c4c),
+            ),
+            (0, 2, false) => (
+                rgb(0xf8faf9),
+                rgb(0x216761),
+                rgb(0x176e69),
+                rgb(0xe4eeec),
+                rgb(0xc0e6dc),
+            ),
+            (1, 2, true) => (
+                base,
+                rgb(0xb3a4e5),
+                rgb(0x6953ba),
+                rgb(0x191a28),
+                rgb(0x494171),
+            ),
+            (1, 2, false) => (
+                rgb(0xf9f9fc),
+                rgb(0x58479e),
+                rgb(0x604eac),
+                rgb(0xecebf3),
+                rgb(0xdcd7f3),
+            ),
+            _ => (base, accent, button, wall, sent),
+        };
         let t = self.intensity as f32 / 4.;
         let tint = if d { accent } else { button };
         let sent = if t < 0.5 {
@@ -171,6 +203,15 @@ impl Appearance {
             } else {
                 Visuals::light()
             };
+            v.window_corner_radius = 16.into();
+            v.menu_corner_radius = 12.into();
+            v.window_shadow = Shadow {
+                offset: [0, 7],
+                blur: 26,
+                spread: 0,
+                color: Color32::from_black_alpha(47),
+            };
+            v.popup_shadow = v.window_shadow;
             v.panel_fill = c.base;
             v.window_fill = c.base;
             v.extreme_bg_color = c.soft;
@@ -196,8 +237,11 @@ impl Appearance {
             }
             v.widgets.inactive.weak_bg_fill = c.soft;
             v.widgets.inactive.bg_fill = c.soft;
-            v.widgets.inactive.bg_stroke = Stroke::new(1., mix(c.edge, c.dim, 0.46));
             v.widgets.hovered.bg_fill = c.selected;
+            v.widgets.inactive.bg_stroke = Stroke::new(1., c.edge);
+            v.widgets.hovered.bg_stroke = Stroke::new(1., mix(c.edge, c.accent, 0.28));
+            s.spacing.window_margin = Margin::same(15);
+            s.spacing.menu_margin = Margin::same(6);
             s.visuals = v;
         });
     }
@@ -247,106 +291,69 @@ pub fn gradient(p: &Painter, r: Rect, a: Color32, b: Color32) {
     m.add_triangle(0, 2, 3);
     p.add(m);
 }
-pub fn scenery(ui: &Ui, r: Rect, prefs: Appearance) {
-    let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
-    let sky = match prefs.palette {
-        1 => 0x8375e2,
-        2 => 0xd7975c,
-        _ => 0x24bcb1,
-    };
-    let sea = match prefs.palette {
-        1 => 0x413b80,
-        2 => 0x583f30,
-        _ => 0x075462,
-    };
-    let a = mix(rgb(sky), rgb(sea), if prefs.dark { 0.65 } else { 0.08 });
-    gradient(&p, r, a, if prefs.gradient { rgb(0xffd5a5) } else { a });
-    let point = |x: f32, y: f32| pos2(r.left() + x * r.width(), r.top() + y * r.height());
-    p.circle_filled(point(0.79, 0.34), r.height() * 0.13, rgb(0xffefc6));
-    let water = rgb(sea);
-    for (i, (x, y, w)) in [
-        (0.8, 0.34, 0.35),
-        (0.14, 0.16, 0.37),
-        (0.96, 0.22, 0.31),
-        (0.29, 0.39, 0.35),
-        (0.65, 0.48, 0.34),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        p.add(Shape::convex_polygon(
-            vec![point(x - w, 0.76), point(x, y), point(x + w, 0.76)],
-            mix(a, water, 0.35 + i as f32 * 0.13),
-            Stroke::NONE,
-        ));
-        if y < 0.3 {
-            let d = w * 0.24;
-            let h = (0.76 - y) * 0.24;
-            for (l, z) in [(-d, -0.01), (d, 0.01)] {
-                p.add(Shape::convex_polygon(
-                    vec![point(x, y), point(x + l, y + h), point(x + z, y + h * 0.73)],
-                    rgb(0xf6f6ed),
-                    Stroke::NONE,
-                ));
+pub fn semibold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("semibold".into()))
+}
+
+pub fn fonts(ctx: &Context) {
+    let mut fonts = FontDefinitions::default();
+    let mut family = fonts.families[&FontFamily::Proportional].clone();
+    for (name, data) in [
+        (
+            "regular",
+            include_bytes!("../fonts/OpenSans-Regular.ttf").as_slice(),
+        ),
+        (
+            "semibold",
+            include_bytes!("../fonts/OpenSans-SemiBold.ttf").as_slice(),
+        ),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), FontData::from_static(data).into());
+    }
+    family.insert(0, "regular".into());
+    fonts
+        .families
+        .insert(FontFamily::Proportional, family.clone());
+    family[0] = "semibold".into();
+    fonts
+        .families
+        .insert(FontFamily::Name("semibold".into()), family);
+    ctx.set_fonts(fonts);
+}
+
+// A soft wash behind the login sheet, rendered in the active palette.
+pub fn backdrop(ui: &Ui, prefs: Appearance) {
+    let c = prefs.colors();
+    let rect = ui.max_rect();
+    if !prefs.gradient {
+        return;
+    }
+    let mut mesh = Mesh::default();
+    let n = 24;
+    for y in 0..=n {
+        for x in 0..=n {
+            let uv = vec2(x as f32 / n as f32, y as f32 / n as f32);
+            let light = |x, y| (-3.8 * (uv - vec2(x, y)).length_sq()).exp();
+            let color = mix(
+                mix(
+                    c.wall,
+                    c.accent,
+                    light(0.08, 0.05) * if prefs.dark { 0.24 } else { 0.20 },
+                ),
+                c.sent,
+                light(0.87, 0.95) * 0.84,
+            );
+            mesh.colored_vertex(rect.min + rect.size() * uv, color);
+            if x < n && y < n {
+                let v = y * (n + 1) + x;
+                mesh.add_triangle(v, v + 1, v + n + 1);
+                mesh.add_triangle(v + 1, v + n + 2, v + n + 1);
             }
         }
     }
-    gradient(
-        &p,
-        Rect::from_min_max(point(0., 0.74), r.max),
-        mix(a, water, 0.62),
-        water,
-    );
-    for i in 0..9 {
-        let x = (i * 17 % 51) as f32 / 100. + 0.26;
-        let y = 0.76 + i as f32 * 0.025;
-        p.line_segment(
-            [point(x, y), point(x + 0.07, y)],
-            Stroke::new(1., Color32::from_white_alpha(66)),
-        );
-    }
-    for s in [0., 1.] {
-        let x = |t: f32| if s == 0. { t } else { 1. - t };
-        p.add(Shape::convex_polygon(
-            vec![point(s, 0.55), point(x(0.44), 1.), point(s, 1.)],
-            water,
-            Stroke::NONE,
-        ));
-        for i in 0..26 {
-            let t = i as f32 * 0.015;
-            let y = 0.59 + t;
-            let h = 0.04 + (i * 7 % 11) as f32 * 0.008;
-            p.add(Shape::convex_polygon(
-                vec![
-                    point(x(t - 0.013), y),
-                    point(x(t), y - h),
-                    point(x(t + 0.013), y),
-                ],
-                water,
-                Stroke::NONE,
-            ));
-        }
-    }
-    let small = r.height() < 100.;
-    let center = r.center() - vec2(0., if small { 10. } else { 13. });
-    p.circle_filled(
-        center,
-        if small { 20. } else { 28. },
-        Color32::from_white_alpha(245),
-    );
-    p.image(
-        texture(ui.ctx(), true).id(),
-        Rect::from_center_size(center, Vec2::splat(if small { 30. } else { 42. })),
-        Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
-        Color32::WHITE,
-    );
-    p.text(
-        center + vec2(0., if small { 33. } else { 45. }),
-        Align2::CENTER_CENTER,
-        "TMTX",
-        FontId::proportional(if small { 14. } else { 18. }),
-        Color32::WHITE,
-    );
+    ui.painter().add(mesh);
 }
 pub fn background(ui: &Ui, prefs: Appearance) {
     let c = prefs.colors();
@@ -360,7 +367,7 @@ pub fn background(ui: &Ui, prefs: Appearance) {
     let stroke = Stroke::new(
         1.3,
         c.accent
-            .gamma_multiply(if prefs.dark { 0.09 } else { 0.13 }),
+            .gamma_multiply(if prefs.dark { 0.038 } else { 0.055 }),
     );
     for j in 0..(r.height() / 74.).ceil() as i32 {
         for i in 0..(r.width() / 94.).ceil() as i32 {
@@ -402,8 +409,17 @@ pub fn avatar(ui: &Ui, at: Pos2, name: &str, group: bool) {
     let hash = name
         .bytes()
         .fold(0usize, |n, b| n.wrapping_mul(31).wrapping_add(b as usize));
-    ui.painter()
-        .circle_filled(at, 19., rgb(colors[hash % colors.len()]));
+    let tone = rgb(colors[hash % colors.len()]);
+    let mut disc = Mesh::default();
+    let top = mix(tone, Color32::WHITE, 0.24);
+    let bottom = mix(tone, Color32::BLACK, 0.14);
+    disc.colored_vertex(at, mix(top, bottom, 0.5));
+    for i in 0..32 {
+        let v = Vec2::angled(std::f32::consts::TAU * i as f32 / 32.);
+        disc.colored_vertex(at + v * 19., mix(top, bottom, 0.5 + v.y * 0.5));
+        disc.add_triangle(0, i + 1, (i + 1) % 32 + 1);
+    }
+    ui.painter().add(disc);
     if group {
         icon(ui, 3, at, 21., Color32::WHITE)
     } else {
@@ -415,8 +431,106 @@ pub fn avatar(ui: &Ui, at: Pos2, name: &str, group: bool) {
                 .next()
                 .unwrap_or('?')
                 .to_uppercase(),
-            FontId::proportional(17.),
+            semibold(16.),
             Color32::WHITE,
         );
     }
+}
+
+// Both panes sample a single soft backdrop. Draw the blurred colour fields
+// directly instead of reading back or blurring the native window each frame.
+pub fn glass(ui: &Ui, prefs: Appearance, width: f32, rail: bool) {
+    let c = prefs.colors();
+    let r = ui.max_rect().expand(if rail { 0. } else { 9. });
+    let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
+    let mut m = Mesh::default();
+    let nx = if rail { 4 } else { 12 };
+    let ny = 22;
+    for y in 0..=ny {
+        for x in 0..=nx {
+            let at = r.min + r.size() * vec2(x as f32 / nx as f32, y as f32 / ny as f32);
+            let uv = vec2(at.x / width, (at.y - r.top()) / r.height().max(1.));
+            let haze = |x, y| (-5. * (uv - vec2(x, y)).length_sq()).exp();
+            let shade = if prefs.dark { c.accent } else { c.button };
+            let other = rgb(match prefs.palette {
+                1 => 0x799ee1,
+                2 => 0xcb8967,
+                _ => 0x649bd5,
+            });
+            let mut color = c.base;
+            if prefs.gradient {
+                color = mix(
+                    color,
+                    shade,
+                    0.27 * haze(0., 0.06) + 0.20 * haze(0.85, 0.94),
+                );
+                color = mix(color, other, 0.25 * haze(0., 0.76));
+            }
+            m.colored_vertex(at, color);
+            if x < nx && y < ny {
+                let v = y * (nx + 1) + x;
+                m.add_triangle(v, v + 1, v + nx + 1);
+                m.add_triangle(v + 1, v + nx + 2, v + nx + 1);
+            }
+        }
+    }
+    p.add(m);
+    p.rect_filled(r, 0, c.base.gamma_multiply(if rail { 0.41 } else { 0.67 }));
+    let sheen = Color32::from_white_alpha(if prefs.dark { 19 } else { 150 });
+    p.line_segment(
+        [
+            r.left_top() + vec2(0.5, 0.),
+            r.left_bottom() + vec2(0.5, 0.),
+        ],
+        Stroke::new(1., sheen),
+    );
+    p.line_segment(
+        [
+            r.right_top() - vec2(0.5, 0.),
+            r.right_bottom() - vec2(0.5, 0.),
+        ],
+        Stroke::new(1., c.ink.gamma_multiply(0.09)),
+    );
+}
+
+#[derive(Default)]
+pub struct ChatTransition {
+    room: Option<super::Id>,
+    started: Option<f64>,
+}
+impl ChatTransition {
+    fn progress(&mut self, room: Option<&super::Id>, now: f64) -> f32 {
+        if self.room.as_ref() != room {
+            self.started = self.room.as_ref().and(room).map(|_| now);
+            self.room = room.cloned();
+        }
+        let Some(start) = self.started else { return 1. };
+        let t = ((now - start) / 0.16).clamp(0., 1.) as f32;
+        if t >= 1. {
+            self.started = None;
+        }
+        // Fade only the incoming timeline. Never cache previous chat contents.
+        1. - 0.75 * (1. - t).powi(3)
+    }
+    pub fn opacity(&mut self, ctx: &Context, room: Option<&super::Id>) -> f32 {
+        let opacity = self.progress(room, ctx.input(|i| i.time));
+        if self.started.is_some() {
+            ctx.request_repaint();
+        }
+        opacity
+    }
+}
+
+#[test]
+fn switching_rooms_restarts_only_the_incoming_fade() {
+    let mut fade = ChatTransition::default();
+    let a = super::Id::try_from("!a:example.org").unwrap();
+    let b = super::Id::try_from("!b:example.org").unwrap();
+    assert_eq!(fade.progress(Some(&a), 0.), 1.);
+    let start = fade.progress(Some(&b), 1.);
+    let mid = fade.progress(Some(&b), 1.06);
+    assert!(start > 0. && mid > start && mid < 1.);
+    assert_eq!(fade.progress(Some(&a), 1.07), start);
+    assert_eq!(fade.progress(Some(&a), 1.24), 1.);
+    assert!(fade.started.is_none());
 }

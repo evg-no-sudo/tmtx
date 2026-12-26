@@ -3,8 +3,32 @@ use super::*;
 use crate::search::Worker;
 use std::collections::VecDeque;
 
+// Don't persist a false end-of-history checkpoint if a server loops.
+// Bound the rolling history independently of the size of the room.
+#[derive(Default)]
+struct Cursors(VecDeque<String>);
+
+impl Cursors {
+    fn advance(&mut self, from: Option<String>, start: &str, next: Option<&str>) -> bool {
+        let Some(next) = next else { return true };
+        if let Some(from) = from {
+            if self.0.len() >= 16 {
+                self.0.pop_front();
+            }
+            self.0.push_back(from);
+        }
+        next != start && !self.0.iter().any(|token| token == next)
+    }
+}
+
 // One page per turn. Never open a UI timeline, fetch media or send read markers.
-pub(super) async fn run(client: &Client, index: &Worker, temporary: bool, post: &impl Fn(Update)) {
+pub(super) async fn run(
+    client: &Client,
+    index: &Worker,
+    queue: &RefCell<Queue>,
+    temporary: bool,
+    post: &impl Fn(Update),
+) {
     let mut rooms = VecDeque::new();
     for room in client.joined_rooms() {
         if room.is_space() || !room.encryption_state().is_encrypted() {
@@ -16,11 +40,12 @@ pub(super) async fn run(client: &Client, index: &Worker, temporary: bool, post: 
             Some(Some(None)) => continue,
             Some(cursor) => cursor.flatten(),
         };
-        rooms.push_back((id, from, true));
+        rooms.push_back((id, from, true, Cursors::default()));
     }
+    let mut checked = std::collections::BTreeSet::new();
     let mut pages = 0;
     let mut gaps = false;
-    while let Some((id, from, mut contiguous)) = rooms.pop_front() {
+    while let Some((id, from, mut contiguous, mut recent)) = rooms.pop_front() {
         if temporary && pages >= 10 {
             post(Update::Backfill(
                 true,
@@ -36,15 +61,38 @@ pub(super) async fn run(client: &Client, index: &Worker, temporary: bool, post: 
             continue;
         }
         let mut options = matrix_sdk::room::MessagesOptions::backward();
-        options.limit = 40u32.into();
+        options.limit = 100u32.into();
         options.from = from.clone();
         let Ok(Ok(response)) = timeout(Duration::from_secs(30), room.messages(options)).await
         else {
             gaps = true;
             continue;
         };
-        if room.state() != RoomState::Joined {
+        if room.state() != RoomState::Joined || !room.encryption_state().is_encrypted() {
             continue;
+        }
+        // Old pages can require a session absent from the recent timeline.
+        // Retry this page once per room after a successful backup download.
+        if response.chunk.iter().any(|e| e.kind.is_utd())
+            && !queue.borrow().checked(&id)
+            && checked.insert(id.clone())
+        {
+            let backups = client.encryption().backups();
+            if backups.are_enabled().await
+                && matches!(
+                    timeout(
+                        Duration::from_secs(30),
+                        backups.download_room_keys_for_room(&id)
+                    )
+                    .await,
+                    Ok(Ok(()))
+                )
+            {
+                queue.borrow_mut().note_backup(&id);
+                queue.borrow_mut().mark_room(&id);
+                rooms.push_front((id, from, contiguous, recent));
+                continue;
+            }
         }
         let items = RefCell::new(Vec::new());
         for ev in response.chunk {
@@ -64,9 +112,12 @@ pub(super) async fn run(client: &Client, index: &Worker, temporary: bool, post: 
                 });
             }
         }
-        let next = response
-            .end
-            .filter(|t| !t.is_empty() && Some(t) != from.as_ref() && t != &response.start);
+        let mut next = response.end.filter(|t| !t.is_empty());
+        if !recent.advance(from, &response.start, next.as_deref()) {
+            gaps = true;
+            contiguous = false;
+            next = None;
+        }
         // Retry a gap on a later pass when restored keys may be available.
         if index
             .page(
@@ -81,7 +132,7 @@ pub(super) async fn run(client: &Client, index: &Worker, temporary: bool, post: 
         }
         pages += 1;
         if let Some(token) = next {
-            rooms.push_back((id, Some(token), contiguous));
+            rooms.push_back((id, Some(token), contiguous, recent));
         }
         post(Update::Backfill(
             true,
@@ -97,4 +148,16 @@ pub(super) async fn run(client: &Client, index: &Worker, temporary: bool, post: 
         }
         .into(),
     ));
+}
+
+#[test]
+fn stops_pagination_cycles_without_mixing_rooms() {
+    let mut a = Cursors::default();
+    assert!(a.advance(None, "0", Some("1")));
+    assert!(a.advance(Some("1".into()), "1", Some("2")));
+    assert!(!a.advance(Some("2".into()), "2", Some("1")));
+    let mut b = Cursors::default();
+    assert!(b.advance(Some("2".into()), "2", Some("1")));
+    assert!(!b.advance(None, "1", Some("1")));
+    assert!(b.advance(Some("1".into()), "1", None));
 }

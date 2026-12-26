@@ -11,6 +11,7 @@ winit = { version = "0.30", default-features = false, features = ["wayland", "x1
 ksni = "0.4"
 zbus = {version="6",default-features=false,features=["tokio"]}
 blake3 = "1"
+base64 = "0.22.1"
 chacha20poly1305 = "0.11"
 getrandom = "0.4"
 rusqlite = "0.43"
@@ -54,3 +55,10 @@ opt-level = "s"
 opt-level = "s"
 [profile.dev.package.matrix-sdk-crypto]
 opt-level = "s"
+# The packaged preview uses this profile too. Keep the SDK KDF parameters unchanged.
+[profile.dev.package.matrix-sdk-store-encryption]
+opt-level = 3
+[profile.dev.package."sha2:0.11.3"]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 2

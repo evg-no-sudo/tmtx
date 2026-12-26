@@ -3,6 +3,7 @@
 mod actions;
 mod appearance;
 mod desktop;
+mod key_file;
 mod media;
 mod navigation;
 mod network;
@@ -21,6 +22,24 @@ use eframe::egui::{self, Align, Frame, Layout, RichText};
 use network::{Id, Login, Message, Session, Update};
 use std::collections::{BTreeMap, BTreeSet};
 use zeroize::Zeroizing;
+
+// Yield to the compositor even while a large initial sync is still arriving.
+struct EventBudget {
+    start: std::time::Instant,
+    left: usize,
+}
+impl EventBudget {
+    fn new() -> Self {
+        Self {
+            start: std::time::Instant::now(),
+            left: 96,
+        }
+    }
+    fn exhausted(&mut self) -> bool {
+        self.left -= 1;
+        self.left == 0 || self.start.elapsed() >= std::time::Duration::from_millis(5)
+    }
+}
 
 const REACTIONS: [(&str, &str); 16] = [
     ("👍", "Нравится"),
@@ -99,10 +118,27 @@ struct Room {
     edits: BTreeMap<String, actions::Edit>,
     direct: bool,
     unread: u64,
+    pinned: Option<f64>,
+    marked_unread: bool,
+    muted: bool,
     removed_during_load: BTreeSet<String>,
     missing: Gaps,
     quiet: bool,
+    // A readable /sync tail says nothing about keys needed on older pages.
+    sweep: bool,
+    repair: bool,
+    retry_after_load: bool,
+    keys_checked: Option<bool>,
+    earlier: Option<String>,
+    recent_cursors: std::collections::VecDeque<String>,
+    at_start: bool,
+    prefill: bool,
+    want_older: bool,
+    paused: bool,
+    blank_pages: u8,
+    previous_offset: f32,
     loading: bool,
+    hydrating: bool,
     archive: Option<Archive>,
     id: Option<Id>,
     pending: bool,
@@ -118,8 +154,11 @@ struct Room {
 
 #[derive(Default)]
 struct Preview {
+    geometry: desktop::Geometry,
+    phrase: bool,
     search: search::Search,
     auto_index: bool,
+    backup_ready: bool,
     index_status: String,
     prompt: Option<(Id, actions::Prompt)>,
     media: media::Gallery,
@@ -133,10 +172,20 @@ struct Preview {
     login_reveal: bool,
     nav: navigation::Navigation,
     verification: Option<verification::Dialog>,
-    remember: bool,
+    temporary: bool,
+    login_options: bool,
+    resume_pending: bool,
+    transition: appearance::ChatTransition,
     recovery: Zeroizing<String>,
     reveal: bool,
-    recover_room: Option<Id>,
+    recovery_open: bool,
+    key_dialog: Option<key_file::Dialog>,
+    key_busy: bool,
+    key_result: Option<String>,
+    confirm_logout: bool,
+    logout_blocked: bool,
+    unlocking: bool,
+    refresh_after_restore: bool,
     updater: updater::Updater,
     session: Option<Session>,
     me: String,
@@ -154,16 +203,48 @@ struct Preview {
     global: bool,
 }
 
+fn date_parts(time: &str) -> (&str, &str) {
+    time.split_once(' ').unwrap_or(("", time))
+}
+fn date_label(day: &str) -> String {
+    let Ok(d) = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d") else {
+        return day.to_owned();
+    };
+    let today = chrono::Local::now().date_naive();
+    let prefix = match (today - d).num_days() {
+        0 => "Сегодня · ",
+        1 => "Вчера · ",
+        _ => "",
+    };
+    format!("{prefix}{}", d.format("%d.%m.%Y"))
+}
 // Paint read marks independently of the bundled font's glyph coverage.
-fn timestamp(ui: &mut egui::Ui, time: &str, read: bool, color: egui::Color32) -> egui::Response {
-    let label =
-        ui.painter()
-            .layout_no_wrap(time.to_owned(), egui::FontId::proportional(12.), color);
+fn timestamp(
+    ui: &mut egui::Ui,
+    inline: Option<egui::Rect>,
+    time: &str,
+    read: bool,
+    color: egui::Color32,
+) -> egui::Response {
+    let label = ui.painter().layout_no_wrap(
+        date_parts(time).1.to_owned(),
+        egui::FontId::proportional(12.),
+        color,
+    );
     let size = egui::vec2(
         label.size().x + if read { 25. } else { 0. },
         label.size().y.max(16.),
     );
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let band = inline.unwrap_or_else(|| {
+        ui.allocate_space(egui::vec2(ui.available_width(), size.y))
+            .1
+    });
+    let rect = egui::Align2::RIGHT_CENTER.anchor_size(band.right_center(), size);
+    let response = ui.interact(
+        rect,
+        ui.next_auto_id().with("timestamp"),
+        egui::Sense::click(),
+    );
     ui.painter().galley(
         rect.left_center() - egui::vec2(0., label.size().y / 2.),
         label,
@@ -180,7 +261,11 @@ fn timestamp(ui: &mut egui::Ui, time: &str, read: bool, color: egui::Color32) ->
     }
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text("Прочтения и реакции")
+        .on_hover_text(format!(
+            "{} {} · Прочтения и реакции",
+            date_label(date_parts(time).0),
+            date_parts(time).1
+        ))
 }
 
 fn reaction_label(key: &str) -> &str {
@@ -194,10 +279,51 @@ fn reaction_label(key: &str) -> &str {
 impl Room {
     fn trim(&mut self) {
         while self.messages.len() > 500 {
+            self.at_start = false;
+            self.earlier = None;
             let id = self.messages[0].id.clone();
             self.missing.remove(&id, &mut self.messages);
             if !self.has_target(&id) {
                 self.reactions.retain(|_, (target, _, _)| target != &id);
+            }
+        }
+    }
+    // Keep a useful tail even when the first server page contains mostly
+    // state, redactions or inaccessible messages. Older history is indexed
+    // independently, without keeping the whole account in the UI.
+    fn needs_tail(&self) -> bool {
+        self.archive.is_none()
+            && !self.paused
+            && !self.at_start
+            && self.earlier.is_some()
+            && self.messages.len() < 40
+            && self.keys_checked == Some(true)
+    }
+    fn needs_restore(&self, ready: bool) -> bool {
+        self.repair
+            || (ready && self.needs_tail())
+            || (self.quiet && self.archive.is_none())
+            || (ready && self.keys_checked.is_none() && (self.sweep || self.missing_count() > 0))
+    }
+    fn missing_count(&self) -> usize {
+        self.archive
+            .as_ref()
+            .map_or(self.missing.0.len(), |a| a.missing.0.len())
+    }
+    fn key_hint(&self, ready: bool) -> &'static str {
+        if self.loading {
+            "Загружаем историю…"
+        } else if !ready {
+            "Ключ резервной копии ещё не получен. Откройте «Восстановить»."
+        } else {
+            match self.keys_checked {
+                None => "Получаем ключи комнаты…",
+                Some(false) => {
+                    "Не удалось получить ключи комнаты. Для ручного повтора нажмите «История»."
+                }
+                Some(true) => {
+                    "Для части событий пока нет подходящих ключей. При получении ключей сообщения откроются автоматически."
+                }
             }
         }
     }
@@ -225,13 +351,19 @@ impl Room {
         });
     }
     fn load_page(&mut self, page: Page, next: Option<String>, items: Vec<Update>) {
+        let prepend = matches!(page, Page::Prepend(_));
+        let anchor = if prepend {
+            self.messages.first().map(|m| m.id.clone())
+        } else {
+            None
+        };
         let mut archive = self.archive.take().unwrap_or_default();
         match &page {
             Page::Context(target) => {
                 archive.previous.clear();
                 archive.anchor = Some(target.clone());
             }
-            Page::Recent | Page::Resume => {
+            Page::Recent | Page::Resume | Page::Prepend(_) => {
                 archive.previous.clear();
                 archive.anchor = None;
             }
@@ -300,28 +432,73 @@ impl Room {
             .collect();
         self.reactions
             .retain(|id, (t, _, _)| !removed.contains(id) && targets.contains(t));
-        if page == Page::Resume {
+        if (page == Page::Resume || prepend)
+            && (!prepend || self.messages.len() + archive.messages.len() <= 500)
+        {
+            if prepend {
+                if let Some(cursor) = archive.current.take() {
+                    if self.recent_cursors.len() >= 16 {
+                        self.recent_cursors.pop_front();
+                    }
+                    self.recent_cursors.push_back(cursor);
+                }
+                archive.next = archive
+                    .next
+                    .filter(|cursor| !self.recent_cursors.contains(cursor));
+            } else {
+                self.recent_cursors.clear();
+            }
+            self.at_start = archive.next.is_none();
+            self.earlier = archive.next;
+            self.prefill = false;
+            if prepend {
+                let added = archive
+                    .messages
+                    .iter()
+                    .any(|m| !self.messages.iter().any(|old| old.id == m.id));
+                self.blank_pages = if added {
+                    0
+                } else {
+                    self.blank_pages.saturating_add(1)
+                };
+                // Keep following advancing cursors through missing-key or state-only
+                // pages when nothing at all is visible yet.
+                self.paused = self.blank_pages >= 5 && !self.messages.is_empty();
+                self.want_older = !added && !self.paused && !self.at_start;
+                if added && self.previous_offset < 160. {
+                    self.focus_event = anchor;
+                }
+            }
             let mut initial = archive.messages;
             let ids: BTreeSet<_> = initial.iter().map(|m| m.id.clone()).collect();
             for id in &ids {
                 self.missing.remove(id, &mut self.messages);
             }
+            // The refreshed tail is authoritative for positions of overlapping gaps.
+            let fetched: BTreeSet<_> = archive.missing.0.iter().map(|(id, _)| id).collect();
+            self.missing.0.retain(|(id, _)| !fetched.contains(id));
             for (_, pos) in &mut self.missing.0 {
                 *pos += initial.len();
             }
-            archive.missing.0.retain(|(e, _)| {
-                !self.messages.iter().any(|m| &m.id == e)
-                    && !self.missing.0.iter().any(|(id, _)| id == e)
-            });
+            archive
+                .missing
+                .0
+                .retain(|(e, _)| !self.messages.iter().any(|m| &m.id == e));
             archive.missing.0.append(&mut self.missing.0);
+            if archive.missing.0.len() > 512 {
+                archive.missing.0.drain(512..);
+            }
             self.missing = archive.missing;
             initial.append(&mut self.messages);
             self.messages = initial;
             self.trim();
         } else {
+            self.want_older = false;
+            self.previous_offset = 0.;
             self.archive = Some(archive);
         }
         self.loading = false;
+        self.hydrating = false;
     }
     fn quote(&self, event: &str) -> String {
         self.visible()
@@ -454,6 +631,7 @@ impl Preview {
         }
         let id = |i: usize| Id::try_from(format!("!demo{i}:example.org")).unwrap();
         for (i, r) in app.rooms.iter_mut().enumerate() {
+            r.at_start = true;
             r.id = Some(id(i));
         }
         app.nav
@@ -487,6 +665,7 @@ impl Preview {
     }
 
     fn send(&mut self) {
+        const SEND_FAILED: &str = "Сообщение не отправлено. Черновик сохранён, повторите попытку.";
         let Some(room) = self.rooms.get_mut(self.current) else {
             return;
         };
@@ -502,11 +681,16 @@ impl Preview {
             {
                 room.pending = true;
                 room.failed = false;
+                if self.notice == SEND_FAILED {
+                    self.notice.clear();
+                }
+            } else {
+                self.notice = SEND_FAILED.into();
             }
         } else {
             room.messages.push(Message {
                 media: None,
-                time: chrono::Local::now().format("%H:%M").to_string(),
+                time: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
                 id: format!("$sent{}", room.messages.len()),
                 sender: self.me.clone(),
                 reply: room.reply.take(),
@@ -532,6 +716,98 @@ impl Preview {
             self.search.invalidate();
         }
         match update {
+            Update::KeyFile(result) => {
+                self.key_busy = false;
+                self.key_result = Some(match result {
+                    Ok(key_file::Done::Imported(n, total)) => {
+                        self.search.invalidate();
+                        // The bounded retry cache may have evicted every event of a
+                        // quiet room. Fetch its tail with the newly imported keys.
+                        if n > 0 {
+                            for room in &mut self.rooms {
+                                if room.missing_count() > 0 {
+                                    room.repair = true;
+                                    room.paused = false;
+                                }
+                            }
+                        }
+                        format!(
+                            "Новых или обновлённых ключей — {n} из {total}. Доступные сообщения расшифровываются автоматически."
+                        )
+                    }
+                    Ok(key_file::Done::Exported(n)) => {
+                        format!("Ключей сохранено — {n}. Файл зашифрован парольной фразой.")
+                    }
+                    Err(reason) => reason.into(),
+                });
+            }
+            Update::Recovered(status) => {
+                self.unlocking = false;
+                self.notice = match status {
+                    Some(true) => {
+                        self.apply(Update::BackupReady(true));
+                        self.refresh_after_restore = true;
+                        for room in &mut self.rooms {
+                            room.keys_checked = None;
+                            room.sweep = true;
+                        }
+                        "Ключ резервной копии получен."
+                    }
+                    Some(false) => {
+                        "Хранилище открыто, но ключ активной резервной копии недоступен."
+                    }
+                    None => "Не удалось открыть хранилище. Проверьте соединение и ключ или фразу.",
+                }
+                .into();
+            }
+            Update::BackupReady(ready) => {
+                if self.backup_ready != ready {
+                    self.backup_ready = ready;
+                    self.refresh_after_restore = ready;
+                    for room in &mut self.rooms {
+                        room.keys_checked = None;
+                        room.sweep = ready;
+                    }
+                }
+            }
+            Update::RetryKeys { changed } => {
+                if self.backup_ready {
+                    for room in &mut self.rooms {
+                        if (changed && room.missing_count() > 0) || room.keys_checked == Some(false)
+                        {
+                            self.refresh_after_restore = true;
+                            if room.loading {
+                                room.retry_after_load = true;
+                            } else {
+                                room.keys_checked = None;
+                                room.paused = false;
+                                room.sweep = true;
+                            }
+                        }
+                    }
+                }
+            }
+            Update::KeysArrived(id) => {
+                if let Some(r) = self.by_id(&id)
+                    && r.missing_count() > 0
+                    && !r.hydrating
+                {
+                    r.repair = true;
+                }
+            }
+            Update::KeysFinished(id) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.loading = false;
+                    room.hydrating = false;
+                    room.removed_during_load.clear();
+                }
+            }
+            Update::KeysChecked(id, ok) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.keys_checked = Some(ok);
+                    room.sweep = false;
+                }
+            }
             Update::Quiet(id) => {
                 if let Some(room) = self.by_id(&id) {
                     room.quiet = true;
@@ -622,15 +898,29 @@ impl Preview {
                     }
                 }
             }
+            Update::Refill(id, next, items) => {
+                self.apply(Update::History(id.clone(), Page::Resume, next, items));
+                if let Some(room) = self.by_id(&id) {
+                    room.loading = true;
+                    room.hydrating = true;
+                }
+            }
             Update::HistoryFailed(id, reason) => {
                 if let Some(room) = self.by_id(&id) {
                     room.loading = false;
+                    if room.hydrating {
+                        room.keys_checked = Some(false);
+                    }
+                    room.hydrating = false;
                     room.removed_during_load.clear();
+                    room.paused = true;
+                    room.want_older = false;
                     self.notice = reason.into();
                 }
             }
             Update::History(id, page, next, items) => {
                 if let Some(room) = self.by_id(&id) {
+                    let background = page == Page::Resume;
                     room.load_page(page, next, items);
                     if room
                         .focus_event
@@ -638,7 +928,7 @@ impl Preview {
                         .is_some_and(|e| !room.visible().iter().any(|m| &m.id == e))
                     {
                         self.notice = "Сообщение удалено или ключ ещё недоступен.".into();
-                    } else {
+                    } else if !background {
                         self.notice.clear();
                     }
                 }
@@ -673,6 +963,19 @@ impl Preview {
                 self.status = "Синхронизация…".into();
             }
             Update::Online(ok) => {
+                if ok {
+                    self.resume_pending = false;
+                }
+                if ok && !self.online {
+                    for room in &mut self.rooms {
+                        if room.keys_checked == Some(false) {
+                            room.keys_checked = None;
+                            room.sweep = true;
+                            room.quiet = room.messages.is_empty();
+                            room.paused = false;
+                        }
+                    }
+                }
                 self.online = ok;
                 self.status = if ok {
                     "Нет доступных зашифрованных комнат."
@@ -685,10 +988,30 @@ impl Preview {
                 self.nav.spaces.insert(id, (title, kids));
                 self.nav.refresh();
             }
+            Update::Muted(id, value) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.muted = value;
+                }
+            }
+            Update::ChatFlags(id, order, marked) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.pinned = order;
+                    room.marked_unread = marked;
+                }
+            }
             Update::Flags(id, direct, unread) => {
                 if let Some(room) = self.by_id(&id) {
                     room.direct = direct;
                     room.unread = unread;
+                }
+            }
+            Update::PreviousBatch(id, token) => {
+                if let Some(r) = self.by_id(&id)
+                    && r.prefill
+                    && !r.at_start
+                    && r.earlier.is_none()
+                {
+                    r.earlier = Some(token);
                 }
             }
             Update::Room(id, title) => {
@@ -697,6 +1020,8 @@ impl Preview {
                 } else {
                     self.rooms.push(Room {
                         id: Some(id),
+                        prefill: true,
+                        sweep: self.backup_ready,
                         title,
                         ..Default::default()
                     });
@@ -768,6 +1093,9 @@ impl Preview {
                     config: self.config.take(),
                     status: reason.into(),
                     global: true,
+                    resume_pending: self.resume_pending && !self.stopping,
+                    temporary: self.temporary && self.me.is_empty(),
+                    login_options: self.temporary && self.me.is_empty(),
                     ..Default::default()
                 };
             }
@@ -790,6 +1118,42 @@ impl Preview {
         before.apply(ctx);
         self.updater.show(ctx, self.settings);
         self.content(ctx);
+        self.recovery_window(ctx);
+        if let (Some(dialog), Some(session)) = (&mut self.key_dialog, &self.session)
+            && (self.stopping || dialog.show(ctx, session, &mut self.key_busy))
+        {
+            self.key_dialog = None;
+        }
+        if let Some(result) = &self.key_result {
+            let dialog = egui::Modal::new("key-result".into()).show(ctx, |ui| {
+                ui.set_width(380.);
+                ui.heading("Ключи комнат");
+                ui.label(result);
+                ui.button("Закрыть").clicked()
+            });
+            if dialog.inner || dialog.should_close() {
+                self.key_result = None;
+            }
+        }
+        if self.confirm_logout {
+            let dialog=egui::Modal::new("logout".into()).show(ctx,|ui|{
+                ui.set_width(390.);
+                ui.heading("Выйти из аккаунта?");
+                ui.label("Выход завершит сеанс и удалит его локальные ключи. Чтобы сохранить постоянный сеанс, просто закройте окно приложения.");
+                if self.logout_blocked {ui.label("Очередь запросов занята. Повторите выход.");}
+                ui.horizontal(|ui|{
+                    if ui.button("Отмена").clicked(){self.confirm_logout=false;}
+                    if ui.button("Выйти из аккаунта").clicked(){
+                        self.stopping=self.session.as_ref().is_some_and(|s|s.request(Command::Logout));
+                        self.confirm_logout=!self.stopping;
+                        self.logout_blocked = !self.stopping;
+                    }
+                });
+            });
+            if dialog.should_close() {
+                self.confirm_logout = false;
+            }
+        }
         self.preferences(ctx);
         self.action_dialog(ctx);
         self.media.show(ctx, &mut self.notice);
@@ -810,13 +1174,212 @@ impl Preview {
             ctx.request_repaint();
         }
     }
+    fn recovery_window(&mut self, ctx: &egui::Context) {
+        if !self.recovery_open {
+            return;
+        }
+        let mut close = self.stopping || self.session.is_none();
+        let dialog = egui::Modal::new("account-recovery".into()).show(ctx, |ui| {
+            ui.set_width(410.);
+            ui.heading("Восстановление переписки");
+            ui.add_space(6.);
+            let was_phrase = self.phrase;
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.phrase, false, "Ключ восстановления");
+                ui.selectable_value(&mut self.phrase, true, "Парольная фраза");
+            });
+            if was_phrase != self.phrase {
+                self.recovery = Default::default();
+                self.reveal = false;
+            }
+            ui.label(if self.phrase {
+                "Введите парольную фразу хранилища Matrix. Пробелы важны. Пароль входа не подходит."
+            } else {
+                "Вставьте ключ восстановления из Element или другого клиента Matrix."
+            });
+            ui.label("Доступная история всех чатов расшифруется автоматически.");
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut *self.recovery)
+                    .hint_text(if self.phrase {
+                        "Парольная фраза Matrix"
+                    } else {
+                        "Ключ Matrix"
+                    })
+                    .password(!self.reveal)
+                    .desired_width(f32::INFINITY),
+            );
+            if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field.id) {
+                state.clear_undoer();
+                state.store(ctx, field.id);
+            }
+            ui.checkbox(&mut self.reveal, "Показать");
+            ui.add_space(8.);
+            ui.horizontal(|ui| {
+                let submit = ui
+                    .add_enabled(
+                        !self.recovery.is_empty(),
+                        egui::Button::new("Восстановить ключи"),
+                    )
+                    .clicked()
+                    || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                if submit && !self.recovery.is_empty() && !close {
+                    self.unlocking = self.session.as_ref().is_some_and(|s| {
+                        s.request(Command::Recover(std::mem::take(&mut self.recovery)))
+                    });
+                    self.notice = if self.unlocking {
+                        String::new()
+                    } else {
+                        "Очередь занята".into()
+                    };
+                    close = true;
+                }
+                close |= ui.button("Отмена").clicked();
+            });
+            ui.separator();
+            if ui
+                .add_enabled(
+                    self.verification.is_none() && self.online,
+                    egui::Button::new("Подтвердить с другого устройства"),
+                )
+                .clicked()
+            {
+                if let Some(session) = &self.session {
+                    close = session.request(Command::Verify);
+                }
+            }
+        });
+        if close || dialog.should_close() {
+            self.recovery_open = false;
+            self.reveal = false;
+            self.recovery = Default::default();
+        }
+    }
+    fn request_visible_history(&mut self) {
+        if self.rooms.is_empty()
+            || !self.online
+            || self.stopping
+            || self.unlocking
+            || self.rooms.iter().filter(|r| r.loading).count() >= 3
+        {
+            return;
+        }
+        let Some(s) = &self.session else {
+            return;
+        };
+        for room in &mut self.rooms {
+            if !room.loading
+                && std::mem::take(&mut room.retry_after_load)
+                && (room.missing_count() > 0 || room.keys_checked == Some(false))
+            {
+                room.keys_checked = None;
+                room.sweep = true;
+            }
+        }
+        let eligible = |room: &Room| !room.loading && room.needs_restore(self.backup_ready);
+        let target = if self.rooms.get(self.current).is_some_and(eligible) {
+            Some(self.current)
+        } else if self.rooms.iter().filter(|r| r.hydrating).count() >= 2 {
+            return;
+        } else {
+            self.rooms
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| eligible(r))
+                .min_by_key(|(_, r)| {
+                    (
+                        r.needs_tail(),
+                        r.pinned.is_none(),
+                        !r.quiet && r.missing_count() == 0,
+                    )
+                })
+                .map(|(i, _)| i)
+        };
+        let Some(i) = target else {
+            if self.refresh_after_restore && !self.rooms.iter().any(|r| r.loading) {
+                self.refresh_after_restore = !s.request(Command::RefreshIndex);
+            }
+            return;
+        };
+        let room = &mut self.rooms[i];
+        if let Some(id) = room.id.clone() {
+            let backup = self.backup_ready
+                && room.keys_checked.is_none()
+                && (room.sweep || room.missing_count() > 0);
+            let cmd = if backup || room.repair {
+                let gaps = room.archive.as_ref().map_or(&room.missing, |a| &a.missing);
+                let missing = gaps
+                    .0
+                    .iter()
+                    .rev()
+                    .map(|(event, _)| event.clone())
+                    .collect();
+                let refill = room.archive.is_none()
+                    && (room.quiet
+                        || (room.prefill && !room.at_start && room.sweep)
+                        || (room.messages.is_empty() && room.earlier.is_none()));
+                Command::RoomKeys(id, refill, missing, backup)
+            } else if room.needs_tail() {
+                Command::History(id, Page::Prepend(room.earlier.clone()))
+            } else {
+                Command::History(id, Page::Resume)
+            };
+            room.loading = s.request(cmd);
+            room.hydrating = room.loading;
+            if room.loading {
+                room.quiet = false;
+                room.repair = false;
+            }
+        }
+    }
+    fn account_controls(&mut self, ui: &mut egui::Ui) {
+        if ui
+            .add_enabled(!self.stopping, egui::Button::new("Выйти"))
+            .clicked()
+        {
+            self.settings = false;
+            self.logout_blocked = false;
+            self.confirm_logout = true;
+        }
+        if self.me.is_empty() {
+            return;
+        }
+        ui.label(&self.me)
+            .on_hover_text(format!("Это устройство · {}", self.device_id));
+        if ui
+            .add_enabled(
+                self.online && self.verification.is_none() && !self.stopping,
+                egui::Button::new("Проверить устройство"),
+            )
+            .clicked()
+        {
+            self.settings = false;
+            if !self.session.as_ref().unwrap().request(Command::Verify) {
+                self.notice = "Очередь запросов занята. Повторите попытку.".into();
+            }
+        }
+        if ui
+            .add_enabled(
+                self.online && !self.unlocking && !self.stopping,
+                egui::Button::new("Восстановить"),
+            )
+            .clicked()
+        {
+            self.settings = false;
+            self.recovery_open = true;
+        }
+    }
     fn content(&mut self, ctx: &egui::Context) {
         let c = self.appearance.colors();
+        let mut budget = EventBudget::new();
         while let Some(event) = self.session.as_ref().and_then(|s| s.events.try_recv().ok()) {
             if matches!(event, Update::End(_)) {
                 ctx.memory_mut(|m| m.data.clear());
             }
             self.apply(event);
+            if budget.exhausted() {
+                ctx.request_repaint();
+                break;
+            }
         }
         let live = self.session.is_some();
         if !live && self.rooms.is_empty() {
@@ -824,133 +1387,77 @@ impl Preview {
             return;
         }
         if live {
-            if self.recover_room.is_some()
-                && self.recover_room.as_ref()
-                    != self.rooms.get(self.current).and_then(|r| r.id.as_ref())
+            let pending = if self.backup_ready {
+                self.rooms
+                    .iter()
+                    .filter(|r| r.needs_restore(true) || r.hydrating)
+                    .count()
+            } else {
+                0
+            };
+            if !self.backup_ready
+                || !self.online
+                || self.rooms.is_empty()
+                || pending > 0
+                || self.unlocking
+                || self.verification.is_some()
+                || self.key_busy
+                || self.working
+                || self.media.user_transfer()
+                || self.paste.sending()
+                || !self.notice.is_empty()
             {
-                self.recovery = Default::default();
-                self.reveal = false;
-                self.recover_room = None;
-            }
-            egui::TopBottomPanel::top("session")
-                .frame(Frame::new().fill(c.base).inner_margin(8))
-                .show(ctx, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        if ui
-                            .add_enabled(!self.stopping, egui::Button::new("Выйти"))
-                            .clicked()
-                        {
-                            self.stopping = self.session.as_ref().unwrap().request(Command::Logout);
-                        }
-                        if self.me.is_empty() {
-                            return;
-                        }
-                        ui.label(&self.me)
-                            .on_hover_text(format!("Это устройство · {}", self.device_id));
-                        if ui
-                            .add_enabled(
-                                self.online && self.verification.is_none() && !self.stopping,
-                                egui::Button::new("Проверить устройство"),
-                            )
-                            .clicked()
-                        {
-                            if !self.session.as_ref().unwrap().request(Command::Verify) {
-                                self.notice = "Очередь запросов занята. Повторите попытку.".into();
+                egui::TopBottomPanel::top("session")
+                    .frame(Frame::new().fill(c.base).inner_margin(8))
+                    .show(ctx, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            if !self.backup_ready || !self.online || self.rooms.is_empty() {
+                                self.account_controls(ui);
                             }
-                        }
-                        if let Some(id) = self
-                            .rooms
-                            .get(self.current)
-                            .filter(|r| self.nav.includes(r))
-                            .and_then(|r| r.id.clone())
+                            if self.unlocking {
+                                ui.label("Открываем резервную копию…");
+                            } else if pending > 0 {
+                                ui.spinner();
+                                ui.small(format!("Восстановление · осталось чатов {pending}"));
+                            }
+                        });
+                        if self
+                            .verification
+                            .as_mut()
+                            .is_some_and(|dialog| dialog.show(ui, c))
                         {
-                            let room = &mut self.rooms[self.current];
-                            ui.add_enabled_ui(!room.loading && self.recover_room.is_none(), |ui| {
-                                ui.horizontal_wrapped(|ui| {
-                                    if ui.button("Восстановить").clicked() {
-                                        self.recover_room = Some(id.clone());
-                                    }
-                                    if ui.button("История").clicked() {
-                                        room.loading = self
-                                            .session
-                                            .as_ref()
-                                            .unwrap()
-                                            .request(Command::History(id, Page::Recent));
-                                    }
-                                });
+                            self.verification = None;
+                        }
+                        if self.key_busy {
+                            ui.label("Обработка файла ключей…");
+                        }
+                        if self.working || self.media.user_transfer() || self.paste.sending() {
+                            ui.horizontal_wrapped(|ui| {
+                                let (cur, total) = self.progress;
+                                if total > 0 {
+                                    ui.add(
+                                        egui::ProgressBar::new(cur as f32 / total as f32)
+                                            .desired_width(140.)
+                                            .show_percentage(),
+                                    );
+                                } else {
+                                    ui.label("Передача…");
+                                }
+                                if ui.button("Остановить").clicked() {
+                                    self.session.as_ref().unwrap().request(Command::Cancel);
+                                }
+                            });
+                        }
+                        if !self.notice.is_empty() {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(&self.notice);
+                                if ui.small_button("Закрыть").clicked() {
+                                    self.notice.clear();
+                                }
                             });
                         }
                     });
-                    if self
-                        .verification
-                        .as_mut()
-                        .is_some_and(|dialog| dialog.show(ui, c))
-                    {
-                        self.verification = None;
-                    }
-                    if self.working || self.media.busy() || self.paste.sending() {
-                        ui.horizontal_wrapped(|ui| {
-                            let (cur, total) = self.progress;
-                            if total > 0 {
-                                ui.add(
-                                    egui::ProgressBar::new(cur as f32 / total as f32)
-                                        .desired_width(140.)
-                                        .show_percentage(),
-                                );
-                            } else {
-                                ui.label("Передача…");
-                            }
-                            if ui.button("Остановить").clicked() {
-                                self.session.as_ref().unwrap().request(Command::Cancel);
-                            }
-                        });
-                    }
-                    if !self.notice.is_empty() {
-                        ui.label(&self.notice);
-                    }
-                    if let Some(id) = self.recover_room.clone() {
-                        ui.label("Ключ восстановления или парольная фраза Matrix");
-                        let field = ui.add(
-                            egui::TextEdit::singleline(&mut *self.recovery)
-                                .password(!self.reveal)
-                                .desired_width(470.),
-                        );
-                        if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field.id)
-                        {
-                            state.clear_undoer();
-                            state.store(ctx, field.id);
-                        }
-                        ui.horizontal(|ui| {
-                            ui.checkbox(&mut self.reveal, "Показать");
-                            if ui
-                                .add_enabled(
-                                    !self.recovery.is_empty(),
-                                    egui::Button::new("Восстановить ключи"),
-                                )
-                                .clicked()
-                            {
-                                self.notice =
-                                    if self.session.as_ref().unwrap().request(Command::Recover(
-                                        id.clone(),
-                                        std::mem::take(&mut self.recovery),
-                                    )) {
-                                        self.rooms[self.current].loading = true;
-                                        "Восстановление…"
-                                    } else {
-                                        "Очередь занята"
-                                    }
-                                    .into();
-                                self.recover_room = None;
-                                self.reveal = false;
-                            }
-                            if ui.button("Отмена").clicked() {
-                                self.recover_room = None;
-                                self.reveal = false;
-                                self.recovery = Default::default();
-                            }
-                        });
-                    }
-                });
+            }
             if self.stopping || self.rooms.is_empty() || !self.online {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     if ui.button("Настройки").clicked() {
@@ -967,11 +1474,12 @@ impl Preview {
         }
         let accent = c.accent;
         if !self.nav.includes(&self.rooms[self.current]) {
-            if let Some(i) = self.rooms.iter().position(|r| self.nav.includes(r)) {
+            if let Some(i) = self.chat_order().first().copied() {
                 self.current = i;
             }
         }
         if !self.sidebar(ctx) {
+            self.request_visible_history();
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.centered_and_justified(|ui| {
                     ui.label("Нет доступных чатов. Выберите другое пространство или категорию.")
@@ -979,15 +1487,13 @@ impl Preview {
             });
             return;
         }
-        if !self.rooms.iter().any(|r| r.loading) {
-            let room = &mut self.rooms[self.current];
-            if room.quiet && room.archive.is_none() {
-                if let (Some(s), Some(id)) = (&self.session, &room.id) {
-                    room.loading = s.request(Command::History(id.clone(), Page::Resume));
-                    room.quiet = !room.loading;
-                }
-            }
+        // Reserve capacity for a visible history request before advancing the backlog.
+        if self.rooms[self.current].needs_restore(self.backup_ready) {
+            self.request_visible_history();
         }
+        let fade = self
+            .transition
+            .opacity(ctx, self.rooms[self.current].id.as_ref());
         egui::TopBottomPanel::bottom("composer")
             .frame(Frame::new().fill(c.base).inner_margin(14))
             .show(ctx, |ui| {
@@ -1008,7 +1514,11 @@ impl Preview {
                     let room = &mut self.rooms[self.current];
                     let available = !room.pending;
                     let draft_id = ui.make_persistent_id(("draft", self.current, &room.id));
-                    if let Some(id) = room.id.as_ref().filter(|_| live && available) {
+                    if let Some(id) = room
+                        .id
+                        .as_ref()
+                        .filter(|_| live && available && self.key_dialog.is_none())
+                    {
                         self.paste.input(ui, id, draft_id, &mut self.notice);
                         if ui
                             .add_enabled(!self.paste.busy(), egui::Button::new("+"))
@@ -1019,12 +1529,18 @@ impl Preview {
                             ui.memory_mut(|m| m.request_focus(draft_id));
                         }
                     }
+                    ui.visuals_mut().widgets.inactive.corner_radius = 18.into();
+                    ui.visuals_mut().widgets.hovered.corner_radius = 18.into();
+                    ui.visuals_mut().widgets.active.corner_radius = 18.into();
                     let field = ui.add_enabled(
                         available,
                         egui::TextEdit::singleline(&mut room.draft)
                             .id(draft_id)
-                            .desired_width((ui.available_width() - 120.).max(60.))
-                            .margin(egui::Margin::symmetric(10, 9))
+                            .desired_width(
+                                (ui.available_width() - 35. - ui.spacing().item_spacing.x - 30.)
+                                    .max(60.),
+                            )
+                            .margin(egui::Margin::symmetric(15, 10))
                             .hint_text("Сообщение"),
                     );
                     if ui
@@ -1069,24 +1585,57 @@ impl Preview {
                             }
                         });
                     }
-                    if ui
-                        .add_enabled(
+                    let (rect, send) =
+                        ui.allocate_exact_size(egui::Vec2::splat(35.), egui::Sense::click());
+                    let center = rect.center();
+                    ui.painter().circle_filled(
+                        center,
+                        if send.hovered() { 17.5 } else { 16.5 },
+                        c.button,
+                    );
+                    if available {
+                        let stroke = egui::Stroke::new(2., c.button_text);
+                        ui.painter().line_segment(
+                            [center + egui::vec2(0., 7.), center - egui::vec2(0., 7.)],
+                            stroke,
+                        );
+                        ui.painter().line(
+                            [
+                                egui::vec2(-6., -1.),
+                                egui::vec2(0., -7.),
+                                egui::vec2(6., -1.),
+                            ]
+                            .map(|v| center + v)
+                            .to_vec(),
+                            stroke,
+                        );
+                    } else {
+                        egui::Spinner::new()
+                            .color(c.button_text)
+                            .paint_at(ui, rect.shrink(7.));
+                    }
+                    send.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Button,
                             available,
-                            egui::Button::new(
-                                RichText::new(if !available {
-                                    "Отправка…"
-                                } else if live {
-                                    "Отправить"
-                                } else {
-                                    "Добавить"
-                                })
-                                .color(c.button_text),
-                            )
-                            .fill(c.button)
-                            .corner_radius(17),
+                            if live {
+                                "Отправить"
+                            } else {
+                                "Добавить"
+                            },
                         )
-                        .clicked()
-                        || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                    });
+                    let send = send
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(if live {
+                            "Отправить  Enter"
+                        } else {
+                            "Добавить"
+                        });
+                    if available
+                        && (send.clicked()
+                            || (field.lost_focus()
+                                && ui.input(|i| i.key_pressed(egui::Key::Enter))))
                     {
                         self.send();
                         field.request_focus();
@@ -1099,13 +1648,9 @@ impl Preview {
         let mut reply_to = None;
         let mut reaction = None;
         egui::CentralPanel::default()
-            .frame(
-                Frame::new()
-                    .fill(c.wall)
-                    .inner_margin(16),
-            )
+            .frame(Frame::new().fill(c.wall).inner_margin(16))
             .show(ctx, |ui| {
-                appearance::background(ui,self.appearance);
+                appearance::background(ui, self.appearance);
                 let room = &mut self.rooms[self.current];
                 if let (Some(a), Some(id), Some(session)) = (&room.archive, &room.id, &self.session)
                 {
@@ -1133,21 +1678,32 @@ impl Preview {
                             )
                             .clicked()
                         {
-                            page = a
-                                .previous
-                                .last()
-                                .map(|t| t.clone().map_or_else(||a.anchor.clone().map_or(Page::Recent,Page::Context),Page::Newer));
+                            page = a.previous.last().map(|t| {
+                                t.clone().map_or_else(
+                                    || a.anchor.clone().map_or(Page::Recent, Page::Context),
+                                    Page::Newer,
+                                )
+                            });
                         }
                         close = ui
                             .add_enabled(!room.loading, egui::Button::new("К чату"))
                             .clicked();
                     });
                     if !a.missing.0.is_empty() {
-                        ui.colored_label(c.warning,format!("Не удалось расшифровать событий: {}. Если ключи уже получены, обновите историю.",a.missing.0.len()));
-                    }else if a.messages.is_empty(){
+                        ui.colored_label(
+                            c.warning,
+                            format!(
+                                "Не удалось расшифровать событий: {}. {}",
+                                a.missing.0.len(),
+                                room.key_hint(self.backup_ready)
+                            ),
+                        );
+                    } else if a.messages.is_empty() {
                         ui.label("На этой странице нет текстовых сообщений.");
                     }
-                    if a.next.is_none(){ui.label("Начало доступной истории");}
+                    if a.next.is_none() {
+                        ui.label("Начало доступной истории");
+                    }
                     if let Some(page) = page {
                         room.loading = session.request(Command::History(id.clone(), page));
                     }
@@ -1155,26 +1711,103 @@ impl Preview {
                         room.close_history();
                     }
                 }
-                if room.archive.is_none() && !room.missing.0.is_empty(){
-                    ui.colored_label(c.warning,format!("Не удалось расшифровать событий: {}. Откройте «Восстановить» или дождитесь ключей.",room.missing.0.len()));
+                if room.archive.is_none() && !room.missing.0.is_empty() {
+                    ui.colored_label(
+                        c.warning,
+                        format!(
+                            "Не удалось расшифровать событий: {}. {}",
+                            room.missing.0.len(),
+                            room.key_hint(self.backup_ready)
+                        ),
+                    );
                 }
                 if room.loading {
                     ui.label("Загрузка истории…");
                 }
                 let room = &self.rooms[self.current];
-                let header=egui::Rect::from_min_size(ui.max_rect().min-egui::vec2(16.,16.),egui::vec2(ui.max_rect().width()+32.,70.));
-                if room.archive.is_none() && !room.loading && room.missing.0.is_empty(){ui.painter().rect_filled(header,0,c.base);}
-                ui.horizontal(|ui|{
-                    let (r,_)=ui.allocate_exact_size(egui::vec2(40.,40.),egui::Sense::hover());
-                    appearance::avatar(ui,r.center(),&room.title,!room.direct);
-                    ui.vertical(|ui|{
-                        ui.spacing_mut().item_spacing.y=2.;
-                        ui.add(egui::Label::new(RichText::new(&room.title).size(18.).strong().color(c.ink)).truncate());
-                        if let Some(id)=room.id.as_ref().filter(|_|live){
-                            ui.colored_label(c.accent,"Сквозное шифрование").on_hover_text(id.as_str());
-                        }else{ui.colored_label(c.dim,"Демонстрация · без подключения к Matrix");}
-                    });
+                let header = egui::Rect::from_min_size(
+                    ui.max_rect().min - egui::vec2(16., 16.),
+                    egui::vec2(ui.max_rect().width() + 32., 70.),
+                );
+                if room.archive.is_none() && !room.loading && room.missing.0.is_empty() {
+                    ui.painter().rect_filled(header, 0, c.base);
+                }
+                let (bar, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 40.),
+                    egui::Sense::hover(),
+                );
+                appearance::avatar(
+                    ui,
+                    bar.left_center() + egui::vec2(20., 0.),
+                    &room.title,
+                    !room.direct,
+                );
+                let search = egui::Rect::from_center_size(
+                    bar.right_center() - egui::vec2(17., 0.),
+                    egui::Vec2::splat(34.),
+                );
+                let res = ui
+                    .interact(search, ui.id().with("find-room"), egui::Sense::click())
+                    .on_hover_text("Поиск в чате  Ctrl+F");
+                ui.painter().rect_filled(
+                    search,
+                    17,
+                    if res.hovered() { c.selected } else { c.soft },
+                );
+                appearance::icon(ui, 7, search.center(), 18., c.ink);
+                if res.clicked() {
+                    self.global = false;
+                    ctx.memory_mut(|m| m.request_focus("room-search".into()));
+                }
+                let history = egui::Rect::from_center_size(
+                    search.left_center() - egui::vec2(46., 0.),
+                    egui::vec2(80., 32.),
+                );
+                let mut title = bar;
+                title.min.x += 50.;
+                title.max.x = if live { history.left() } else { search.left() } - 6.;
+                ui.scope_builder(egui::UiBuilder::new().max_rect(title), |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&room.title).font(appearance::semibold(16.)),
+                        )
+                        .truncate(),
+                    );
+                    let label = if live {
+                        "Сквозное шифрование"
+                    } else {
+                        "Демонстрация · без подключения к Matrix"
+                    };
+                    let response = ui.add(
+                        egui::Label::new(RichText::new(label).size(12.).color(if live {
+                            c.accent
+                        } else {
+                            c.dim
+                        }))
+                        .truncate(),
+                    );
+                    if let Some(id) = room.id.as_ref().filter(|_| live) {
+                        response.on_hover_text(id.as_str());
+                    }
                 });
+                if live
+                    && room.id.is_some()
+                    && ui
+                        .add_enabled_ui(!room.loading, |ui| {
+                            ui.put(history, egui::Button::new("История").corner_radius(16))
+                        })
+                        .inner
+                        .clicked()
+                {
+                    let id = room.id.clone().unwrap();
+                    self.rooms[self.current].loading = self
+                        .session
+                        .as_ref()
+                        .unwrap()
+                        .request(Command::History(id, Page::Recent));
+                }
+                let room = &self.rooms[self.current];
                 if room.id.is_some() {
                     if room.failed {
                         ui.colored_label(
@@ -1183,19 +1816,22 @@ impl Preview {
                         );
                     }
                 }
-                ui.separator();
-                actions::bar(ui,&mut self.rooms[self.current],&self.me,&mut prompt);
-                let r=&mut self.rooms[self.current];
-                if let Some(target)=r.open_pin.take(){
-                    if let (Some(s),Some(id))=(&self.session,&r.id){
-                        r.loading=s.request(Command::History(id.clone(),Page::Context(target)));
+                ui.add_space(6.);
+                actions::bar(ui, &mut self.rooms[self.current], &self.me, &mut prompt);
+                let r = &mut self.rooms[self.current];
+                if !r.loading
+                    && let Some(target) = r.open_pin.take()
+                {
+                    if let (Some(s), Some(id)) = (&self.session, &r.id) {
+                        r.loading = s.request(Command::History(id.clone(), Page::Context(target)));
                     }
                 }
-                let focus=r.focus_event.take();
-                let room=&self.rooms[self.current];
+                let focus = r.focus_event.take();
+                let room = &self.rooms[self.current];
                 ui.add_space(12.);
                 let jump = ui.memory_mut(|m| m.data.remove_temp::<usize>("jump".into()));
-                egui::ScrollArea::vertical()
+                let mut manual = false;
+                let timeline = egui::ScrollArea::vertical()
                     .id_salt((
                         "chat",
                         &room.id,
@@ -1204,48 +1840,166 @@ impl Preview {
                     ))
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
+                        ui.multiply_opacity(fade);
+                        if room.archive.is_none() && room.id.is_some() && self.online {
+                            ui.vertical_centered(|ui| {
+                                if room.at_start {
+                                    ui.weak("Начало переписки");
+                                } else {
+                                    manual = ui
+                                        .add_enabled(
+                                            !room.loading,
+                                            egui::Button::new("Загрузить раньше"),
+                                        )
+                                        .clicked();
+                                }
+                            });
+                        }
+                        ui.spacing_mut().item_spacing.y = 5.;
                         let mut summaries = room.reaction_summary();
-                        let marks:BTreeSet<_>=room.readers.iter().filter(|(who,_)|*who!=&self.me).map(|(_,id)|id).collect();
-                        let latest_read=room.visible().iter().rposition(|msg|marks.contains(&msg.id));
+                        let marks: BTreeSet<_> = room
+                            .readers
+                            .iter()
+                            .filter(|(who, _)| *who != &self.me)
+                            .map(|(_, id)| id)
+                            .collect();
+                        let latest_read = room
+                            .visible()
+                            .iter()
+                            .rposition(|msg| marks.contains(&msg.id));
+                        let mut previous_day = "";
                         for (j, msg) in room.visible().iter().enumerate() {
-                            if room.archive.as_ref().is_some_and(|a|a.previous.is_empty() && a.anchor.as_ref()==Some(&msg.id)){
-                                ui.colored_label(c.accent,"Найденное сообщение");
+                            let day = date_parts(&msg.time).0;
+                            if !day.is_empty() && day != previous_day {
+                                previous_day = day;
+                                ui.vertical_centered(|ui| {
+                                    let label = ui.painter().layout_no_wrap(
+                                        date_label(day),
+                                        egui::FontId::proportional(12.),
+                                        c.ink,
+                                    );
+                                    let (rect, _) = ui.allocate_exact_size(
+                                        label.size() + egui::vec2(22., 8.),
+                                        egui::Sense::hover(),
+                                    );
+                                    ui.painter().rect_filled(rect, 12., c.soft);
+                                    ui.painter().galley(
+                                        rect.center() - label.size() * 0.5,
+                                        label,
+                                        c.ink,
+                                    );
+                                });
+                            }
+                            if room.archive.as_ref().is_some_and(|a| {
+                                a.previous.is_empty() && a.anchor.as_ref() == Some(&msg.id)
+                            }) {
+                                ui.colored_label(c.accent, "Найденное сообщение");
                             }
                             let (layout, fill) = if msg.sender == self.me {
-                                (
-                                    Layout::right_to_left(Align::Center),
-                                    c.sent,
-                                )
+                                (Layout::right_to_left(Align::Center), c.sent)
                             } else {
-                                (
-                                    Layout::left_to_right(Align::Center),
-                                    c.base,
-                                )
+                                (Layout::left_to_right(Align::Center), c.base)
                             };
                             let reactions = summaries.remove(msg.id.as_str()).unwrap_or_default();
                             let row = ui.allocate_ui_with_layout(
                                 egui::vec2(ui.available_width(), 0.),
                                 layout,
                                 |ui| {
-                                    let check=(!room.selected.is_empty()).then(||ui.allocate_space(egui::vec2(23.,23.)).1.center().x);
+                                    let check = (!room.selected.is_empty()).then(|| {
+                                        ui.allocate_space(egui::vec2(23., 23.)).1.center().x
+                                    });
                                     let bubble = Frame::new()
                                         .fill(fill)
-                                        .corner_radius(13)
-                                        .inner_margin(12)
+                                        .corner_radius(17)
+                                        .inner_margin(egui::Margin::symmetric(11, 8))
                                         .show(ui, |ui| {
-                                            let limit=ui.available_width()*0.76;
-                                            let width=if msg.media.is_none() && room.body(msg).len()<=256 && msg.reply.is_none() && reactions.is_empty() && (!live || msg.sender==self.me || room.direct){
-                                                let text=ui.painter().layout_no_wrap(room.body(msg).into(),egui::FontId::proportional(16.),c.ink);
-                                                (text.size().x+2.).max(60.).min(limit)
-                                            }else{limit};
-                                            ui.set_max_width(width);
-                                            ui.spacing_mut().item_spacing.y=3.;
+                                            let limit =
+                                                (ui.available_width() * 0.76).clamp(64., 640.);
+                                            let thumb = room
+                                                .id
+                                                .as_ref()
+                                                .and_then(|id| self.media.thumbnail_width(id, msg));
+                                            let body = room.body(msg);
+                                            let hide_name = thumb.is_some()
+                                                && msg.media.as_ref().is_some_and(|m| {
+                                                    body.strip_prefix("Изображение · ")
+                                                        == Some(&m.name)
+                                                });
+                                            let quote =
+                                                msg.reply.as_ref().map(|target| room.quote(target));
+                                            let author =
+                                                live && !room.direct && msg.sender != self.me;
+                                            let read = msg.sender == self.me
+                                                && latest_read.is_some_and(|last| last >= j);
+                                            let measure = |text: &str, font| {
+                                                ui.painter()
+                                                    .layout(text.to_owned(), font, c.ink, limit)
+                                                    .size()
+                                                    .x
+                                                    .ceil()
+                                            };
+                                            let font = egui::TextStyle::Body.resolve(ui.style());
+                                            let stamp = measure(
+                                                date_parts(&msg.time).1,
+                                                egui::FontId::proportional(12.),
+                                            ) + if read { 26. } else { 1. };
+                                            let body_width = if hide_name {
+                                                0.
+                                            } else {
+                                                measure(body, egui::FontId::proportional(16.)) + 2.
+                                            };
+                                            let mut width = stamp.max(body_width);
+                                            if author {
+                                                width = width
+                                                    .max(measure(&msg.sender, font.clone()) + 2.);
+                                            }
+                                            if let Some(q) = &quote {
+                                                width = width.max(measure(q, font.clone()) + 2.);
+                                            }
+                                            if let Some(m) = &msg.media {
+                                                width = width
+                                                    .max(thumb.unwrap_or_default())
+                                                    .max(if m.image { 178. } else { 96. });
+                                            }
+                                            let mut rx = 0.;
+                                            for (key, users) in &reactions {
+                                                if REACTIONS.iter().any(|(k, _)| k == key) {
+                                                    rx += 21. + ui.spacing().item_spacing.x;
+                                                }
+                                                rx += measure(
+                                                    &format!(
+                                                        "{}  {}",
+                                                        reaction_label(key),
+                                                        users.len()
+                                                    ),
+                                                    font.clone(),
+                                                ) + ui.spacing().item_spacing.x;
+                                                if rx >= limit {
+                                                    break;
+                                                }
+                                            }
+                                            width = width.max(rx);
+                                            if room.edited(msg).is_some() {
+                                                width = width.max(78.);
+                                            }
+                                            let inline_width = body_width + stamp + 10.;
+                                            if msg.media.is_none()
+                                                && !body.contains('\n')
+                                                && room.edited(msg).is_none()
+                                                && reactions.is_empty()
+                                                && inline_width <= limit
+                                            {
+                                                width = width.max(inline_width);
+                                            }
+                                            ui.set_width(width.min(limit));
+                                            ui.spacing_mut().item_spacing.y = 3.;
                                             ui.vertical(|ui| {
-                                                if live && !room.direct && msg.sender != self.me {
+                                                if author {
                                                     ui.colored_label(accent, &msg.sender);
                                                 }
-                                                if let Some(target) = &msg.reply {
-                                                    if ui.link(room.quote(target)).clicked() {
+                                                if let (Some(target), Some(q)) = (&msg.reply, quote)
+                                                {
+                                                    if ui.link(q).clicked() {
                                                         if let Some(i) = room
                                                             .visible()
                                                             .iter()
@@ -1258,20 +2012,40 @@ impl Preview {
                                                         }
                                                     }
                                                 }
-                                                if let Some(id)=&room.id{self.media.inline(ui,id,msg,&mut chosen);}
-                                                ui.add(
-                                                    egui::Label::new(
-                                                        RichText::new(room.body(msg))
-                                                            .color(c.ink)
-                                                            .size(16.),
+                                                let text_rect = if hide_name {
+                                                    None
+                                                } else {
+                                                    Some(
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                RichText::new(body)
+                                                                    .color(c.ink)
+                                                                    .size(16.),
+                                                            )
+                                                            .selectable(true)
+                                                            .wrap(),
+                                                        )
+                                                        .rect,
                                                     )
-                                                    .selectable(true).wrap(),
-                                                );
-                                                if room.edited(msg).is_some(){ui.small("изменено");}
+                                                };
+                                                if let Some(id) = &room.id {
+                                                    self.media.inline(ui, id, msg, &mut chosen);
+                                                }
+                                                if room.edited(msg).is_some() {
+                                                    ui.small("изменено");
+                                                }
                                                 if !reactions.is_empty() {
                                                     ui.horizontal_wrapped(|ui| {
                                                         for (key, users) in &reactions {
-                                                            if let Some(i)=REACTIONS.iter().position(|(k,_)|k==key){ui.add(actions::reaction_icon(ui.ctx(),i));}
+                                                            if let Some(i) = REACTIONS
+                                                                .iter()
+                                                                .position(|(k, _)| k == key)
+                                                            {
+                                                                ui.add(actions::reaction_icon(
+                                                                    ui.ctx(),
+                                                                    i,
+                                                                ));
+                                                            }
                                                             ui.strong(format!(
                                                                 "{}  {}",
                                                                 reaction_label(key),
@@ -1287,16 +2061,50 @@ impl Preview {
                                                         }
                                                     });
                                                 }
-                                                let read=msg.sender==self.me && latest_read.is_some_and(|last|last>=j);
-                                                timestamp(ui, &msg.time, read, if msg.sender==self.me{c.ink}else{c.dim})
-
+                                                let band = text_rect
+                                                    .filter(|_| msg.media.is_none())
+                                                    .filter(|r| {
+                                                        r.right() + stamp + 8.
+                                                            <= ui.max_rect().right()
+                                                            && r.height() <= 23.
+                                                            && room.edited(msg).is_none()
+                                                            && reactions.is_empty()
+                                                    })
+                                                    .map(|r| {
+                                                        egui::Rect::from_min_max(
+                                                            r.min,
+                                                            egui::pos2(
+                                                                ui.max_rect().right(),
+                                                                r.bottom(),
+                                                            ),
+                                                        )
+                                                    });
+                                                timestamp(
+                                                    ui,
+                                                    band,
+                                                    &msg.time,
+                                                    read,
+                                                    if msg.sender == self.me {
+                                                        c.ink
+                                                    } else {
+                                                        c.dim
+                                                    },
+                                                )
                                             })
                                             .inner
                                         });
-                                    if let Some(x)=check{
-                                        let rect=egui::Rect::from_center_size(egui::pos2(x,bubble.response.rect.center().y),egui::vec2(23.,23.));
-                                        let mut checked=room.selected.contains(&msg.id);
-                                        if ui.put(rect,egui::Checkbox::without_text(&mut checked)).changed(){toggle=Some(msg.id.clone());}
+                                    if let Some(x) = check {
+                                        let rect = egui::Rect::from_center_size(
+                                            egui::pos2(x, bubble.response.rect.center().y),
+                                            egui::vec2(23., 23.),
+                                        );
+                                        let mut checked = room.selected.contains(&msg.id);
+                                        if ui
+                                            .put(rect, egui::Checkbox::without_text(&mut checked))
+                                            .changed()
+                                        {
+                                            toggle = Some(msg.id.clone());
+                                        }
                                     }
                                     (bubble.response, bubble.inner)
                                 },
@@ -1323,20 +2131,43 @@ impl Preview {
                                             ui.ctx().copy_text(room.body(msg).into());
                                             ui.close();
                                         }
-                                        if live{
-                                            actions::menu(ui,room,msg,&self.me,&mut prompt,&mut toggle);
-                                            if msg.media.as_ref().is_some_and(|m|m.image)&&ui.button("Копировать изображение").clicked(){chosen=Some((msg.id.clone(),media::Goal::Copy));ui.close();}
+                                        if live {
+                                            actions::menu(
+                                                ui,
+                                                room,
+                                                msg,
+                                                &self.me,
+                                                &mut prompt,
+                                                &mut toggle,
+                                            );
+                                            if msg.media.as_ref().is_some_and(|m| m.image)
+                                                && ui.button("Копировать изображение").clicked()
+                                            {
+                                                chosen = Some((msg.id.clone(), media::Goal::Copy));
+                                                ui.close();
+                                            }
                                         }
                                         ui.label("Реакции передаются без шифрования.");
                                         ui.add_enabled_ui(!room.reacting, |ui| {
                                             ui.horizontal_wrapped(|ui| {
-                                                for (i,(key, label)) in REACTIONS.into_iter().enumerate() {
+                                                for (i, (key, label)) in
+                                                    REACTIONS.into_iter().enumerate()
+                                                {
                                                     let own =
                                                         room.own_reaction(&msg.id, key, &self.me);
-                                                    let icon=actions::reaction_icon(ui.ctx(),i);
-                                                    let button=if i==0{egui::Button::image_and_text(icon,label)}else{egui::Button::image(icon)};
-                                                    if ui.add(button.selected(own.is_some()))
-                                                        .on_hover_text(if own.is_some(){format!("Снять · {label}")}else{label.into()})
+                                                    let icon = actions::reaction_icon(ui.ctx(), i);
+                                                    let button = if i == 0 {
+                                                        egui::Button::image_and_text(icon, label)
+                                                    } else {
+                                                        egui::Button::image(icon)
+                                                    };
+                                                    if ui
+                                                        .add(button.selected(own.is_some()))
+                                                        .on_hover_text(if own.is_some() {
+                                                            format!("Снять · {label}")
+                                                        } else {
+                                                            label.into()
+                                                        })
                                                         .clicked()
                                                     {
                                                         reaction = Some((
@@ -1401,12 +2232,61 @@ impl Preview {
                                 .id(menu_id.with("details"))
                                 .width(300.)
                                 .show(details);
-                            if focus.as_ref()==Some(&msg.id) || jump==Some(j) {
+                            if focus.as_ref() == Some(&msg.id) || jump == Some(j) {
                                 row.response.scroll_to_me(Some(Align::Center));
                             }
                         }
                     });
+                let offset = timeline.state.offset.y;
+                let upward = offset < room.previous_offset
+                    || ui.input(|input| {
+                        input.raw_scroll_delta.y > 0.
+                            && input
+                                .pointer
+                                .hover_pos()
+                                .is_some_and(|p| timeline.inner_rect.contains(p))
+                    });
+                let near_top = offset < 160.;
+                let short = timeline.content_size.y <= timeline.inner_rect.height() + 1.;
+                let capacity = self.rooms.iter().filter(|r| r.loading).count() < 3;
+                let room = &mut self.rooms[self.current];
+                room.previous_offset = offset;
+                if !self.recovery_open && self.online && !self.stopping && !self.unlocking {
+                    if manual {
+                        room.paused = false;
+                        room.blank_pages = 0;
+                    }
+                    if !room.paused
+                        && (!room.loading || room.hydrating)
+                        && (manual
+                            || (near_top && upward)
+                            || (room.archive.is_none()
+                                && !room.at_start
+                                && (room.prefill || short)
+                                && !room.loading))
+                    {
+                        room.want_older = true;
+                    }
+                    if room.want_older
+                        && capacity
+                        && !room.loading
+                        && !room.quiet
+                        && let (Some(s), Some(id)) = (&self.session, &room.id)
+                    {
+                        let page = match &room.archive {
+                            Some(a) => a.next.clone().map(Page::Older),
+                            None if !room.at_start => Some(Page::Prepend(room.earlier.clone())),
+                            _ => None,
+                        };
+                        room.want_older = false;
+                        if let Some(page) = page {
+                            room.loading = s.request(Command::History(id.clone(), page));
+                            room.want_older = !room.loading;
+                        }
+                    }
+                }
             });
+        self.request_visible_history();
         let room = &mut self.rooms[self.current];
         if let Some(id) = &room.id {
             if let Some(p) = prompt {
@@ -1458,6 +2338,7 @@ impl Preview {
 #[cfg(test)]
 mod ui_tests;
 fn configure(ctx: &egui::Context) {
+    appearance::fonts(ctx);
     ctx.style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8., 10.);
         s.spacing.button_padding = egui::vec2(10., 6.);
@@ -1473,12 +2354,17 @@ fn main() -> eframe::Result {
     loop {
         let slot = std::rc::Rc::new(std::cell::RefCell::new(previous.take()));
         let output = slot.clone();
+        let geometry = slot
+            .borrow()
+            .as_ref()
+            .map(|app| app.borrow().geometry)
+            .unwrap_or_default();
         let mut window = eframe::create_native(
             "TMTX",
             eframe::NativeOptions {
-                viewport: egui::ViewportBuilder::default()
+                viewport: geometry
+                    .builder()
                     .with_app_id("tmtx-rust-preview")
-                    .with_inner_size([1000., 700.])
                     .with_min_inner_size([720., 480.])
                     .with_icon(
                         eframe::icon_data::from_png_bytes(include_bytes!("../icon.png"))
@@ -1490,7 +2376,11 @@ fn main() -> eframe::Result {
                 configure(&cc.egui_ctx);
                 desktop::attach(&cc.egui_ctx);
                 if let Some(app) = slot.borrow().as_ref() {
-                    return Ok(Box::new(desktop::Window(app.clone())));
+                    return Ok(Box::new(desktop::Window {
+                        app: app.clone(),
+                        quitting: false,
+                        maximize: geometry.maximized,
+                    }));
                 }
                 let mut app = if !std::env::args().any(|arg| arg == "--demo") {
                     Preview {
@@ -1505,6 +2395,9 @@ fn main() -> eframe::Result {
                         .iter()
                         .fold(0u64, |sum, r| sum.saturating_add(r.unread)),
                 );
+                if app.rooms.is_empty() && app.session.is_none() && profile::has_store() {
+                    app.resume(&cc.egui_ctx);
+                }
                 app.config = appearance::Appearance::path();
                 app.appearance = app
                     .config
@@ -1513,7 +2406,11 @@ fn main() -> eframe::Result {
                     .unwrap_or_default();
                 let state = std::rc::Rc::new(std::cell::RefCell::new(app));
                 *slot.borrow_mut() = Some(state.clone());
-                Ok(Box::new(desktop::Window(state)))
+                Ok(Box::new(desktop::Window {
+                    app: state,
+                    quitting: false,
+                    maximize: false,
+                }))
             }),
             &event_loop,
         );
@@ -1649,6 +2546,7 @@ mod tests {
     fn render_without_display() {
         let mut p = Preview::demo();
         let ctx = egui::Context::default();
+        configure(&ctx);
         let output = ctx.run(Default::default(), |ctx| p.show(ctx));
         assert!(!output.shapes.is_empty());
     }

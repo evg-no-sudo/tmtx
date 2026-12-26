@@ -25,7 +25,8 @@ static ALERTS: OnceLock<tokio::sync::mpsc::Sender<()>> = OnceLock::new();
 static FAILED: AtomicBool = AtomicBool::new(false);
 
 pub fn wake() {
-    if let Some(ctx) = CONTEXT.lock().unwrap().clone() {
+    let context = CONTEXT.lock().unwrap().clone();
+    if let Some(ctx) = context {
         ctx.request_repaint();
     } else if let Some(t) = MAIN.get() {
         let _ = t.send_event(eframe::UserEvent::RequestRepaint {
@@ -166,13 +167,9 @@ impl ksni::Tray for Tray {
     }
 }
 pub fn alert() {
+    let context = CONTEXT.lock().unwrap().clone();
     if NOTIFY.load(SeqCst)
-        && (HIDDEN.load(SeqCst)
-            || CONTEXT
-                .lock()
-                .unwrap()
-                .as_ref()
-                .is_some_and(|c| !c.input(|i| i.focused)))
+        && (HIDDEN.load(SeqCst) || context.is_some_and(|c| !c.input(|i| i.focused)))
     {
         if let Some(tx) = ALERTS.get() {
             let _ = tx.try_send(());
@@ -303,15 +300,96 @@ pub fn start(proxy: winit::event_loop::EventLoopProxy<eframe::UserEvent>) {
     });
 }
 
-pub struct Window(pub Rc<RefCell<Preview>>);
+#[derive(Default, Clone, Copy)]
+pub struct Geometry {
+    pub maximized: bool,
+    size: Option<egui::Vec2>,
+    origin: Option<egui::Pos2>,
+}
+impl Geometry {
+    fn capture(&mut self, v: &egui::ViewportInfo) {
+        if v.minimized == Some(true) {
+            return;
+        }
+        self.maximized = v.maximized.unwrap_or(self.maximized);
+        if !self.maximized && v.fullscreen != Some(true) {
+            if let Some(rect) = v
+                .inner_rect
+                .filter(|r| r.width() >= 720. && r.height() >= 480.)
+            {
+                self.size = Some(rect.size());
+            }
+            if let Some(rect) = v.outer_rect {
+                self.origin = Some(rect.min);
+            }
+        }
+    }
+    pub fn builder(self) -> egui::ViewportBuilder {
+        let mut b = egui::ViewportBuilder::default()
+            .with_inner_size(self.size.unwrap_or(egui::vec2(1000., 700.)))
+            .with_maximized(self.maximized);
+        if let Some(pos) = self.origin {
+            b = b.with_position(pos);
+        }
+        b
+    }
+}
+pub struct Window {
+    pub app: Rc<RefCell<Preview>>,
+    pub quitting: bool,
+    pub maximize: bool,
+}
 impl eframe::App for Window {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let a = ACTION.swap(0, SeqCst);
-        let mut app = self.0.borrow_mut();
+        let mut app = self.app.borrow_mut();
         let close = ctx.input(|i| i.viewport().close_requested());
-        if a == QUIT {
+        if std::mem::take(&mut self.maximize) {
+            // Some window managers ignore the initial hint until the surface is mapped.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+        } else {
+            ctx.input(|i| {
+                let v = i.viewport();
+                app.geometry.capture(v);
+                // Wayland generally withholds the global origin, even for a normal window.
+                if v.inner_rect.is_none()
+                    && !app.geometry.maximized
+                    && v.minimized != Some(true)
+                    && v.fullscreen != Some(true)
+                {
+                    app.geometry.size = Some(i.screen_rect().size());
+                }
+            });
+        }
+        // Closing the native surface for the tray can generate another CloseRequested.
+        if HIDDEN.load(SeqCst) && a != QUIT {
+            if a == SHOW {
+                ACTION.store(SHOW, SeqCst);
+            }
+            return;
+        }
+        let hide_on_close = CLOSE.load(SeqCst) && AVAILABLE.load(SeqCst);
+        if self.quitting || a == QUIT || (close && !hide_on_close) {
+            self.quitting = true;
             HIDDEN.store(false, SeqCst);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            if let Some(session) = app.session.as_mut() {
+                // Pump compositor events until the worker has flushed the index.
+                session.stop();
+                if session.finished() {
+                    app.session = None;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+                if close {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                }
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.centered_and_justified(|ui| ui.label("Завершаем работу…"));
+                });
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            } else {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
             return;
         }
         if a == SHOW {
@@ -340,6 +418,10 @@ pub fn background(
     app.settings = false;
     app.login_reveal = false;
     app.reveal = false;
+    app.confirm_logout = false;
+    app.recovery_open = false;
+    app.key_dialog = None;
+    app.recovery = Default::default();
     #[cfg(target_env = "gnu")]
     // SAFETY: glibc's thread-safe trim only releases unused heap pages.
     unsafe {
@@ -369,10 +451,16 @@ impl winit::application::ApplicationHandler<eframe::UserEvent> for Hidden<'_> {
     fn about_to_wait(&mut self, events: &winit::event_loop::ActiveEventLoop) {
         let app = &mut self.app;
         let mut show = false;
+        let mut budget = EventBudget::new();
         while let Some(u) = app.session.as_ref().and_then(|s| s.events.try_recv().ok()) {
             show |= matches!(u, Update::End(_) | Update::Verification(_));
             app.apply(u);
+            if budget.exhausted() {
+                wake();
+                break;
+            }
         }
+        app.request_visible_history();
         let a = ACTION.swap(0, SeqCst);
         self.quit = a == QUIT;
         if self.quit || show || a == SHOW || !AVAILABLE.load(SeqCst) {
@@ -382,4 +470,24 @@ impl winit::application::ApplicationHandler<eframe::UserEvent> for Hidden<'_> {
 }
 pub fn attach(ctx: &egui::Context) {
     *CONTEXT.lock().unwrap() = Some(ctx.clone());
+}
+
+#[test]
+fn tray_restores_maximized_and_normal_bounds() {
+    let mut geometry = Geometry::default();
+    let rect = egui::Rect::from_min_size(egui::pos2(45., 95.), egui::vec2(1210., 830.));
+    let mut view = egui::ViewportInfo {
+        outer_rect: Some(rect),
+        inner_rect: Some(rect),
+        maximized: Some(false),
+        ..Default::default()
+    };
+    geometry.capture(&view);
+    view.maximized = Some(true);
+    view.inner_rect = None;
+    geometry.capture(&view);
+    let b = geometry.builder();
+    assert_eq!(b.maximized, Some(true));
+    assert_eq!(b.position, Some(rect.min));
+    assert_eq!(b.inner_size, Some(rect.size()));
 }

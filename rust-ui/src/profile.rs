@@ -30,7 +30,11 @@ const UNAVAILABLE: &str = "Связка ключей недоступна. Пр�
 const NOT_FOUND: &str = "Сохранённый сеанс не найден.";
 const EXISTS: &str = "Профиль уже существует. Выберите «Продолжить сохранённый сеанс».";
 const DAMAGED: &str = "Не удалось открыть сохранённый профиль.";
-fn secrets(action: &str, input: Option<&str>) -> Result<Option<Zeroizing<String>>, &'static str> {
+fn secrets(
+    action: &str,
+    input: Option<&str>,
+    mut cancelled: impl FnMut() -> bool,
+) -> Result<Option<Zeroizing<String>>, &'static str> {
     let mut cmd = Command::new("/usr/bin/secret-tool");
     cmd.arg(action);
     if action == "store" {
@@ -60,6 +64,11 @@ fn secrets(action: &str, input: Option<&str>) -> Result<Option<Zeroizing<String>
     drop(child.stdin.take());
     let start = Instant::now();
     while child.try_wait().map_err(|_| UNAVAILABLE)?.is_none() {
+        if cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Открытие профиля отменено.");
+        }
         if start.elapsed() > Duration::from_secs(60) {
             let _ = child.kill();
             let _ = child.wait();
@@ -94,8 +103,19 @@ fn random_key() -> Option<Zeroizing<String>> {
         bytes.iter().map(|b| format!("{b:02x}")).collect(),
     ))
 }
+pub fn has_store() -> bool {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .is_some_and(|home| {
+            home.is_absolute()
+                && home
+                    .join(".local/share/tmtx-rust-preview/store")
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.is_dir())
+        })
+}
 impl Profile {
-    pub fn open(mode: Mode) -> Result<Self, &'static str> {
+    pub fn open(mode: Mode, cancelled: impl FnMut() -> bool) -> Result<Self, &'static str> {
         let root = PathBuf::from(std::env::var_os("HOME").ok_or(DAMAGED)?)
             .join(".local/share/tmtx-rust-preview");
         if !root.is_absolute() {
@@ -121,7 +141,7 @@ impl Profile {
             if !db.symlink_metadata().map_err(|_| NOT_FOUND)?.is_dir() {
                 return Err(DAMAGED);
             }
-            let raw = secrets("lookup", None)?.ok_or(NOT_FOUND)?;
+            let raw = secrets("lookup", None, cancelled)?.ok_or(NOT_FOUND)?;
             let (key, url, session): (String, String, MatrixSession) =
                 serde_json::from_str(&raw).map_err(|_| DAMAGED)?;
             if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -129,7 +149,9 @@ impl Profile {
             }
             (Zeroizing::new(key), Some((url, session)))
         } else {
-            if db.try_exists().map_err(|_| DAMAGED)? || secrets("lookup", None)?.is_some() {
+            if db.try_exists().map_err(|_| DAMAGED)?
+                || secrets("lookup", None, cancelled)?.is_some()
+            {
                 return Err(EXISTS);
             }
             let key = random_key().ok_or(DAMAGED)?;
@@ -150,12 +172,12 @@ impl Profile {
     }
     pub fn store(&mut self, url: &str, session: &MatrixSession) -> Option<()> {
         let text = Zeroizing::new(serde_json::to_string(&(&*self.key, url, session)).ok()?);
-        secrets("store", Some(&text)).ok()??;
+        secrets("store", Some(&text), || false).ok()??;
         self.disposable = false;
-        (secrets("lookup", None).ok()?? == text).then_some(())
+        (secrets("lookup", None, || false).ok()?? == text).then_some(())
     }
     pub fn clear(&self) -> Option<()> {
-        secrets("clear", None).ok()??;
+        secrets("clear", None, || false).ok()??;
         if self.db != self.root.join("store") {
             return None;
         }
