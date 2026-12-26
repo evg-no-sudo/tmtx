@@ -206,24 +206,21 @@ async fn notify() -> zbus::Result<()> {
 fn path() -> Option<std::path::PathBuf> {
     appearance::Appearance::path().map(|p| p.with_file_name("desktop"))
 }
-pub fn settings(ui: &mut egui::Ui) {
+pub fn settings(ui: &mut egui::Ui, colors: appearance::Colors) {
     let mut n = NOTIFY.load(SeqCst);
     let mut c = CLOSE.load(SeqCst);
-    let mut changed = ui
-        .checkbox(&mut n, "Уведомления в фоне без текста")
-        .changed();
+    let mut changed = settings::switch(ui, &mut n, "Уведомления в фоне", colors);
+    ui.weak("Без текста сообщения на экране.");
+    ui.add_space(12.);
     let available = AVAILABLE.load(SeqCst);
-    ui.horizontal(|ui| {
-        changed |= ui
-            .add_enabled(
-                available,
-                egui::Checkbox::new(&mut c, "При закрытии скрывать в трей"),
-            )
-            .changed();
-        if available && ui.button("Скрыть").clicked() {
-            action(HIDE)
-        }
-    });
+    changed |= ui
+        .add_enabled_ui(available, |ui| {
+            settings::switch(ui, &mut c, "При закрытии скрывать в трей", colors)
+        })
+        .inner;
+    if available && ui.button("Скрыть в трей").clicked() {
+        action(HIDE);
+    }
     if !available {
         ui.small("Системный трей недоступен");
     }

@@ -123,7 +123,12 @@ fn reaction_toggle_and_escape() {
     let mut s = Screen::new(1120., 820.);
     for expected in [1, 0] {
         s.right("Какой значок лучше видно в трее?");
-        s.left("Нравится");
+        assert!(!s.text.iter().any(|(t, _)| t == "Нравится"));
+        let reply = s.find("Ответить");
+        s.click(
+            pos2(reply.left() - 24., reply.center().y - 45.),
+            PointerButton::Primary,
+        );
         assert_eq!(s.app.rooms[0].reactions.len(), expected);
     }
     s.left("10:38");
@@ -706,12 +711,19 @@ fn connecting_does_not_overlay_device_controls_on_logout() {
         ..Default::default()
     };
     s.settle();
-    assert!(s.text.iter().any(|(t, _)| t == "Выйти"));
+    assert!(!s.text.iter().any(|(t, _)| t == "Выйти"));
+    s.left("Настройки");
+    assert!(s.bounds.contains_rect(s.find("Выйти")));
     assert!(!s.text.iter().any(|(t, _)| t == "Проверить устройство"));
     s.app
         .apply(Update::Identity("@test:example.org".into(), "TEST".into()));
     s.settle();
-    assert!(s.text.iter().any(|(t, _)| t == "Проверить устройство"));
+    assert!(!s.find("Выйти").intersects(s.find("Проверить устройство")));
+    s.left("Выйти");
+    s.find("Выйти из аккаунта?");
+    s.left("Отмена");
+    assert!(!s.app.stopping && !s.app.settings);
+    s.find("Синхронизируем чаты…");
 }
 
 #[test]
@@ -849,8 +861,35 @@ fn indexed_search_filters_and_rejects_late_answers() {
         }],
     ));
     screen.settle();
-    screen.find("тест истории");
-    screen.app.apply(Update::Removed(room, "$old".into()));
+    let before = screen.find("тест истории");
+    screen
+        .app
+        .apply(Update::Backfill(true, "Обработано страниц — 1".into()));
+    screen.settle();
+    assert_eq!(screen.find("тест истории"), before);
+    std::thread::sleep(std::time::Duration::from_millis(240));
+    screen
+        .app
+        .apply(Update::Backfill(true, "Обработано страниц — 2".into()));
+    screen.settle();
+    assert_eq!(screen.find("тест истории"), before);
+    let Command::Find(refresh, _, _) = commands.try_recv().unwrap() else {
+        panic!()
+    };
+    assert_ne!(refresh, new);
+    screen
+        .app
+        .apply(Update::Removed(room.clone(), "$old".into()));
+    screen.app.apply(Update::Hits(
+        refresh,
+        vec![search::Hit {
+            room,
+            event: "$old".into(),
+            sender: "a".into(),
+            body: "тест истории".into(),
+            time: String::new(),
+        }],
+    ));
     screen.settle();
     assert!(!screen.text.iter().any(|(t, _)| t.contains("тест истории")));
 }
@@ -1508,4 +1547,270 @@ fn full_queue_keeps_draft_and_allows_logout_retry() {
     }
     s.left("Выйти из аккаунта");
     assert!(s.app.stopping && matches!(rx.try_recv(), Ok(Command::Logout)));
+}
+
+#[test]
+fn startup_waits_for_sync_before_showing_the_account_and_rooms() {
+    for (width, height, dark) in [(720., 480., false), (1000., 700., true)] {
+        let mut s = Screen::new(width, height);
+        let (session, _rx) = Session::fixture();
+        s.app = Preview {
+            session: Some(session),
+            ..Default::default()
+        };
+        s.app.appearance.dark = dark;
+        s.settle();
+        s.find("Подключаемся к Matrix…");
+        s.app.resume_pending = true;
+        s.settle();
+        s.find("Открываем сохранённый сеанс…");
+        s.app.apply(Update::Identity(
+            "@test:example.org".into(),
+            "DEVICE".into(),
+        ));
+        s.app.apply(Update::Room(
+            "!room:example.org".parse().unwrap(),
+            "Комната".into(),
+        ));
+        s.settle();
+        let label = s.find("Синхронизируем чаты…");
+        assert!((label.center().x - width / 2.).abs() < 4.);
+        assert!(s.bounds.contains_rect(s.find("Настройки")));
+        assert!(s.find("TMTX").bottom() < label.top());
+        for hidden in [
+            "Выйти",
+            "Проверить устройство",
+            "Восстановить",
+            "@test:example.org",
+            "Комната",
+        ] {
+            assert!(!s.text.iter().any(|(t, _)| t == hidden));
+        }
+        s.app.apply(Update::Online(true));
+        s.settle();
+        s.find("Комната");
+        s.find("Проверить устройство");
+        assert!(!s.text.iter().any(|(t, _)| t == "Синхронизируем чаты…"));
+    }
+}
+
+#[test]
+fn offline_and_empty_sessions_keep_settings_and_account_access() {
+    let mut s = Screen::new(900., 620.);
+    let (session, _rx) = Session::fixture();
+    s.app = Preview {
+        session: Some(session),
+        ..Default::default()
+    };
+    s.app.apply(Update::Identity(
+        "@test:example.org".into(),
+        "DEVICE".into(),
+    ));
+    s.app.apply(Update::Online(false));
+    s.settle();
+    s.find("Нет связи. Повторяем подключение…");
+    s.left("Настройки");
+    s.find("Выйти");
+    s.app.settings = false;
+    s.app.apply(Update::Online(true));
+    s.settle();
+    s.find("Нет доступных зашифрованных комнат");
+    s.left("Настройки");
+    s.left("Восстановить");
+    assert!(s.app.recovery_open);
+}
+
+#[test]
+fn full_download_continues_through_empty_pages_and_preserves_position() {
+    let mut s = Screen::new(1150., 740.);
+    let (session, mut rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.backup_ready = true;
+    let r = &mut s.app.rooms[0];
+    r.keys_checked = Some(true);
+    r.at_start = false;
+    r.earlier = Some("0".into());
+    let id = r.id.clone().unwrap();
+    let mut m = r.messages[0].clone();
+    let mut msg = |i: usize| {
+        m.id = format!("$m{i}");
+        m.body = format!("Строка {i}");
+        m.clone()
+    };
+    r.messages = (10000..20000).map(&mut msg).collect();
+    s.settle();
+    s.find("Строка 19999");
+    assert!(
+        s.text
+            .iter()
+            .filter(|(t, _)| t.starts_with("Строка "))
+            .count()
+            < 60
+    );
+    s.left("Вся история");
+    s.left("Пауза");
+    assert!(matches!(rx.try_recv(),Ok(Command::History(_,Page::Prepend(Some(t)))) if t=="0"));
+    s.app.apply(Update::History(
+        id.clone(),
+        Page::Prepend(Some("0".into())),
+        Some("1".into()),
+        vec![],
+    ));
+    s.settle();
+    assert!(rx.try_recv().is_err());
+    s.left("Продолжить");
+    for i in 1..=6 {
+        assert!(
+            matches!(rx.try_recv(),Ok(Command::History(_,Page::Prepend(Some(t)))) if t==i.to_string())
+        );
+        s.app.apply(Update::History(
+            id.clone(),
+            Page::Prepend(Some(i.to_string())),
+            Some((i + 1).to_string()),
+            vec![],
+        ));
+        s.settle();
+    }
+    s.ctx
+        .memory_mut(|mem| mem.data.insert_temp("jump".into(), 1500usize));
+    s.settle();
+    let y = s.find("Строка 11500").center().y;
+    assert!((90. ..690.).contains(&y), "{y}");
+    assert!(matches!(rx.try_recv(),Ok(Command::History(_,Page::Prepend(Some(t)))) if t=="7"));
+    s.app.apply(Update::History(
+        id.clone(),
+        Page::Prepend(Some("7".into())),
+        None,
+        (9900..=10000)
+            .map(|i| Update::Text(id.clone(), msg(i)))
+            .collect(),
+    ));
+    s.settle();
+    let r = &s.app.rooms[0];
+    assert!(r.at_start && !r.downloading() && r.archive.is_none() && rx.try_recv().is_err());
+    assert_eq!(r.messages.len(), 10100);
+    let after = s.find("Строка 11500").center().y;
+    assert!((after - y).abs() < 2., "before {y}, after {after}");
+    s.left("К началу");
+    s.find("Строка 9900");
+    s.left("Вниз");
+    s.find("Строка 19999");
+}
+
+#[test]
+fn full_download_retries_same_cursor_after_cycle_or_failure() {
+    let mut r = Room::default();
+    r.start_download();
+    r.load_page(Page::Prepend(None), Some("a".into()), vec![]);
+    r.load_page(Page::Prepend(Some("a".into())), Some("b".into()), vec![]);
+    r.load_page(Page::Prepend(Some("b".into())), Some("a".into()), vec![]);
+    assert!(!r.at_start && !r.downloading());
+    assert_eq!(r.earlier.as_deref(), Some("b"));
+    r.start_download();
+    assert!(r.downloading());
+    r.load_page(Page::Prepend(Some("b".into())), None, vec![]);
+    assert!(r.at_start && !r.downloading());
+}
+
+#[test]
+fn new_chat_and_room_wait_for_confirmation() {
+    use network::create::Start;
+    let mut s = Screen::new(1000., 700.);
+    let (session, mut rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.backup_ready = true;
+    s.settle();
+    s.click(pos2(345., 27.), PointerButton::Primary);
+    s.find("Новый чат");
+    s.frame(vec![Event::Text("@bob:example.org".into())]);
+    s.settle();
+    s.left("bob");
+    s.find("Начать чат");
+    assert!(rx.try_recv().is_err());
+    s.left("Назад");
+    s.left("Создать комнату");
+    s.find("Участники комнаты");
+    s.left("Далее");
+    s.left("Название комнаты");
+    s.frame(vec![Event::Text("Пример".into())]);
+    s.settle();
+    s.left("Далее");
+    s.left("Открытая");
+    s.find("Показывать в каталоге сервера");
+    s.left("По приглашению");
+    assert!(rx.try_recv().is_err());
+    s.left("Создать");
+    assert!(
+        matches!(rx.try_recv(),Ok(Command::Start(Start::Group(g))) if g.name=="Пример" && !g.public && !g.listed && g.invite.is_empty())
+    );
+}
+
+#[test]
+fn photo_gallery_zoom_save_and_close_while_switching() {
+    for dark in [false, true] {
+        let mut s = Screen::new(1000., 700.);
+        let (session, mut rx) = Session::fixture();
+        s.app.session = Some(session);
+        s.app.online = true;
+        s.app.backup_ready = true;
+        s.app.appearance.dark = dark;
+        let r = &mut s.app.rooms[0];
+        let id = r.id.clone().unwrap();
+        for m in &mut r.messages {
+            m.media = Some(Box::new(network::Media {
+                name: "test.png".into(),
+                image: true,
+                size: None,
+                source: matrix_sdk::ruma::events::room::MediaSource::Plain(
+                    "mxc://example.org/demo".into(),
+                ),
+            }));
+        }
+        s.app.media.test_viewer(&s.ctx, id.clone(), "$demo1".into());
+        s.settle();
+        s.find("2 из 3");
+        s.click(pos2(563., 669.), PointerButton::Primary);
+        s.find("125%");
+        s.click(pos2(500., 669.), PointerButton::Primary);
+        s.find("100%");
+        s.click(pos2(968., 350.), PointerButton::Primary);
+        assert!(
+            matches!(rx.try_recv(),Ok(Command::Job(_,network::Job::Download(e,_))) if e=="$demo2")
+        );
+        s.click(pos2(968., 32.), PointerButton::Primary);
+        s.app.media.data(id.clone(), "$demo2".into(), vec![]);
+        s.settle();
+        assert!(!s.app.media.viewing() && !s.app.media.busy());
+        s.app.media.test_viewer(&s.ctx, id, "$demo1".into());
+        s.settle();
+        s.click(pos2(876., 32.), PointerButton::Primary);
+        s.find("Сохранить файл");
+        assert!(!s.app.media.viewing());
+    }
+}
+
+#[test]
+fn expanded_reactions_and_details_fit_small_window() {
+    let mut s = Screen::new(720., 480.);
+    let (session, _rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.backup_ready = true;
+    s.app.rooms[0].rights.own = true;
+    s.app.rooms[0].rights.pin = true;
+    s.settle();
+    s.right("Мне нравится бирюзовый. А тебе?");
+    let r = s.find("Ответить");
+    s.click(
+        pos2(r.left() - 24. + 7. * 34., r.center().y - 45.),
+        PointerButton::Primary,
+    );
+    let details = s.find("Прочтения и реакции");
+    assert!(s.bounds.contains_rect(details));
+    assert!(!s.text.iter().any(|(t, _)| t == "Нравится"));
+    s.left("Прочтения и реакции");
+    s.left("Назад");
+    s.find("Ответить");
 }

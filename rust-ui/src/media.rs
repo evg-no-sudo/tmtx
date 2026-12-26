@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod viewer;
 use super::*;
 use network::Job;
 use std::{
@@ -30,6 +31,7 @@ struct Viewer {
     bytes: Vec<u8>,
     name: String,
     zoom: f32,
+    pan: egui::Vec2,
     full: bool,
 }
 struct Prepared {
@@ -155,6 +157,9 @@ impl Gallery {
         self.request
             .as_ref()
             .is_some_and(|load| load.goal != Goal::Inline)
+    }
+    pub fn viewing(&self) -> bool {
+        self.viewer.is_some()
     }
     pub fn busy(&self) -> bool {
         self.request.is_some() || self.decode.is_some()
@@ -301,7 +306,13 @@ impl Gallery {
             let _ = tx.send((ok, clipboard));
         });
     }
-    pub fn show(&mut self, ctx: &egui::Context, notice: &mut String) {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        notice: &mut String,
+        rooms: &[Room],
+        session: Option<&Session>,
+    ) {
         self.texture_limit = ctx.input(|i| i.max_texture_side) as u32;
         if let Some(rx) = &self.copying {
             match rx.try_recv() {
@@ -352,7 +363,8 @@ impl Gallery {
                                 bytes,
                                 name: load.name,
                                 zoom: 1.,
-                                full: false,
+                                pan: egui::Vec2::ZERO,
+                                full: self.viewer.as_ref().is_some_and(|v| v.full),
                             });
                         } else if let Some(pixels) = pixels {
                             self.copy(&Arc::new(pixels), notice);
@@ -366,70 +378,7 @@ impl Gallery {
                 Err(_) => ctx.request_repaint_after(std::time::Duration::from_millis(32)),
             }
         }
-        if let Some(mut view) = self.viewer.take() {
-            let mut close = false;
-            let mut save = false;
-            let modal = egui::Modal::new("picture".into()).show(ctx, |ui| {
-                let size = ctx.screen_rect().size() - egui::vec2(50., 110.);
-                ui.set_width(size.x);
-                ui.set_height(size.y + 44.);
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button("−").clicked() {
-                        view.zoom *= 0.8;
-                    }
-                    if ui.button("+").clicked() {
-                        view.zoom *= 1.25;
-                    }
-                    if ui.button("По размеру").clicked() {
-                        view.zoom = 1.;
-                    }
-                    if ui
-                        .button(if view.full {
-                            "В окно"
-                        } else {
-                            "На весь экран"
-                        })
-                        .clicked()
-                    {
-                        view.full = !view.full;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(view.full));
-                    }
-                    if ui.button("Копировать").clicked() {
-                        self.copy(&view.pixels, notice);
-                    }
-                    save = ui.button("Сохранить").clicked();
-                    close = ui.button("Закрыть").clicked();
-                });
-                view.zoom = (view.zoom * ctx.input(|i| i.zoom_delta())).clamp(0.1, 16.);
-                let native = view.texture.size_vec2();
-                let scale = (size.x / native.x).min(size.y / native.y).min(1.) * view.zoom;
-                egui::ScrollArea::both()
-                    .auto_shrink([false, false])
-                    .max_height(size.y)
-                    .min_scrolled_height(size.y)
-                    .show(ui, |ui| {
-                        let target = native * scale;
-                        let (_, r) = ui.allocate_space(size.max(target));
-                        let image = egui::Rect::from_center_size(r.center(), target);
-                        ui.painter().image(
-                            view.texture.id(),
-                            image,
-                            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-                            egui::Color32::WHITE,
-                        );
-                    });
-            });
-            if save || close || modal.should_close() {
-                if view.full {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
-                }
-                if save {
-                    self.save = Some((view.key, save_path(&view.name), view.bytes));
-                }
-            } else {
-                self.viewer = Some(view);
-            }
-        }
+        self.lightbox(ctx, rooms, session, notice);
         if let Some((_, path, data)) = &mut self.save {
             let mut close = false;
             let m = egui::Modal::new("save".into()).show(ctx, |ui| {
@@ -518,7 +467,7 @@ fn large_inline_decode_leaves_ui_free() {
     let start = std::time::Instant::now();
     while gallery.busy() {
         let _ = ctx.run(Default::default(), |ctx| {
-            gallery.show(ctx, &mut notice);
+            gallery.show(ctx, &mut notice, &[], None);
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.label("Открытый чат");
             });
@@ -544,5 +493,21 @@ impl Gallery {
             Default::default(),
         );
         self.loaded.insert((id, event), Picture { mini });
+    }
+    pub(super) fn test_viewer(&mut self, ctx: &egui::Context, id: Id, event: String) {
+        self.viewer = Some(Viewer {
+            key: (id, event),
+            texture: ctx.load_texture(
+                "fixture",
+                egui::ColorImage::filled([800, 600], egui::Color32::BLUE),
+                Default::default(),
+            ),
+            pixels: Arc::new(image::RgbaImage::new(800, 600)),
+            bytes: vec![0, 1, 2],
+            name: "test.png".into(),
+            zoom: 1.,
+            pan: egui::Vec2::ZERO,
+            full: false,
+        });
     }
 }

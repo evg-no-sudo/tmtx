@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod backfill;
+pub mod create;
 mod jobs;
 use crate::profile::{Mode, Profile};
 use crate::retry::Queue;
@@ -90,6 +91,8 @@ pub struct Upload {
     pub dimensions: Option<(u32, u32)>,
 }
 pub enum Command {
+    People(u64, String),
+    Start(create::Start),
     KeyFile(crate::key_file::Job),
     Find(u64, String, Vec<Id>),
     ClearIndex,
@@ -112,6 +115,8 @@ pub enum Command {
 }
 
 pub enum Update {
+    People(u64, create::Results),
+    Started(create::Started),
     KeyFile(crate::key_file::Outcome),
     BackupReady(bool),
     RetryKeys { changed: bool },
@@ -143,6 +148,7 @@ pub enum Update {
     Resolved(Id, String, Option<Box<Update>>),
     HistoryFailed(Id, &'static str),
     ReactionDone(Id, bool),
+    ReactionUsage(crate::profile::ReactionUsage),
     Reader(Id, String, String),
     Reaction(Id, String, String, String, String),
     Notice(&'static str),
@@ -551,6 +557,14 @@ async fn history(
         options.limit = 100u32.into();
         options.from = page.cursor().map(str::to_owned);
         let response = room.messages(options).await.ok()?;
+        if matches!(page, Page::Prepend(_))
+            && response
+                .end
+                .as_deref()
+                .is_some_and(|t| !t.is_empty() && (Some(t) == page.cursor() || t == response.start))
+        {
+            return None;
+        }
         let next = response
             .end
             .filter(|t| !t.is_empty() && Some(t.as_str()) != page.cursor() && t != &response.start);
@@ -847,6 +861,11 @@ async fn run(
     let drive = async {
         let (results, mut found) = channel::unbounded_channel();
         let index = crate::search::Worker::new(profile.as_ref(), results);
+        let dir = profile.as_ref().map(|p| p.db.as_path());
+        let mut usage = dir
+            .map(crate::profile::ReactionUsage::load)
+            .unwrap_or_default();
+        post(Update::ReactionUsage(usage));
         let post = &|u| {
             index.observe(&u);
             post(u);
@@ -894,6 +913,8 @@ async fn run(
             // Keep sync, send and logout responsive while fetching old keys or events.
             // A foreground page can run alongside hydration of another room.
             type Retrieval<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + 'a>>;
+            let mut directory: Option<Retrieval<'_>> = None;
+            let mut creating: Option<Retrieval<'_>> = None;
             let mut watching: Option<Retrieval<'_>> = None;
             let mut retry = None;
             let mut exhausted = false;
@@ -930,6 +951,8 @@ async fn run(
                             exhausted=true;
                         }
                         result = &mut sync => break result,
+                        ()=async {if let Some(job)=directory.as_mut(){job.await}}, if directory.is_some()=>{directory=None;},
+                        ()=async {if let Some(job)=creating.as_mut(){job.await}}, if creating.is_some()=>{creating=None;},
                         result=async {if let Some(job)=key_file.as_mut(){Some(job.await)}else{None}},if key_file.is_some()=>{
                             key_file=None;
                             if let Some(result)=result {
@@ -979,6 +1002,21 @@ async fn run(
                             let cmd=match cmd{Some(Command::Upload(id,files))=>Some(Command::Job(id,Job::Upload(files))),other=>other};
                             let (id, body, reply) = match cmd {
                                 Some(Command::Upload(..))=>unreachable!(),
+                                Some(Command::People(n,q))=>{
+                                    let client=&client;
+                                    directory=Some(Box::pin(async move {post(Update::People(n,create::people(client,q).await));}));
+                                    continue;
+                                }
+                                Some(Command::Start(request))=>{
+                                    if creating.is_none(){
+                                        let client=&client;
+                                        creating=Some(Box::pin(async move {
+                                            let outcome=timeout(Duration::from_secs(35),create::start(client,request)).await.unwrap_or(Err("Нет ответа сервера. Проверьте список чатов перед повтором."));
+                                            post(Update::Started(outcome));
+                                        }));
+                                    }
+                                    continue;
+                                }
                                 Some(Command::Find(n,q,rooms))=>{index.find(n,q,rooms);continue;}
                                 Some(Command::ClearIndex)=>{scan=None;auto=false;index.enable(false);index.clear();post(Update::Backfill(false,String::new()));continue;}
                                 Some(Command::AutoIndex(on))=>{auto=on; index.enable(on);scan=(on && !snapshot).then(start_scan);post(Update::Backfill(on,String::new()));continue;}
@@ -1050,7 +1088,15 @@ async fn run(
                                 }
                                 Some(Command::React(id,target,key,remove)) => {
                                     let result=timeout(Duration::from_secs(20),react(&client,&id,target,key,remove,&me)).await;
-                                    let ok=if let Ok(Some(update))=result {post(update);true} else {false};
+                                    let ok=if let Ok(Some(update))=result {
+                                        // Only a successful add counts. Sync echoes, history and removals do not.
+                                        if let Update::Reaction(_,_,_,key,_) = &update {
+                                            usage.record(key,dir);
+                                            post(Update::ReactionUsage(usage));
+                                        }
+                                        post(update);
+                                        true
+                                    } else {false};
                                     post(Update::ReactionDone(id,ok));
                                     continue;
                                 }
@@ -1331,7 +1377,18 @@ pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Upd
             };
             {
                 let (body, media) = match msg.content.msgtype {
-                    MessageType::Text(t) => (t.body, None),
+                    MessageType::Text(t) => {
+                        let body = if reply.is_some()
+                            && let Some((q, body)) = t.body.split_once("\n\n")
+                            && (q.starts_with("> <@") || q.starts_with("> * <@"))
+                            && q.lines().all(|l| l.starts_with("> "))
+                        {
+                            body.to_owned()
+                        } else {
+                            t.body
+                        };
+                        (body, None)
+                    }
                     MessageType::Image(t) => {
                         let name = t.filename.unwrap_or_else(|| t.body.clone());
                         let label = if t.body == name || t.body.is_empty() {

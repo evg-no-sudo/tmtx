@@ -62,51 +62,6 @@ pub enum Prompt {
     Forward(BTreeSet<String>, Option<Id>),
     Pin(String, bool),
 }
-pub fn menu(
-    ui: &mut egui::Ui,
-    room: &Room,
-    m: &Message,
-    me: &str,
-    prompt: &mut Option<Prompt>,
-    toggle: &mut Option<String>,
-) {
-    let single = || BTreeSet::from([m.id.clone()]);
-    if m.sender == me && m.media.is_none() && ui.button("Изменить").clicked() {
-        *prompt = Some(Prompt::Edit(m.id.clone(), room.body(m).into()));
-        ui.close();
-    }
-    ui.horizontal(|ui| {
-        if ui.button("Переслать").clicked() {
-            *prompt = Some(Prompt::Forward(single(), None));
-            ui.close();
-        }
-        if ui.button("Выбрать").clicked() {
-            *toggle = Some(m.id.clone());
-            ui.close();
-        }
-    });
-    ui.horizontal(|ui| {
-        if room.rights.pin {
-            let pinned = room.pins.contains(&m.id);
-            if ui
-                .button(if pinned {
-                    "Открепить"
-                } else {
-                    "Закрепить"
-                })
-                .clicked()
-            {
-                *prompt = Some(Prompt::Pin(m.id.clone(), !pinned));
-                ui.close();
-            }
-        }
-        if room.can_delete(m, me) && ui.button("Удалить").clicked() {
-            *prompt = Some(Prompt::Delete(single()));
-            ui.close();
-        }
-    });
-}
-
 pub fn bar(ui: &mut egui::Ui, room: &mut Room, me: &str, prompt: &mut Option<Prompt>) {
     let ids = room.selected.clone();
     let messages = room.selected_messages(&ids);

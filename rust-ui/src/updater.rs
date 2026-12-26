@@ -194,7 +194,7 @@ impl Updater {
             ctx.request_repaint();
         });
     }
-    pub fn show(&mut self, ctx: &egui::Context, settings: bool) {
+    pub fn poll(&mut self, ctx: &egui::Context) {
         if self.info.is_none() {
             self.info = Some(installed());
             if self.info.as_ref().is_some_and(Option::is_some)
@@ -203,9 +203,6 @@ impl Updater {
                 self.start(ctx.clone(), None);
             }
         }
-        let Some((target, current)) = self.info.get_or_insert_with(installed) else {
-            return;
-        };
         if let Some(rx) = &self.task {
             match rx.try_recv() {
                 Ok(state) => {
@@ -219,61 +216,56 @@ impl Updater {
                 _ => {}
             }
         }
-        if !settings
-            && matches!(
-                self.state,
-                State::Idle | State::Current | State::Checking | State::Error
-            )
-        {
+    }
+    pub fn available(&self) -> bool {
+        matches!(self.state, State::Available(_))
+    }
+    pub fn settings(&mut self, ui: &mut egui::Ui) {
+        let Some((target, current)) = self.info.as_ref().and_then(Option::as_ref) else {
+            ui.label("Проверка обновлений доступна в установленном пакете TMTX.");
             return;
-        }
+        };
+        ui.label(format!("Rust Preview {current} · {target}"));
         let mut action = None;
-        egui::TopBottomPanel::top("update").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(format!("Rust Preview {current} · {target}"));
-                match &self.state {
-                    State::Checking => {
-                        ui.label("Проверяем GitHub…");
-                    }
-                    State::Installing => {
-                        ui.label(
-                            "Загрузка и проверка подписи. Подтвердите установку в системном окне.",
-                        );
-                    }
-                    State::Updated => {
-                        ui.label("Установлено. Перезапустите TMTX.");
-                    }
-                    State::Available((v, size)) => {
-                        if ui
-                            .button(format!(
-                                "Скачать и установить {v} ({:.1} МБ)",
-                                *size as f64 / 1048576.
-                            ))
-                            .clicked()
-                        {
-                            action = Some(Some((v.clone(), *size)));
-                        }
-                        if ui.button("Позже").clicked() {
-                            self.state = State::Idle;
-                        }
-                    }
-                    state => {
-                        if ui.button("Проверить обновления").clicked() {
-                            action = Some(None);
-                        }
-                        ui.label(match state {
-                            State::Current => "Новых выпусков нет",
-                            State::Invalid => "Подпись недействительна. Установка заблокирована.",
-                            State::Cancelled => "Установка отменена или завершилась ошибкой.",
-                            State::Error => "Ошибка загрузки. Проверьте сеть и повторите попытку.",
-                            _ => "",
-                        });
-                    }
+        ui.vertical(|ui| match &self.state {
+            State::Checking => {
+                ui.label("Проверяем GitHub…");
+            }
+            State::Installing => {
+                ui.label("Загрузка и проверка подписи. Подтвердите установку в системном окне.");
+            }
+            State::Updated => {
+                ui.label("Установлено. Перезапустите TMTX.");
+            }
+            State::Available((v, size)) => {
+                if ui
+                    .button(format!(
+                        "Скачать и установить {v} ({:.1} МБ)",
+                        *size as f64 / 1048576.
+                    ))
+                    .clicked()
+                {
+                    action = Some(Some((v.clone(), *size)));
                 }
-            });
+                if ui.button("Позже").clicked() {
+                    self.state = State::Idle;
+                }
+            }
+            state => {
+                if ui.button("Проверить обновления").clicked() {
+                    action = Some(None);
+                }
+                ui.label(match state {
+                    State::Current => "Новых выпусков нет",
+                    State::Invalid => "Подпись недействительна. Установка заблокирована.",
+                    State::Cancelled => "Установка отменена или завершилась ошибкой.",
+                    State::Error => "Ошибка загрузки. Проверьте сеть и повторите попытку.",
+                    _ => "",
+                });
+            }
         });
         if let Some(c) = action {
-            self.start(ctx.clone(), c);
+            self.start(ui.ctx().clone(), c);
         }
     }
 }

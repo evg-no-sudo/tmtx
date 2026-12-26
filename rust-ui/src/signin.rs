@@ -93,7 +93,7 @@ impl Preview {
             },
             ctx.clone(),
         ));
-        self.status = "Открываем сохранённый сеанс…".into();
+        self.status.clear();
     }
 
     pub(super) fn login_mode(&self) -> Mode {
@@ -102,6 +102,101 @@ impl Preview {
         } else {
             Mode::Save
         }
+    }
+
+    fn settings_button(&mut self, ui: &mut egui::Ui) {
+        let rect = egui::Rect::from_min_size(
+            ui.max_rect().right_top() + vec2(-122., 14.),
+            vec2(108., 32.),
+        );
+        let button = egui::Button::new("Настройки")
+            .fill(self.appearance.colors().base)
+            .corner_radius(10);
+        if ui.put(rect, button).clicked() {
+            self.settings = true;
+        }
+        if self.updater.available() {
+            ui.painter()
+                .circle_filled(rect.right_top(), 4., self.appearance.colors().accent);
+        }
+    }
+
+    pub(super) fn session_screen(&mut self, ctx: &egui::Context) {
+        let c = self.appearance.colors();
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(c.wall))
+            .show(ctx, |ui| {
+                appearance::backdrop(ui, self.appearance);
+                if !self.stopping {
+                    self.settings_button(ui);
+                }
+                // Room events can arrive over many frames before the first sync completes.
+                let (message, loading) = if self.stopping {
+                    ("Завершаем сеанс…", true)
+                } else if self.online {
+                    ("Нет доступных зашифрованных комнат", false)
+                } else if !self.status.is_empty() {
+                    (self.status.as_str(), false)
+                } else if !self.me.is_empty() {
+                    ("Синхронизируем чаты…", true)
+                } else if self.resume_pending {
+                    ("Открываем сохранённый сеанс…", true)
+                } else {
+                    ("Подключаемся к Matrix…", true)
+                };
+
+                let center = ui.max_rect().center();
+                let painter = ui.painter();
+                painter.image(
+                    appearance::texture(ctx, true).id(),
+                    egui::Rect::from_center_size(center - vec2(0., 58.), vec2(86., 86.)),
+                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                    egui::Color32::WHITE,
+                );
+                painter.text(
+                    center + vec2(0., 10.),
+                    egui::Align2::CENTER_CENTER,
+                    "TMTX",
+                    appearance::semibold(28.),
+                    c.ink,
+                );
+                painter.text(
+                    center + vec2(0., 48.),
+                    egui::Align2::CENTER_CENTER,
+                    message,
+                    egui::FontId::proportional(15.),
+                    c.dim,
+                );
+
+                // An indeterminate indicator, since Matrix gives no total for initial sync.
+                if self.online && !self.stopping {
+                    let r = egui::Rect::from_center_size(center + vec2(0., 105.), vec2(166., 40.));
+                    if ui
+                        .put(
+                            r,
+                            egui::Button::new(RichText::new("Новый чат").color(c.button_text))
+                                .fill(c.button)
+                                .corner_radius(20),
+                        )
+                        .clicked()
+                    {
+                        self.create.open();
+                    }
+                } else if loading {
+                    let track =
+                        egui::Rect::from_center_size(center + vec2(0., 84.), vec2(176., 4.));
+                    painter.rect_filled(track, 2., c.accent.gamma_multiply(0.18));
+                    let (time, minimized) =
+                        ctx.input(|i| (i.time, i.viewport().minimized == Some(true)));
+                    let x = (time * 3.).sin() as f32 * 60.;
+                    let bar =
+                        egui::Rect::from_center_size(track.center() + vec2(x, 0.), vec2(56., 4.));
+                    painter.rect_filled(bar, 2., c.accent);
+                    if !minimized && !self.settings {
+                        ctx.request_repaint_after(std::time::Duration::from_millis(40));
+                    }
+                }
+            });
     }
 
     pub fn login(&mut self, ctx: &egui::Context) {
@@ -115,8 +210,7 @@ impl Preview {
                 + if self.login_options {58.}else{0.}
                 + if self.resume_pending {30.}else{0.}
                 + if self.status.is_empty(){0.}else{54.};
-            let settings=egui::Rect::from_min_size(egui::pos2(ui.max_rect().right()-122.,14.),vec2(108.,32.));
-            if ui.put(settings,egui::Button::new("Настройки").fill(c.base).corner_radius(10)).clicked(){self.settings=true;}
+            self.settings_button(ui);
             let bounds=egui::Rect::from_center_size(ui.max_rect().center(),vec2(w,h.min(ui.max_rect().height())));
             ui.scope_builder(egui::UiBuilder::new().max_rect(bounds),|ui|{
                 egui::ScrollArea::vertical().auto_shrink([false,true]).show(ui,|ui|{
@@ -140,7 +234,7 @@ impl Preview {
                             if ready && (clicked||(field.lost_focus()&&ui.input(|i|i.key_pressed(egui::Key::Enter)))){
                                 self.login_reveal=false;
                                 self.session=Some(Session::start(Login{mode:self.login_mode(),server:self.server.clone(),user:self.user.clone(),password:std::mem::take(&mut self.password)},ctx.clone()));
-                                self.status="Подключение…".into();
+                                self.status.clear();
                             }
                             if !self.status.is_empty(){ui.colored_label(c.warning,&self.status);}
                             if self.resume_pending && self.session.is_none() && ui.link("Продолжить сохранённый сеанс").clicked(){

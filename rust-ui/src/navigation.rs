@@ -53,110 +53,6 @@ impl Navigation {
     }
 }
 impl Preview {
-    pub fn preferences(&mut self, ctx: &egui::Context) {
-        if !self.settings {
-            return;
-        };
-        let mut open = true;
-        egui::Window::new("Настройки")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .default_width(360.)
-            .vscroll(true)
-            .max_height((ctx.screen_rect().height() - 85.).max(200.))
-            .anchor(Align2::CENTER_CENTER, vec2(0., 0.))
-            .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing.y = 6.;
-                if self.session.is_some() && self.backup_ready {
-                    ui.heading("Учётная запись");
-                    ui.horizontal_wrapped(|ui| self.account_controls(ui));
-                    ui.separator();
-                }
-                let prefs=&mut self.appearance;
-                if let Some(session) = &self.session {
-                    ui.heading("Ключи комнат");
-                    ui.horizontal(|ui|{
-                        for (export,title) in [(false,"Импорт ключей"),(true,"Экспорт ключей")] {
-                            if ui.add_enabled(!self.stopping && !self.key_busy && !self.unlocking,egui::Button::new(title)).clicked(){
-                                self.key_dialog=Some(key_file::Dialog::new(export));
-                                self.settings=false;
-                            }
-                        }
-                    });
-                    ui.separator();
-                    let mut auto = self.auto_index;
-                    if ui.checkbox(&mut auto, "Индексировать историю в фоне").changed()
-                        && session.request(Command::AutoIndex(auto))
-                    {
-                        self.auto_index = auto;
-                    }
-                    if !self.index_status.is_empty() {
-                        ui.small(&self.index_status);
-                    }
-                    if ui
-                        .button("Очистить поисковый индекс")
-                        .on_hover_text(
-                            "Фоновый обход остановится. Новые и открытые сообщения будут добавлены снова",
-                        )
-                        .clicked()
-                        && session.request(Command::ClearIndex)
-                    {
-                        self.search.invalidate();
-                    }
-                }
-                desktop::settings(ui);
-                ui.horizontal(|ui| {
-                    ui.heading("Оформление");
-                    if ui.button("Готово").clicked() {
-                        self.settings = false;
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut prefs.dark, false, "Светлая");
-                    ui.selectable_value(&mut prefs.dark, true, "Тёмная");
-                });
-                for (i, name) in ["Лагуна", "Аврора", "Графит"].into_iter().enumerate()
-                {
-                    ui.horizontal(|ui| {
-                        let palette = i as u8;
-                        let c = appearance::Appearance { palette, ..*prefs }.colors();
-                        let (r, _) = ui.allocate_exact_size(vec2(53., 22.), Sense::hover());
-                        for (i, col) in [c.wall, c.sent, c.button].into_iter().enumerate() {
-                            ui.painter().circle_filled(
-                                r.left_center() + vec2(10. + 16. * i as f32, 0.),
-                                10.,
-                                col,
-                            );
-                        }
-                        ui.radio_value(&mut prefs.palette, palette, name);
-                    });
-                }
-                ui.horizontal(|ui| {
-                    ui.label("Насыщенность");
-                    ui.add(
-                        egui::Slider::new(&mut prefs.intensity, 0..=4)
-                            .show_value(false)
-                            .step_by(1.),
-                    );
-                    ui.label(
-                        ["Мягкая", "Лёгкая", "Обычная", "Яркая", "Глубокая"]
-                            [prefs.intensity as usize],
-                    );
-                });
-                ui.checkbox(&mut prefs.gradient, "Градиент фона");
-                ui.checkbox(&mut prefs.pattern, "Узор в чате");
-                ui.checkbox(&mut prefs.compact, "Только значки в боковой панели");
-                if self.save_failed {
-                    ui.colored_label(prefs.colors().warning, "Не удалось сохранить настройки.");
-                }
-                ui.separator();
-                if ui.button("Сбросить оформление").clicked() {
-                    *prefs = Default::default();
-                }
-            });
-        self.settings &= open && !ctx.input(|i| i.key_pressed(egui::Key::Escape));
-    }
     pub(super) fn chat_order(&self) -> Vec<usize> {
         let mut order: Vec<_> = (0..self.rooms.len())
             .filter(|&i| self.nav.includes(&self.rooms[i]))
@@ -254,6 +150,13 @@ impl Preview {
                         22.,
                         col,
                     );
+                    if idx == 6 && self.updater.available() {
+                        ui.painter().circle_filled(
+                            r.center() + vec2(12., if show { -19. } else { -10. }),
+                            4.,
+                            c.accent,
+                        );
+                    }
                     if show {
                         ui.painter().text(
                             r.center() + vec2(0., 13.),
@@ -300,12 +203,18 @@ impl Preview {
                         if wide {
                             ui.label(RichText::new("Чаты").font(appearance::semibold(22.)));
                         }
-                        ui.add_sized(
-                            [ui.available_width(), 36.],
+                        let can_create = self.session.is_some() && self.online;
+                        let reserve = if can_create { 44. } else { 0. };
+                        let spaces = ui.add_sized(
+                            [ui.available_width() - reserve, 36.],
                             egui::Button::new(RichText::new(title).size(12.).color(c.dim))
                                 .truncate()
                                 .frame(false),
-                        )
+                        );
+                        if can_create && create::pencil(ui, c) {
+                            self.create.open();
+                        }
+                        spaces
                     })
                     .inner;
                 icon(ui, 13, res.rect.right_center() - vec2(9., 0.), 17., c.dim);
@@ -370,7 +279,7 @@ impl Preview {
                 }
                 ui.add_space(1.);
                 egui::ScrollArea::vertical()
-                    .id_salt("room-list")
+                    .id_salt(("room-list", !self.query.trim().is_empty()))
                     .show(ui, |ui| {
                         if self.query.trim().is_empty() {
                             self.search.dismiss();
@@ -506,11 +415,7 @@ impl Preview {
                                     } else {
                                         ("Нет сообщений".into(), c.dim)
                                     };
-                                    ui.add(
-                                        egui::Label::new(RichText::new(line).color(col).size(13.))
-                                            .truncate()
-                                            .selectable(false),
-                                    );
+                                    emoji::label(ui, &line, 13., col, emoji::Kind::Preview);
                                 }
                                 let res = res.on_hover_cursor(egui::CursorIcon::PointingHand);
                                 if res.clicked() {

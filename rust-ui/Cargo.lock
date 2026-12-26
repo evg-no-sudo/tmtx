@@ -4819,6 +4819,7 @@ dependencies = [
  "rustls",
  "tempfile",
  "tokio",
+ "unicode-segmentation",
  "url",
  "winit",
  "zbus",

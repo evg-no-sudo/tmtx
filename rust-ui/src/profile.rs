@@ -191,3 +191,55 @@ impl Drop for Profile {
         }
     }
 }
+
+// Only aggregate counts in atlas order, local to this profile. Temporary sessions
+// never get a directory. Discarding the profile also discards its preferences.
+#[derive(Clone, Copy, Default)]
+pub struct ReactionUsage([u32; crate::REACTIONS.len()]);
+
+impl ReactionUsage {
+    pub fn load(dir: &std::path::Path) -> Self {
+        File::open(dir.join("reaction-counts-v1"))
+            .ok()
+            .and_then(|f| serde_json::from_reader(f.take(256)).ok())
+            .map(Self)
+            .unwrap_or_default()
+    }
+
+    pub fn record(&mut self, key: &str, dir: Option<&std::path::Path>) {
+        let Some(i) = crate::reaction_index(key) else {
+            return;
+        };
+        self.0[i] = self.0[i].saturating_add(1);
+        // A preferences write failure must not turn a successful send into an error.
+        if let Some(dir) = dir
+            && let Ok(mut f) = tempfile::NamedTempFile::new_in(dir)
+            && serde_json::to_writer(&mut f, &self.0).is_ok()
+        {
+            let _ = f.persist(dir.join("reaction-counts-v1"));
+        }
+    }
+
+    pub fn order(&self) -> [usize; crate::REACTIONS.len()] {
+        let mut order = std::array::from_fn(|i| i);
+        order.sort_by_key(|&i| std::cmp::Reverse(self.0[i]));
+        order
+    }
+}
+
+#[test]
+fn reaction_frequency_is_local_and_survives_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut usage = ReactionUsage::default();
+    usage.record("🔥", None);
+    assert_eq!(usage.order()[0], 2);
+    assert_eq!(ReactionUsage::load(dir.path()).order()[0], 0);
+    let mut saved = ReactionUsage::default();
+    for key in ["👏", "🚀", "🚀", "unknown"] {
+        saved.record(key, Some(dir.path()));
+    }
+    assert_eq!(
+        &ReactionUsage::load(dir.path()).order()[..4],
+        &[14, 6, 0, 1]
+    );
+}

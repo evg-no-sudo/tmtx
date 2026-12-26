@@ -458,6 +458,7 @@ pub struct Search {
     hits: Vec<Hit>,
     failed: bool,
     pending: bool,
+    ready: bool,
     due: Option<std::time::Instant>,
 }
 impl Search {
@@ -466,7 +467,48 @@ impl Search {
             self.invalidate();
         }
     }
+    // Keep the last complete page until its replacement arrives. Coalesce
+    // invalidations without postponing the deadline on a busy sync stream.
+    pub fn refresh(&mut self) {
+        if self.last.is_some() && self.due.is_none() {
+            self.due = Some(std::time::Instant::now() + std::time::Duration::from_millis(220));
+        }
+    }
+    pub fn observe(&mut self, update: &Update) {
+        if self.last.is_none() {
+            return;
+        }
+        match update {
+            Update::History(_, _, _, items) | Update::Refill(_, _, items) => {
+                for item in items {
+                    self.observe(item);
+                }
+            }
+            Update::Resolved(_, _, Some(item)) => self.observe(item),
+            Update::Removed(room, event) | Update::Edited(room, event, ..) => {
+                // A reply already in flight may still contain the original body.
+                self.hits
+                    .retain(|hit| &hit.room != room || &hit.event != event);
+                if self.pending {
+                    self.serial += 1;
+                    self.pending = false;
+                }
+                self.refresh();
+            }
+            Update::Left(room) => {
+                self.hits.retain(|h| &h.room != room);
+                if self.pending {
+                    self.serial += 1;
+                    self.pending = false;
+                }
+                self.refresh();
+            }
+            Update::Text(..) | Update::Sent(..) | Update::Backfill(..) => self.refresh(),
+            _ => {}
+        }
+    }
     pub fn invalidate(&mut self) {
+        self.ready = false;
         self.due = None;
         self.last = None;
         self.serial += 1;
@@ -478,7 +520,8 @@ impl Search {
         self.failed = true;
     }
     pub fn results(&mut self, n: u64, h: Vec<Hit>) {
-        if n == self.serial {
+        if n == self.serial && self.pending {
+            self.ready = true;
             self.hits = h;
             self.pending = false
         }
@@ -518,20 +561,26 @@ impl Preview {
             .collect::<Vec<_>>();
         let key = (self.query.trim().to_lowercase(), rooms);
         if s.last.as_ref() != Some(&key) {
+            // Keep only matches that are still valid while refining a query.
+            let mut retained = std::mem::take(&mut s.hits);
+            retained.retain(|h| key.1.contains(&h.room) && h.body.to_lowercase().contains(&key.0));
             s.invalidate();
+            s.hits = retained;
             s.last = Some(key.clone());
-            s.due = Some(std::time::Instant::now() + std::time::Duration::from_millis(220));
+            s.refresh();
         }
-        if let Some(t) = s.due {
+        if !s.pending
+            && let Some(t) = s.due
+        {
             if t > std::time::Instant::now() {
                 ui.ctx()
                     .request_repaint_after(t.saturating_duration_since(std::time::Instant::now()));
-            } else if self
-                .session
-                .as_ref()
-                .unwrap()
-                .request(Command::Find(s.serial, key.0, key.1))
-            {
+            } else if self.session.as_ref().unwrap().request(Command::Find(
+                s.serial + 1,
+                key.0,
+                key.1,
+            )) {
+                s.serial += 1;
                 s.due = None;
                 s.pending = true;
             } else {
@@ -539,12 +588,13 @@ impl Preview {
                     .request_repaint_after(std::time::Duration::from_millis(100));
             }
         }
-        if s.pending || s.due.is_some() {
-            ui.label("Поиск…");
-            return;
-        }
         if s.hits.is_empty() {
-            ui.label("Совпадений нет");
+            ui.label(if s.ready {
+                "Совпадений нет"
+            } else {
+                "Поиск…"
+            });
+            return;
         }
         if s.hits.len() == 100 {
             ui.label("Первые 100 результатов");
@@ -561,14 +611,20 @@ impl Preview {
             ui.colored_label(color, &r.title);
             ui.small(format!("{} {}", h.sender, h.time));
             if let Some(j) = r.visible().iter().position(|m| m.id == h.event) {
-                if ui.link(&h.body).clicked() {
+                if emoji::label(ui, &h.body, 14., color, emoji::Kind::Link).clicked() {
                     self.current = i;
                     self.query.clear();
                     ui.memory_mut(|m| m.data.insert_temp("jump".into(), j));
                     break;
                 }
             } else {
-                ui.add(egui::Label::new(&h.body).wrap().selectable(true));
+                emoji::label(
+                    ui,
+                    &h.body,
+                    14.,
+                    ui.visuals().text_color(),
+                    emoji::Kind::Body,
+                );
                 if ui
                     .add_enabled(
                         self.online
