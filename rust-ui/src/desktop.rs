@@ -334,6 +334,7 @@ impl Geometry {
 pub struct Window {
     pub app: Rc<RefCell<Preview>>,
     pub quitting: bool,
+    pub frame_dark: Option<bool>,
     pub maximize: bool,
 }
 impl eframe::App for Window {
@@ -398,6 +399,14 @@ impl eframe::App for Window {
             return;
         }
         app.show(ctx);
+        if self.frame_dark != Some(app.appearance.dark) {
+            self.frame_dark = Some(app.appearance.dark);
+            ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(if app.appearance.dark {
+                egui::SystemTheme::Dark
+            } else {
+                egui::SystemTheme::Light
+            }));
+        }
     }
 }
 // Destroy the native window while hidden. Wayland cannot unminimize a winit window.

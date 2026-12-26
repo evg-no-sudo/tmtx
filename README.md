@@ -2,9 +2,9 @@
 
 ## Rust Preview
 
-Новая разработка ведётся на Rust. [Скачать Rust Preview 0.1.0-20](https://github.com/evg-no-sudo/tmtx/releases/tag/rust-v0.1.0-20) для Arch, CachyOS, Mint 22 и Mint 27. Перед входом прочитайте [ограничения и инструкцию](rust-ui/README.md). Клиент устанавливается отдельно от Qt.
+Новая разработка ведётся на Rust. [Скачать Rust Preview 0.1.0-21](https://github.com/evg-no-sudo/tmtx/releases/tag/rust-v0.1.0-21) для Arch, CachyOS, Mint 22 и Mint 27. Перед входом прочитайте [ограничения и инструкцию](rust-ui/README.md). Клиент устанавливается отдельно от Qt.
 
-Из корня репозитория запустите `bash build-rust.sh`, затем `bash package-rust-mint.sh 20` или `bash package-rust-arch.sh 20`. Нужны актуальная стабильная версия Rust, Python 3, binutils, компилятор для нативных зависимостей, GnuPG, `gdk-pixbuf-thumbnailer` с модулем SVG (librsvg), инструменты вашей системы для создания пакетов и desktop-file-utils для Mint. Это тестовая сборка в профиле dev. Результаты находятся в `release/rust/`.
+Из корня репозитория запустите `bash build-rust.sh`, затем `bash package-rust-mint.sh 21` или `bash package-rust-arch.sh 21`. Нужны актуальная стабильная версия Rust, Python 3, binutils, компилятор для нативных зависимостей, GnuPG, `gdk-pixbuf-thumbnailer` с модулем SVG (librsvg), инструменты вашей системы для создания пакетов и desktop-file-utils для Mint. Это тестовая сборка в профиле dev. Результаты находятся в `release/rust/`.
 
 ## Основной выпуск Qt
 

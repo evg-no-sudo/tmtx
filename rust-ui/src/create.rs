@@ -60,7 +60,14 @@ impl Dialog {
         self.due = None;
         self.error = None;
     }
-    fn people(&mut self, ui: &mut Ui, session: &Session, me: &str, c: Colors) {
+    fn people(
+        &mut self,
+        ui: &mut Ui,
+        session: &Session,
+        avatars: &mut avatars::Cache,
+        me: &str,
+        c: Colors,
+    ) {
         let members = self.step == Step::Members;
         if !members && row(ui, 3, "Создать комнату", false, c) {
             self.reset_query();
@@ -117,6 +124,7 @@ impl Dialog {
             .max_height(176.)
             .show(ui, |ui| {
                 let exact = exact.map(|id| Person {
+                    photo: None,
                     name: id.localpart().to_owned(),
                     id,
                 });
@@ -127,7 +135,15 @@ impl Dialog {
                     if active || b.hovered() {
                         ui.painter().rect_filled(r, 10., c.selected);
                     }
-                    appearance::avatar(ui, r.left_center() + vec2(23., 0.), &p.name, false);
+                    let at = r.left_center() + vec2(23., 0.);
+                    // Only use URLs returned by the directory, never probe typed IDs.
+                    let source = p
+                        .photo
+                        .as_ref()
+                        .map(|photo| avatars::Source::User(p.id.clone(), Some(photo.clone())));
+                    if !avatars.paint(ui, at, source, Some(session)) {
+                        appearance::avatar(ui, at, &p.name, false);
+                    }
                     let text = r.shrink2(vec2(52., 3.));
                     ui.scope_builder(egui::UiBuilder::new().max_rect(text), |ui| {
                         ui.spacing_mut().item_spacing.y = 1.;
@@ -181,12 +197,20 @@ impl Dialog {
         self.busy = session.request(Command::Start(request));
         self.error = (!self.busy).then_some("Очередь занята. Повторите попытку.");
     }
-    fn show(&mut self, ctx: &egui::Context, session: &Session, me: &str, c: Colors, online: bool) {
+    fn show(
+        &mut self,
+        ctx: &egui::Context,
+        session: &Session,
+        avatars: &mut avatars::Cache,
+        me: &str,
+        c: Colors,
+        online: bool,
+    ) {
         if !self.open {
             return;
         }
-        let modal =
-            sheet(ctx, "new-chat", c).show(ctx, |ui| self.contents(ui, session, me, c, online));
+        let modal = sheet(ctx, "new-chat", c)
+            .show(ctx, |ui| self.contents(ui, session, avatars, me, c, online));
         if (modal.should_close() || !self.open) && !self.busy {
             *self = Self {
                 serial: self.serial + 1,
@@ -241,7 +265,15 @@ impl Dialog {
         ui.colored_label(c.accent, "Сквозное шифрование включено");
         ui.weak("Для чтения старых сообщений нужны ключи. Гостевой доступ отключён.");
     }
-    fn contents(&mut self, ui: &mut Ui, session: &Session, me: &str, c: Colors, online: bool) {
+    fn contents(
+        &mut self,
+        ui: &mut Ui,
+        session: &Session,
+        avatars: &mut avatars::Cache,
+        me: &str,
+        c: Colors,
+        online: bool,
+    ) {
         ui.set_width(388.);
         ui.spacing_mut().item_spacing.y = 8.;
         let step = self.step;
@@ -268,7 +300,7 @@ impl Dialog {
         let mut next = false;
         match step {
             Step::People | Step::Members => {
-                self.people(ui, session, me, c);
+                self.people(ui, session, avatars, me, c);
                 if step == Step::Members {
                     ui.small(format!(
                         "Выбрано — {}. Можно создать комнату без приглашений.",
@@ -429,8 +461,14 @@ impl Preview {
         {
             self.create.open();
         }
-        self.create
-            .show(ctx, s, &self.me, self.appearance.colors(), self.online);
+        self.create.show(
+            ctx,
+            s,
+            &mut self.avatars,
+            &self.me,
+            self.appearance.colors(),
+            self.online,
+        );
     }
     pub fn open_created(&mut self, result: Started) {
         self.create.busy = false;

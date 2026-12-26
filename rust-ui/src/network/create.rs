@@ -19,6 +19,7 @@ use matrix_sdk::ruma::{
 use std::collections::BTreeSet;
 
 pub struct Person {
+    pub photo: Option<matrix_sdk::ruma::OwnedMxcUri>,
     pub id: OwnedUserId,
     pub name: String,
 }
@@ -124,6 +125,7 @@ pub async fn people(client: &Client, q: String) -> Results {
         .filter(|u| Some(u.user_id.as_ref()) != client.user_id())
         .take(20)
         .map(|p| Person {
+            photo: p.avatar_url.filter(|uri| uri.is_valid()),
             name: p
                 .display_name
                 .filter(|s| !s.trim().is_empty())

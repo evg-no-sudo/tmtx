@@ -7,7 +7,7 @@ default-run = "tmtx-ui-preview"
 license = "GPL-3.0-or-later"
 
 [dependencies]
-winit = { version = "0.30", default-features = false, features = ["wayland", "x11"] }
+winit = { version = "0.30", default-features = false, features = ["wayland", "x11", "wayland-csd-adwaita"] }
 ksni = "0.4"
 zbus = {version="6",default-features=false,features=["tokio"]}
 blake3 = "1"
@@ -16,7 +16,7 @@ chacha20poly1305 = "0.11"
 getrandom = "0.4"
 rusqlite = "0.43"
 arboard = {version = "3.7", features = ["wayland-data-control"]}
-image = { version = "0.25", default-features=false, features=["png","jpeg"] }
+image = { version = "0.25", default-features=false, features=["png","jpeg","gif","webp"] }
 libc = "0.2"
 mime = "0.3"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

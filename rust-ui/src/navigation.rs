@@ -325,10 +325,12 @@ impl Preview {
                                     );
                                 }
                                 let at = r.left_center() + vec2(25., 0.);
-                                if !self
-                                    .avatars
-                                    .paint(ui, at, room.photo(), self.session.as_ref())
-                                {
+                                if !self.avatars.paint(
+                                    ui,
+                                    at,
+                                    room.avatar_source(),
+                                    self.session.as_ref(),
+                                ) {
                                     avatar(ui, at, &room.title, !room.direct);
                                 }
                                 let mut rect =

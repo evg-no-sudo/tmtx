@@ -1102,7 +1102,7 @@ impl Preview {
                 }
             }
             Update::OfferRecovery => self.offer_recovery = !self.backup_ready,
-            Update::Picture(uri, image) => self.avatars.finish(uri, image),
+            Update::Picture(source, image) => self.avatars.finish(source, image),
             Update::Profiles(id, peer, picture, members) => {
                 if let Some(room) = self.by_id(&id) {
                     room.members.extend(members);
@@ -1681,7 +1681,7 @@ impl Preview {
                 let at = bar.left_center() + egui::vec2(20., 0.);
                 if !self
                     .avatars
-                    .paint(ui, at, room.photo(), self.session.as_ref())
+                    .paint(ui, at, room.avatar_source(), self.session.as_ref())
                 {
                     appearance::avatar(ui, at, &room.title, !room.direct);
                 }
@@ -1931,20 +1931,16 @@ impl Preview {
                                             egui::Vec2::splat(38.),
                                             egui::Sense::hover(),
                                         );
-                                        let uri = room
-                                            .members
-                                            .get(&msg.sender)
-                                            .and_then(|p| p.photo.as_ref());
                                         if !self.avatars.paint(
                                             ui,
                                             r.center(),
-                                            uri,
+                                            room.sender_source(&msg.sender),
                                             self.session.as_ref(),
                                         ) {
                                             appearance::avatar(
                                                 ui,
                                                 r.center(),
-                                                room.display(&msg.sender),
+                                                room.avatar_label(&msg.sender),
                                                 false,
                                             );
                                         }
@@ -2493,6 +2489,7 @@ fn main() -> eframe::Result {
                     return Ok(Box::new(desktop::Window {
                         app: app.clone(),
                         quitting: false,
+                        frame_dark: None,
                         maximize: geometry.maximized,
                     }));
                 }
@@ -2523,6 +2520,7 @@ fn main() -> eframe::Result {
                 Ok(Box::new(desktop::Window {
                     app: state,
                     quitting: false,
+                    frame_dark: None,
                     maximize: false,
                 }))
             }),

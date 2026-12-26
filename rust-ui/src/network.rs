@@ -143,7 +143,7 @@ pub enum Update {
         Option<matrix_sdk::ruma::OwnedMxcUri>,
         std::collections::BTreeMap<String, crate::avatars::Member>,
     ),
-    Picture(matrix_sdk::ruma::OwnedMxcUri, Option<egui::ColorImage>),
+    Picture(crate::avatars::Source, Option<egui::ColorImage>),
     OfferRecovery,
     People(u64, create::Results),
     Started(create::Started),
@@ -196,7 +196,7 @@ pub enum Update {
 }
 
 pub struct Session {
-    pub avatars: channel::Sender<matrix_sdk::ruma::OwnedMxcUri>,
+    pub avatars: channel::Sender<crate::avatars::Source>,
     interrupt: Option<tokio::sync::oneshot::Sender<()>>,
     logging_out: std::cell::Cell<bool>,
     tx: Option<channel::Sender<Command>>,
@@ -872,7 +872,7 @@ async fn interruptible<T>(
 async fn run(
     login: Login,
     mut rx: channel::Receiver<Command>,
-    mut photos: channel::Receiver<matrix_sdk::ruma::OwnedMxcUri>,
+    mut photos: channel::Receiver<crate::avatars::Source>,
     mut stop: tokio::sync::oneshot::Receiver<()>,
     post: &impl Fn(Update),
 ) -> &'static str {
@@ -1009,8 +1009,8 @@ async fn run(
                                 post(Update::KeyFile(result));
                             }
                         }
-                        Some(uri)=photos.recv(),if thumbnails.len()<3=>{thumbnails.push(crate::avatars::fetch(&client,uri));},
-                        Some((uri,image))=thumbnails.next(),if !thumbnails.is_empty()=>{post(Update::Picture(uri,image));},
+                        Some(source)=photos.recv(),if thumbnails.len()<3=>{thumbnails.push(crate::avatars::fetch(&client,source));},
+                        Some((source,image))=thumbnails.next(),if !thumbnails.is_empty()=>{post(Update::Picture(source,image));},
                         Some(())=changes.next(),if !changes.is_empty()=>{},
                         ()=async {if let Some(task)=unlocking.as_mut(){task.await}},if unlocking.is_some()=>{unlocking=None;},
                         Some(_) = states.next() => {
@@ -1228,20 +1228,32 @@ async fn run(
                         .unwrap_or_else(|_| id.to_string());
                     post(Update::Room(id.clone(), title));
                     let targets = room.direct_targets();
-                    let peer = if targets.len() == 1 {
-                        targets
-                            .iter()
-                            .next()
-                            .and_then(|u| u.as_user_id())
-                            .map(ToString::to_string)
-                    } else {
-                        None
+                    let mut others = targets
+                        .iter()
+                        .filter_map(|u| u.as_user_id())
+                        .filter(|id| id.as_str() != me);
+                    let peer = match (others.next(), others.next()) {
+                        (Some(other), None) => Some(other),
+                        _ => None,
                     };
+                    let mut members = crate::avatars::profiles(&update);
+                    // Restore the peer's room-specific identity from the SDK store
+                    // when the initial sync omitted their membership event.
+                    if snapshot
+                        && let Some(user) = peer
+                        && !members.contains_key(user.as_str())
+                        && let Ok(Some(member)) = room.get_member_no_sync(user).await
+                    {
+                        members.insert(
+                            user.to_string(),
+                            crate::avatars::Member::new(member.display_name(), member.avatar_url()),
+                        );
+                    }
                     post(Update::Profiles(
                         id.clone(),
-                        peer,
+                        peer.map(ToString::to_string),
                         room.avatar_url(),
-                        crate::avatars::profiles(&update),
+                        members,
                     ));
                     chat_flags(&room, post).await;
                     if snapshot

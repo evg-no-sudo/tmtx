@@ -173,10 +173,12 @@ impl Preview {
                     .rooms
                     .iter()
                     .find_map(|r| r.members.get(&self.me)?.photo.as_ref());
-                if !self
-                    .avatars
-                    .paint(ui, r.center(), uri, self.session.as_ref())
-                {
+                if !self.avatars.paint(
+                    ui,
+                    r.center(),
+                    crate::avatars::Source::user(&self.me, uri),
+                    self.session.as_ref(),
+                ) {
                     appearance::avatar(ui, r.center(), self.me.trim_start_matches('@'), false);
                 }
                 ui.vertical(|ui| {
