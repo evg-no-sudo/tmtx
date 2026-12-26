@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::dialogs::{header, sheet};
 use appearance::Colors;
 use egui::{Sense, Ui, vec2};
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 use network::create::{Group, History, Person, Results, Start, Started};
-use settings::{row, sheet, switch, title};
+use settings::{row, switch};
 
 #[derive(Default, PartialEq, Copy, Clone)]
 enum Step {
@@ -244,14 +245,16 @@ impl Dialog {
         ui.set_width(388.);
         ui.spacing_mut().item_spacing.y = 8.;
         let step = self.step;
-        title(
+        header(
             ui,
+            1,
             match step {
                 Step::People | Step::Confirm => "Новый чат",
                 Step::Members => "Участники комнаты",
                 Step::Room => "Создать комнату",
                 Step::Privacy => "Доступ к комнате",
             },
+            c,
         );
         if self.busy {
             ui.horizontal(|ui| {
@@ -417,6 +420,8 @@ impl Preview {
             && !self.media.viewing()
             && !self.create.open
             && !self.recovery_open
+            && !self.offer_recovery
+            && self.verification.is_none()
             && self.key_dialog.is_none()
             && !self.confirm_logout
             && self.prompt.is_none()

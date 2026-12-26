@@ -379,6 +379,7 @@ impl Paste {
         session: &Session,
         online: bool,
         notice: &mut String,
+        c: crate::appearance::Colors,
     ) {
         let Some((id, items)) = &mut self.pending else {
             return;
@@ -390,16 +391,16 @@ impl Paste {
         if self.sending {
             return;
         }
-        let mut cancel = false;
-        let modal = egui::Modal::new("upload".into()).show(ctx, |ui| {
-            ui.set_width(365.);
-            ui.heading("Отправить вложения?");
-            ui.label(format!("Чат «{title}»"));
+        let modal = crate::dialogs::sheet(ctx, "upload", c).show(ctx, |ui| {
+            ui.set_width(420.);
+            crate::dialogs::header(ui, 14, "Отправить вложения?", c);
+            ui.add(egui::Label::new(format!("Чат «{title}»")).truncate())
+                .on_hover_text(title);
             ui.add(egui::Label::new(id.as_str()).truncate())
                 .on_hover_text(id.as_str());
             ui.label("Текст черновика останется в поле ввода.");
             egui::ScrollArea::vertical()
-                .max_height((ctx.screen_rect().height() - 225.).max(95.))
+                .max_height((ctx.screen_rect().height() - 295.).max(95.))
                 .show(ui, |ui| {
                     for it in items.iter_mut() {
                         ui.separator();
@@ -419,26 +420,20 @@ impl Paste {
             if self.failed {
                 ui.label(notice.as_str());
             }
-            ui.horizontal(|ui| {
-                cancel = ui.button("Отмена").clicked();
-                if ui
-                    .add_enabled(online, egui::Button::new("Отправить вложения"))
-                    .clicked()
-                {
-                    self.sending = session.request(Command::Upload(
-                        id.clone(),
-                        items.iter().map(|it| it.file.clone()).collect(),
-                    ));
-                    if self.sending {
-                        *notice = "Идёт отправка вложений…".into();
-                    } else {
-                        self.failed = true;
-                        *notice = "Очередь занята. Повторите попытку.".into();
-                    }
+            if crate::dialogs::actions(ui, "Отправить вложения", online, c) {
+                self.sending = session.request(Command::Upload(
+                    id.clone(),
+                    items.iter().map(|it| it.file.clone()).collect(),
+                ));
+                if self.sending {
+                    *notice = "Идёт отправка вложений…".into();
+                } else {
+                    self.failed = true;
+                    *notice = "Очередь занята. Повторите попытку.".into();
                 }
-            });
+            }
         });
-        if (cancel || modal.should_close()) && !self.sending {
+        if modal.should_close() && !self.sending {
             self.pending = None;
         }
     }

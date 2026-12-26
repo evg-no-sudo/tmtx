@@ -7,7 +7,7 @@ license=('GPL-3.0-or-later')
 depends=(libsecret gnupg pacman polkit libarchive ca-certificates glibc gcc-libs libx11 libxcursor libxi libxrandr libxkbcommon libxkbcommon-x11 wayland libglvnd fontconfig)
 optdepends=('wl-clipboard: Clipboard fallback for Wayland without XWayland or data-control')
 options=(!strip !debug !lto)
-source=(tmtx-rust-preview icon.png tmtx-rust-preview.desktop README.md LICENSE tmtx-install dev.tmtx.rustpreview.update.policy release.gpg)
+source=(tmtx-rust-preview icon.png tmtx-rust-preview.desktop README.md LICENSE tmtx-install dev.tmtx.rustpreview.update.policy release.gpg hicolor.tar)
 sha256sums=(@HASHES@)
 package() {
     install -Dm755 tmtx-install "$pkgdir/usr/lib/$pkgname/install"
@@ -16,6 +16,8 @@ package() {
     echo "arch $pkgver-$pkgrel" >"$pkgdir/usr/lib/$pkgname/target"
     install -Dm755 "$pkgname" "$pkgdir/usr/bin/$pkgname"
     install -Dm644 "$pkgname.desktop" "$pkgdir/usr/share/applications/$pkgname.desktop"
+    install -d "$pkgdir/usr/share/icons"
+    cp -R "$srcdir/hicolor" "$pkgdir/usr/share/icons/"
     install -Dm644 icon.png "$pkgdir/usr/share/pixmaps/$pkgname.png"
     install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

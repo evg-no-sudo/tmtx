@@ -338,112 +338,112 @@ pub(crate) fn atlas(ctx: &eframe::egui::Context) -> eframe::egui::TextureHandle 
     texture
 }
 impl Dialog {
-    pub fn show(&mut self, ui: &mut eframe::egui::Ui, c: crate::appearance::Colors) -> bool {
+    pub fn window(&mut self, ctx: &eframe::egui::Context, c: crate::appearance::Colors) {
         use eframe::egui::RichText;
-        let mut action = None;
-        ui.separator();
-        match &self.stage {
-            Stage::Finished(status) => {
-                let mut close = false;
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(*status);
-                    close = ui.button("Закрыть").clicked();
-                });
-                return close;
+        let modal = crate::dialogs::sheet(ctx, "verification", c).show(ctx, |ui| {
+            ui.set_width(520.);
+            crate::dialogs::header(ui, 11, "Проверка устройства", c);
+            let mut action = None;
+            match &self.stage {
+                Stage::Finished(_) => return None,
+                Stage::Invite(id) => {
+                    ui.strong(format!("Запрос проверки с устройства {id}"));
+                    ui.label(
+                        "Принимайте запрос, только если сами начали проверку на другом устройстве.",
+                    );
+                }
+                Stage::Waiting => {
+                    ui.label("Продолжите проверку по эмодзи на другом устройстве.");
+                }
+                Stage::Compare(device, symbols) => {
+                    ui.label(
+                        RichText::new(format!("Сравните с устройством {device}"))
+                            .size(17.)
+                            .strong()
+                            .color(c.ink),
+                    );
+                    ui.label("Все семь эмодзи должны совпасть в том же порядке.");
+                    let cols = if ui.available_width() >= 700. {
+                        7
+                    } else if ui.available_width() >= 396. {
+                        4
+                    } else {
+                        3
+                    };
+                    let width = (ui.available_width()
+                        - ui.spacing().item_spacing.x * (cols - 1) as f32)
+                        / cols as f32;
+                    for (line, row) in symbols.chunks(cols).enumerate() {
+                        ui.horizontal_top(|ui| {
+                            for (i, (symbol, name)) in row.iter().enumerate() {
+                                ui.allocate_ui_with_layout(
+                                    eframe::egui::vec2(width, 60.),
+                                    eframe::egui::Layout::top_down(eframe::egui::Align::Center),
+                                    |ui| {
+                                        if let Some(uv) = cell(symbol) {
+                                            let texture = atlas(ui.ctx());
+                                            ui.add(
+                                                eframe::egui::Image::new((
+                                                    texture.id(),
+                                                    eframe::egui::vec2(38., 38.),
+                                                ))
+                                                .uv(uv)
+                                                .alt_text(*name),
+                                            );
+                                        } else {
+                                            ui.label(RichText::new(*symbol).size(28.));
+                                        }
+                                        ui.label(format!("{} · {name}", line * cols + i + 1));
+                                    },
+                                );
+                            }
+                        });
+                    }
+                }
+                Stage::Confirmed => {
+                    ui.label("Ждём подтверждения второго устройства…");
+                }
             }
-            Stage::Invite(id) => {
-                ui.strong(format!("Запрос проверки с устройства {id}"));
-                ui.label(
-                    "Принимайте запрос, только если сами начали проверку на другом устройстве.",
-                );
-            }
-            Stage::Waiting => {
-                ui.label("Продолжите проверку по эмодзи на другом устройстве.");
-            }
-            Stage::Compare(device, symbols) => {
-                ui.label(
-                    RichText::new(format!("Сравните с устройством {device}"))
-                        .size(17.)
-                        .strong()
-                        .color(c.ink),
-                );
-                ui.label("Все семь эмодзи должны совпасть в том же порядке.");
-                let cols = if ui.available_width() >= 700. {
-                    7
-                } else if ui.available_width() >= 396. {
-                    4
-                } else {
-                    3
-                };
-                let width = (ui.available_width()
-                    - ui.spacing().item_spacing.x * (cols - 1) as f32)
-                    / cols as f32;
-                for (line, row) in symbols.chunks(cols).enumerate() {
-                    ui.horizontal_top(|ui| {
-                        for (i, (symbol, name)) in row.iter().enumerate() {
-                            ui.allocate_ui_with_layout(
-                                eframe::egui::vec2(width, 60.),
-                                eframe::egui::Layout::top_down(eframe::egui::Align::Center),
-                                |ui| {
-                                    if let Some(uv) = cell(symbol) {
-                                        let texture = atlas(ui.ctx());
-                                        ui.add(
-                                            eframe::egui::Image::new((
-                                                texture.id(),
-                                                eframe::egui::vec2(38., 38.),
-                                            ))
-                                            .uv(uv)
-                                            .alt_text(*name),
-                                        );
-                                    } else {
-                                        ui.label(RichText::new(*symbol).size(28.));
-                                    }
-                                    ui.label(format!("{} · {name}", line * cols + i + 1));
-                                },
-                            );
+            ui.add_space(5.);
+            ui.add_enabled_ui(self.answer.is_some(), |ui| {
+                ui.allocate_ui_with_layout(
+                    eframe::egui::vec2(ui.available_width(), 36.),
+                    eframe::egui::Layout::right_to_left(eframe::egui::Align::Center),
+                    |ui| {
+                        if matches!(self.stage, Stage::Invite(_))
+                            && crate::dialogs::primary(ui, "Принять запрос", true, c)
+                        {
+                            action = Some(Answer::Accept);
                         }
-                    });
-                }
-            }
-            Stage::Confirmed => {
-                ui.label("Ждём подтверждения второго устройства…");
-            }
-        }
-        ui.add_enabled_ui(self.answer.is_some(), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if matches!(self.stage, Stage::Invite(_)) && ui.button("Принять запрос").clicked()
-                {
-                    action = Some(Answer::Accept);
-                }
-                if matches!(self.stage, Stage::Compare(..)) {
-                    if ui
-                        .button(RichText::new("Не совпадают").color(c.warning))
-                        .clicked()
-                    {
-                        action = Some(Answer::Mismatch);
-                    }
-                    if ui
-                        .add(
-                            eframe::egui::Button::new(
-                                RichText::new("Все 7 совпадают").color(c.button_text),
-                            )
-                            .fill(c.button),
-                        )
-                        .clicked()
-                    {
-                        action = Some(Answer::Match);
-                    }
-                }
-                if ui.button("Отменить проверку").clicked() {
-                    action = Some(Answer::Cancel);
-                }
-            })
+                        if matches!(self.stage, Stage::Compare(..)) {
+                            if crate::dialogs::primary(ui, "Все 7 совпадают", true, c) {
+                                action = Some(Answer::Match);
+                            }
+                            if ui
+                                .button(RichText::new("Не совпадают").color(c.warning))
+                                .clicked()
+                            {
+                                action = Some(Answer::Mismatch);
+                            }
+                        }
+                        if ui
+                            .add(eframe::egui::Button::new("Отменить проверку").frame(false))
+                            .clicked()
+                        {
+                            action = Some(Answer::Cancel);
+                        }
+                    },
+                );
+            });
+            action
         });
+        let action = modal
+            .inner
+            .or_else(|| modal.should_close().then_some(Answer::Cancel));
         if let Some(a) = action {
             if let Some(tx) = self.answer.take() {
                 let _ = tx.send(a);
             }
         }
-        false
     }
 }

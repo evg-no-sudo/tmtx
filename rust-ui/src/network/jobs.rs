@@ -26,7 +26,7 @@ impl Rights {
 }
 pub enum Action {
     Delete(Vec<Message>),
-    Forward(Id, Vec<Message>),
+    Forward(Id, Vec<Message>, bool),
     Edit(String, String),
     Pin(String, bool),
 }
@@ -105,7 +105,7 @@ pub(super) async fn execute(
 ) -> Option<()> {
     let room = encrypted_room(client, id).await?;
     match job {
-        Job::Upload(files) => upload(client, id, files, done, post).await?,
+        Job::Upload(files) => upload(client, id, files, None, done, post).await?,
         Job::Download(event, media) => {
             let bytes = download(client, media, post).await?;
             post(Update::Bytes(id.clone(), event.clone(), bytes));
@@ -160,7 +160,7 @@ pub(super) async fn execute(
                     done.set(done.get() + 1);
                 }
             }
-            Action::Forward(dest, items) => {
+            Action::Forward(dest, items, credit) => {
                 if dest == id {
                     return None;
                 }
@@ -173,9 +173,17 @@ pub(super) async fn execute(
                             tokio::task::spawn_blocking(move || crate::paste::prepare(name, data))
                                 .await
                                 .ok()??;
-                        upload(client, dest, &[file], done, post).await?;
+                        upload(
+                            client,
+                            dest,
+                            &[file],
+                            Some(item.forward(*credit)),
+                            done,
+                            post,
+                        )
+                        .await?;
                     } else {
-                        send(client, dest, &item.body, None).await?;
+                        send(client, dest, &item.forward(*credit), None).await?;
                         done.set(done.get() + 1);
                     }
                 }

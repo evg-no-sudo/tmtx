@@ -85,6 +85,8 @@ impl Preview {
     pub fn sidebar(&mut self, ctx: &egui::Context) -> bool {
         if self.key_dialog.is_none()
             && !self.recovery_open
+            && !self.offer_recovery
+            && self.verification.is_none()
             && ctx.input_mut(|input| {
                 input.consume_key(
                     egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
@@ -96,6 +98,8 @@ impl Preview {
             ctx.memory_mut(|m| m.request_focus("room-search".into()));
         } else if self.key_dialog.is_none()
             && !self.recovery_open
+            && !self.offer_recovery
+            && self.verification.is_none()
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F))
         {
             self.global = false;
@@ -271,6 +275,7 @@ impl Preview {
                         .hint_text("Поиск чатов и сообщений"),
                 );
                 icon(ui, 7, search.rect.left_center() + vec2(15., 0.), 17., c.dim);
+                self.session_status(ui, c);
                 if !self.query.is_empty() || !self.global {
                     ui.horizontal(|ui| {
                         ui.selectable_value(&mut self.global, true, "Все чаты");
@@ -319,12 +324,13 @@ impl Preview {
                                         egui::StrokeKind::Inside,
                                     );
                                 }
-                                avatar(
-                                    ui,
-                                    r.left_center() + vec2(25., 0.),
-                                    &room.title,
-                                    !room.direct,
-                                );
+                                let at = r.left_center() + vec2(25., 0.);
+                                if !self
+                                    .avatars
+                                    .paint(ui, at, room.photo(), self.session.as_ref())
+                                {
+                                    avatar(ui, at, &room.title, !room.direct);
+                                }
                                 let mut rect =
                                     Rect::from_min_max(r.min + vec2(53., 9.), r.max - vec2(5., 6.));
                                 let mut time_width = 0.;

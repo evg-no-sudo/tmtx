@@ -795,6 +795,7 @@ fn late_events_cannot_repopulate_a_departed_room() -> Result<()> {
         Update::Text(
             room.clone(),
             Message {
+                mentions: vec![],
                 id: "$1".into(),
                 body: "delayed".into(),
                 sender: "a".into(),

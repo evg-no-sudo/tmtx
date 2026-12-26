@@ -59,7 +59,7 @@ impl Room {
 pub enum Prompt {
     Edit(String, String),
     Delete(BTreeSet<String>),
-    Forward(BTreeSet<String>, Option<Id>),
+    Forward(BTreeSet<String>, Option<Id>, bool),
     Pin(String, bool),
 }
 pub fn bar(ui: &mut egui::Ui, room: &mut Room, me: &str, prompt: &mut Option<Prompt>) {
@@ -81,7 +81,7 @@ pub fn bar(ui: &mut egui::Ui, room: &mut Room, me: &str, prompt: &mut Option<Pro
                 );
             }
             if ui.button("Переслать").clicked() {
-                *prompt = Some(Prompt::Forward(room.selected.clone(), None));
+                *prompt = Some(Prompt::Forward(room.selected.clone(), None, true));
             }
             if messages.iter().all(|m| room.can_delete(m, me)) && ui.button("Удалить").clicked()
             {
@@ -147,48 +147,62 @@ impl Preview {
             return;
         };
         let mut action = None;
-        let mut cancel = false;
-        let modal=egui::Modal::new("operation".into()).show(ctx,|ui|{
- ui.set_width(365.);
- ui.label(format!("Чат «{}»",room.title));
- let ready=self.online&&!self.stopping&&!self.paste.busy()&&!self.media.busy()&&!self.working;
- match &mut prompt{
- Prompt::Edit(target,text)=>{
- ui.heading("Изменить сообщение");
- ui.add(egui::TextEdit::multiline(text).desired_rows(3));
- let allowed=room.visible().iter().any(|m|&m.id==target&&m.sender==self.me&&m.media.is_none());
- if ui.add_enabled(ready&&allowed&&!text.trim().is_empty(),egui::Button::new("Сохранить")).clicked(){action=Some(Action::Edit(target.clone(),text.clone()));}
- }
- Prompt::Delete(ids)=>{
- let items=room.selected_messages(ids);
- ui.heading(format!("Удалить для всех · {}?",items.len()));
- ui.label("Отменить удаление нельзя.");
- let allowed=items.len()==ids.len()&&!items.is_empty()&&items.iter().all(|m|room.can_delete(m,&self.me));
- if ui.add_enabled(ready&&allowed,egui::Button::new("Удалить для всех")).clicked(){action=Some(Action::Delete(items));}
- }
- Prompt::Forward(ids,to)=>{
- ui.heading(format!("Переслать · {}",ids.len()));
- ui.label("Получатели увидят содержимое без имени исходного автора.");
- egui::ScrollArea::vertical().max_height(154.).show(ui,|ui|{
- for r in &self.rooms{
- if let Some(other)=r.id.as_ref().filter(|o|**o!=id){
- ui.selectable_value(to,Some(other.clone()),&r.title).on_hover_text(other.as_str());
- }
- }
- });
- if let Some(dest)=to.as_ref().filter(|d|self.rooms.iter().any(|r|r.id.as_ref()==Some(d))){
- ui.label(dest.as_str());
- let items=room.selected_messages(ids);
- if ui.add_enabled(ready&&items.len()==ids.len()&&!items.is_empty(),egui::Button::new("Переслать сюда")).clicked(){action=Some(Action::Forward(dest.clone(),items));}
- }
- }
- Prompt::Pin(event,pin)=>{
- ui.label("Закрепления видны участникам комнаты. Сервер видит идентификатор сообщения.");
- if ui.add_enabled(ready&&room.rights.pin&&(!*pin||room.has_target(event)),egui::Button::new(if *pin{"Закрепить"}else{"Открепить"})).clicked(){action=Some(Action::Pin(event.clone(),*pin));}
- }
- }
- cancel=ui.button("Отмена").clicked();
- });
+        let c = self.appearance.colors();
+        let modal = dialogs::sheet(ctx,"operation",c).show(ctx, |ui| {
+            ui.set_width(420.);
+            let title=match &prompt {
+                Prompt::Edit(..)=>"Изменить сообщение".into(),
+                Prompt::Delete(ids)=>format!("Удалить для всех · {}?",ids.len()),
+                Prompt::Forward(ids,..)=>format!("Переслать · {}",ids.len()),
+                Prompt::Pin(_,pin)=>if *pin{"Закрепить сообщение"}else{"Открепить сообщение"}.into(),
+            };
+            dialogs::header(ui,1,&title,c);
+            ui.add(egui::Label::new(RichText::new(&room.title).color(c.dim)).truncate()).on_hover_text(&room.title);
+            let ready=self.online&&!self.stopping&&!self.paste.busy()&&!self.media.busy()&&!self.working;
+            match &mut prompt{
+                Prompt::Edit(target,text)=>{
+                    egui::ScrollArea::vertical().max_height(125.).show(ui,|ui|{
+                        ui.add(egui::TextEdit::multiline(text).margin(egui::Margin::same(10)).desired_rows(3).desired_width(f32::INFINITY));
+                    });
+                    let allowed=room.visible().iter().any(|m|&m.id==target&&m.sender==self.me&&m.media.is_none());
+                    if dialogs::actions(ui,"Сохранить",ready&&allowed&&!text.trim().is_empty(),c){
+                        action=Some(Action::Edit(target.clone(),text.clone()));
+                    }
+                }
+                Prompt::Delete(ids)=>{
+                    let items=room.selected_messages(ids);
+                    ui.label("Отменить удаление нельзя.");
+                    let allowed=items.len()==ids.len()&&!items.is_empty()&&items.iter().all(|m|room.can_delete(m,&self.me));
+                    if dialogs::actions(ui,"Удалить для всех",ready&&allowed,appearance::Colors{button:c.warning,button_text:c.base,..c}){
+                        action=Some(Action::Delete(items));
+                    }
+                }
+                Prompt::Forward(ids,to,credit)=>{
+                    settings::switch(ui,credit,"Указать Matrix ID автора",c);
+                    egui::ScrollArea::vertical().max_height(150.).show(ui,|ui|{
+                        for r in &self.rooms{
+                            if let Some(other)=r.id.as_ref().filter(|o|**o!=id){
+                                let b=egui::Button::new(&r.title).selected(to.as_ref()==Some(other)).truncate().corner_radius(10);
+                                if ui.add_sized([ui.available_width(),32.],b).on_hover_text(other.as_str()).clicked(){*to=Some(other.clone());}
+                            }
+                        }
+                    });
+                    let dest=to.as_ref().filter(|d|self.rooms.iter().any(|r|r.id.as_ref()==Some(d)));
+                    if let Some(d)=dest{ui.add(egui::Label::new(d.as_str()).truncate()).on_hover_text(d.as_str());}
+                    let items=room.selected_messages(ids);
+                    if dialogs::actions(ui,"Переслать сюда",ready&&items.len()==ids.len()&&!items.is_empty()&&dest.is_some(),c)
+                        && let Some(dest)=dest {
+                        action=Some(Action::Forward(dest.clone(),items,*credit));
+                    }
+                }
+                Prompt::Pin(event,pin)=>{
+                    ui.label("Закрепления видны участникам комнаты. Сервер видит идентификатор сообщения.");
+                    if dialogs::actions(ui,if *pin{"Закрепить"}else{"Открепить"},ready&&room.rights.pin&&(!*pin||room.has_target(event)),c){
+                        action=Some(Action::Pin(event.clone(),*pin));
+                    }
+                }
+            }
+        });
         if let Some(action) = action {
             if self
                 .session
@@ -200,7 +214,7 @@ impl Preview {
                 return;
             }
         }
-        if !cancel && !modal.should_close() {
+        if !modal.should_close() {
             self.prompt = Some((id, prompt));
         }
     }

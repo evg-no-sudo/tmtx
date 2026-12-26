@@ -3,7 +3,7 @@ use super::*;
 use appearance::icon;
 use egui::{Margin, Sense, Stroke, vec2};
 
-fn input(
+pub(super) fn input(
     ui: &mut egui::Ui,
     text: &mut String,
     label: &str,
@@ -61,9 +61,9 @@ fn input(
                     }
                     b.on_hover_cursor(egui::CursorIcon::PointingHand)
                         .on_hover_text(if *visible {
-                            "Скрыть пароль"
+                            "Скрыть"
                         } else {
-                            "Показать пароль"
+                            "Показать"
                         });
                     if let Some(mut state) =
                         egui::text_edit::TextEditState::load(ui.ctx(), response.id)

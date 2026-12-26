@@ -5,5 +5,6 @@ Comment=Experimental Matrix client for test accounts
 Comment[ru]=Экспериментальный клиент Matrix для тестовых аккаунтов
 Exec=tmtx-rust-preview
 Icon=tmtx-rust-preview
+StartupWMClass=tmtx-rust-preview
 Terminal=false
 Categories=Network;InstantMessaging;Chat;

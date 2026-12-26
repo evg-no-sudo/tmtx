@@ -25,8 +25,10 @@ cp "$repo/tmtx-rust-preview" rust-ui/icon.png packaging/mint/tmtx-rust-preview.d
 cat rust-ui/vendor/egui-winit/LICENSE-APACHE >>"$work/LICENSE"
 cp "$repo/tmtx-install" packaging/rust/dev.tmtx.rustpreview.update.policy "$work/"
 gpg --batch --dearmor <packaging/arch/tmtx.asc >"$work/release.gpg"
+bash packaging/rust/icons.sh "$work/hicolor"
+tar -C "$work" -cf "$work/hicolor.tar" hicolor
 cd "$work"
-hashes=$(sha256sum tmtx-rust-preview icon.png tmtx-rust-preview.desktop README.md LICENSE tmtx-install dev.tmtx.rustpreview.update.policy release.gpg | awk '{printf "%s ",$1}')
+hashes=$(sha256sum tmtx-rust-preview icon.png tmtx-rust-preview.desktop README.md LICENSE tmtx-install dev.tmtx.rustpreview.update.policy release.gpg hicolor.tar | awk '{printf "%s ",$1}')
 sed "s/@REL@/$rel/;s/@HASHES@/$hashes/" "$root/packaging/arch/PKGBUILD.rust.in" >PKGBUILD
 PKGEXT=.pkg.tar.zst makepkg --noconfirm "${args[@]}"
 if [[ -n ${TMTX_PACMAN_DIR:-} ]]; then

@@ -210,6 +210,7 @@ fn older_pages_preserve_live_events_and_draft() {
         Update::Text(
             id.clone(),
             Message {
+                mentions: vec![],
                 media: None,
                 time: "12:00".into(),
                 id: format!("$e{n}"),
@@ -350,7 +351,13 @@ fn recovery_phrase_is_not_trimmed_and_is_cleared_on_cancel() {
     s.app.recovery = Zeroizing::new(phrase.into());
     s.settle();
     assert!(!s.text.iter().any(|(t, _)| t.contains(phrase)));
-    s.left("Показать");
+    s.click(
+        pos2(
+            s.bounds.center().x + 198.,
+            s.find("Парольная фраза").center().y + 90.,
+        ),
+        PointerButton::Primary,
+    );
     assert!(s.app.reveal);
     s.left("Отмена");
     assert!(!s.app.reveal && s.app.recovery.is_empty());
@@ -371,6 +378,7 @@ fn late_keys_preserve_order_and_respect_redactions() {
         Update::Text(
             id.clone(),
             Message {
+                mentions: vec![],
                 media: None,
                 time: "12:00".into(),
                 id: event.into(),
@@ -441,6 +449,7 @@ fn missing_banner_disappears_when_live_text_arrives() {
             Some(Box::new(Update::Text(
                 id,
                 Message {
+                    mentions: vec![],
                     media: None,
                     time: "12:00".into(),
                     id: "$m".into(),
@@ -477,6 +486,7 @@ fn redactions_win_over_an_inflight_history_page() {
             Update::Text(
                 id.clone(),
                 Message {
+                    mentions: vec![],
                     media: None,
                     time: "12:00".into(),
                     id: "$visible".into(),
@@ -501,6 +511,7 @@ fn verification_requires_separate_consent_and_exact_prompt() {
         s.app.session = Some(session);
         s.app.online = true;
         s.settle();
+        s.left("Настройки");
         s.left("Проверить устройство");
         assert!(matches!(commands.try_recv(), Ok(Command::Verify)));
         let (tx, mut rx) = tokio::sync::oneshot::channel();
@@ -534,7 +545,7 @@ fn verification_requires_separate_consent_and_exact_prompt() {
             answer: None,
         }));
         s.settle();
-        s.left("Закрыть");
+        s.find(verification::SUCCESS);
         assert!(s.app.verification.is_none());
     }
 }
@@ -631,7 +642,7 @@ fn all_palette_levels_have_readable_text() {
         let v = egui::Rgba::from(c);
         0.2126 * v.r() + 0.7152 * v.g() + 0.0722 * v.b() + 0.05
     };
-    for palette in 0..3 {
+    for palette in 0..6 {
         for dark in [false, true] {
             for intensity in 0..5 {
                 let a = appearance::Appearance {
@@ -643,6 +654,7 @@ fn all_palette_levels_have_readable_text() {
                 let c = a.colors();
                 for (text, bg) in [
                     (c.ink, c.base),
+                    (c.ink, c.received),
                     (c.ink, c.sent),
                     (c.ink, c.selected),
                     (c.dim, c.base),
@@ -688,6 +700,7 @@ fn reaction_survives_until_late_key_but_not_after_redaction() {
         Some(Box::new(Update::Text(
             id.clone(),
             Message {
+                mentions: vec![],
                 media: None,
                 time: "10:00".into(),
                 id: "$m".into(),
@@ -1112,10 +1125,12 @@ fn closing_logout_dialog_preserves_session() {
     s.app.session = Some(session);
     s.app.online = true;
     s.settle();
+    s.left("Настройки");
     s.left("Выйти");
     s.find("Выйти из аккаунта?");
     s.left("Отмена");
     assert!(s.app.session.is_some() && !s.app.stopping && rx.try_recv().is_err());
+    s.left("Настройки");
     s.left("Выйти");
     s.left("Выйти из аккаунта");
     assert!(matches!(rx.try_recv(), Ok(Command::Logout)));
@@ -1226,7 +1241,13 @@ fn recovery_mode_switch_clears_the_previous_secret() {
     s.settle();
     s.left("Восстановить");
     s.app.recovery = Zeroizing::new("temporary".into());
-    s.left("Показать");
+    s.click(
+        pos2(
+            s.bounds.center().x + 198.,
+            s.find("Парольная фраза").center().y + 90.,
+        ),
+        PointerButton::Primary,
+    );
     s.left("Парольная фраза");
     assert!(!s.app.reveal && s.app.recovery.is_empty());
     s.left("Ключ восстановления");
@@ -1319,21 +1340,24 @@ fn bubbles_fit_the_contents_and_keep_timestamps_inside() {
             }));
             s.settle();
             for (name, time, fill) in [
-                ("Привет", "10:38", c.base),
+                ("Привет", "10:38", c.received),
                 ("Да", "10:39", c.sent),
-                ("Файл · план.pdf", "10:46", c.base),
+                ("Файл · план.pdf", "10:46", c.received),
             ] {
-                let body = s.find(name);
                 let stamp = s.find(time);
                 let rect = s
                     .boxes
                     .iter()
-                    .filter(|(color, r)| *color == fill && r.contains(body.center()))
+                    .filter(|(color, r)| *color == fill && r.contains(stamp.center()))
                     .map(|(_, r)| r)
                     .min_by(|a, b| a.width().total_cmp(&b.width()))
                     .unwrap();
                 assert!(
-                    rect.contains_rect(stamp) && rect.width() < 255. && !body.intersects(stamp),
+                    rect.contains_rect(stamp)
+                        && rect.width() < 255.
+                        && s.text.iter().any(|(t, b)| t == name
+                            && rect.contains(b.center())
+                            && !b.intersects(stamp)),
                     "{name} {rect:?} {stamp:?}"
                 );
             }
@@ -1539,6 +1563,7 @@ fn full_queue_keeps_draft_and_allows_logout_retry() {
     assert_eq!(s.app.rooms[0].draft, "Черновик");
     assert!(!s.app.rooms[0].pending && !s.app.notice.is_empty());
     s.settle();
+    s.left("Настройки");
     s.left("Выйти");
     s.left("Выйти из аккаунта");
     assert!(s.app.confirm_logout && !s.app.stopping && s.app.logout_blocked);
@@ -1589,7 +1614,7 @@ fn startup_waits_for_sync_before_showing_the_account_and_rooms() {
         s.app.apply(Update::Online(true));
         s.settle();
         s.find("Комната");
-        s.find("Проверить устройство");
+        s.find("Восстановить");
         assert!(!s.text.iter().any(|(t, _)| t == "Синхронизируем чаты…"));
     }
 }
@@ -1813,4 +1838,126 @@ fn expanded_reactions_and_details_fit_small_window() {
     s.left("Прочтения и реакции");
     s.left("Назад");
     s.find("Ответить");
+}
+
+#[test]
+fn fresh_login_offers_recovery_before_sync_once() {
+    for dark in [true, false] {
+        let mut s = Screen::new(720., 480.);
+        let (session, mut commands) = Session::fixture();
+        s.app.session = Some(session);
+        s.app.appearance.dark = dark;
+        s.app.apply(Update::OfferRecovery);
+        s.settle();
+        for label in [
+            "Подтвердите устройство",
+            "Использовать другое устройство",
+            "Ключ восстановления",
+            "Парольная фраза",
+            "Позже",
+        ] {
+            assert!(s.bounds.contains_rect(s.find(label)));
+        }
+        s.left("Позже");
+        s.app.apply(Update::Online(true));
+        s.app.apply(Update::BackupReady(false));
+        s.settle();
+        assert!(!s.app.offer_recovery && !s.app.recovery_open);
+        s.app.apply(Update::OfferRecovery);
+        s.settle();
+        s.left("Парольная фраза");
+        assert!(s.app.recovery_open && s.app.phrase && !s.app.offer_recovery);
+        assert!(
+            s.bounds
+                .contains_rect(s.find("Подтвердить с другого устройства"))
+        );
+        s.left("Отмена");
+        s.app.apply(Update::OfferRecovery);
+        s.settle();
+        s.left("Использовать другое устройство");
+        assert!(matches!(commands.try_recv(), Ok(Command::Verify)));
+        assert!(commands.try_recv().is_err());
+        s.app.apply(Update::BackupReady(true));
+        s.app.apply(Update::OfferRecovery);
+        assert!(!s.app.offer_recovery);
+    }
+}
+
+#[test]
+fn verification_dismissal_cancels_without_moving_chat() {
+    let mut s = Screen::new(1000., 700.);
+    let (session, _) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.backup_ready = true;
+    s.settle();
+    let header = s.find("Сквозное шифрование");
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    s.app.apply(Update::Verification(verification::Dialog {
+        stage: verification::Stage::Invite("DEVICE".into()),
+        answer: Some(tx),
+    }));
+    s.settle();
+    let title = s.find("Проверка устройства");
+    s.click(pos2(746., title.center().y), PointerButton::Primary);
+    assert!(matches!(rx.try_recv(), Ok(verification::Answer::Cancel)));
+    s.app.rooms[0].sweep = true;
+    s.app.apply(Update::Verification(verification::Dialog {
+        stage: verification::Stage::Finished("Проверка отменена."),
+        answer: None,
+    }));
+    s.settle();
+    assert_eq!(s.find("Сквозное шифрование"), header);
+    s.find("Проверка отменена.");
+    s.app.feedback.as_mut().unwrap().1 = 0.;
+    s.settle();
+    assert!(s.app.feedback.is_none());
+}
+
+#[test]
+fn sender_forward_and_confirmed_mention_are_distinct() {
+    let mut s = Screen::new(1000., 700.);
+    let room = &mut s.app.rooms[0];
+    room.direct = false;
+    for (who, name) in [("@a:example.org", "Анна"), ("@b:example.org", "Борис")] {
+        room.members.insert(
+            who.into(),
+            avatars::Member {
+                name: name.into(),
+                photo: None,
+            },
+        );
+    }
+    room.messages[0].sender = "@b:example.org".into();
+    room.messages[0].body = "Переслано от @a:example.org\nПлан недели".into();
+    room.messages[2].body = "Анна: посмотри".into();
+    assert!(
+        room.addressed(&room.messages[2], &room.messages[2].body)
+            .0
+            .is_none()
+    );
+    room.messages[2].mentions.push("@a:example.org".into());
+    s.settle();
+    assert!(s.find("Борис").top() < s.find("Переслано · Анна").top());
+    s.find("План недели");
+    s.find("Кому · Анна");
+    s.find("посмотри");
+}
+
+#[test]
+fn additional_themes_survive_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("appearance");
+    let mut s = Screen::new(720., 480.);
+    s.app.config = Some(path.clone());
+    s.left("Настройки");
+    for theme in ["Светлая", "Тёмная"] {
+        s.left(theme);
+        for (i, name) in [(3, "Океан"), (4, "Сакура"), (5, "Лес")] {
+            assert!(s.bounds.contains_rect(s.find(name)));
+            s.left(name);
+            assert_eq!(s.app.appearance.palette, i);
+            assert_eq!(appearance::Appearance::load(&path), Some(s.app.appearance));
+        }
+    }
 }

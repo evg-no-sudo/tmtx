@@ -153,6 +153,7 @@ pub struct Dialog {
     phrase: Zeroizing<String>,
     confirm: Zeroizing<String>,
     reveal: bool,
+    reveal_confirm: bool,
     picker: Option<std::sync::mpsc::Receiver<Option<String>>>,
     error: Option<&'static str>,
 }
@@ -230,19 +231,13 @@ impl Dialog {
                     && self.phrase.chars().count() >= 12
                     && self.phrase == self.confirm))
     }
-    fn secret(ui: &mut egui::Ui, value: &mut String, label: &str, reveal: bool) {
-        let field = ui.add(
-            egui::TextEdit::singleline(value)
-                .password(!reveal)
-                .desired_width(f32::INFINITY)
-                .hint_text(label),
-        );
-        if let Some(mut state) = egui::text_edit::TextEditState::load(ui.ctx(), field.id) {
-            state.clear_undoer();
-            state.store(ui.ctx(), field.id);
-        }
-    }
-    pub fn show(&mut self, ctx: &egui::Context, session: &Session, busy: &mut bool) -> bool {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        session: &Session,
+        busy: &mut bool,
+        c: appearance::Colors,
+    ) -> bool {
         if let Some(rx) = &self.picker
             && let Ok(result) = rx.try_recv()
         {
@@ -261,32 +256,30 @@ impl Dialog {
             self.path = path.display().to_string();
         }
         let mut close = false;
-        let modal=egui::Modal::new("key-file".into()).show(ctx,|ui|{
+        let modal = dialogs::sheet(ctx,"key-file",c).show(ctx, |ui| {
             ui.set_width(430.);
-            ui.heading(if self.export{"Экспорт ключей комнат"}else{"Импорт ключей комнат"});
+            dialogs::header(ui,9,if self.export{"Экспорт ключей комнат"}else{"Импорт ключей комнат"},c);
             ui.label(if self.export{"Файл позволит читать историю всех доступных на этом устройстве комнат. Сохраните его в безопасном месте. Задайте отдельную фразу от 12 символов."}else{"Выберите или перетащите файл ключей из Element или TMTX. Введите фразу, заданную при экспорте. Используйте только доверенные файлы своего аккаунта. При активной резервной копии SDK может добавить в неё ключи."});
             ui.horizontal(|ui|{
-                ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(315.).hint_text("Полный путь к файлу"));
+                ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(315.).margin(egui::Margin::symmetric(10,8)).hint_text("Полный путь к файлу"));
                 if ui.add_enabled(self.picker.is_none(),egui::Button::new("Обзор…")).clicked(){self.choose(ctx.clone());}
             });
-            Self::secret(ui,&mut self.phrase,"Парольная фраза файла",self.reveal);
+            signin::input(ui,&mut self.phrase,"Парольная фраза файла",9,Some(&mut self.reveal),c);
             if self.export{
-                Self::secret(ui,&mut self.confirm,"Повторите парольную фразу",self.reveal);
+                signin::input(ui,&mut self.confirm,"Повторите парольную фразу",9,Some(&mut self.reveal_confirm),c);
                 if !self.confirm.is_empty() && self.confirm!=self.phrase{ui.label("Фразы не совпадают");}
             }
-            ui.checkbox(&mut self.reveal,"Показать фразу");
+
             if let Some(text)=self.error{ui.label(text);}
-            ui.horizontal(|ui|{
-                if ui.add_enabled(self.valid(),egui::Button::new(if self.export{"Экспортировать"}else{"Импортировать"})).clicked(){
+            if dialogs::actions(ui,if self.export{"Экспортировать"}else{"Импортировать"},self.valid(),c){
                     let phrase=std::mem::take(&mut self.phrase);
                     let path=PathBuf::from(&self.path);
                     let job=if self.export{Job::Export(path,phrase)}else{Job::Import(path,phrase)};
                     *busy=session.request(Command::KeyFile(job));
                     close=*busy;
-                    if !close{self.error=Some("Очередь занята. Повторите ввод.");self.confirm=Default::default();self.reveal=false;}
+                    if !close{self.error=Some("Очередь занята. Повторите ввод.");self.confirm=Default::default();self.reveal=false;self.reveal_confirm=false;}
                 }
-                close|=ui.button("Отмена").clicked();
-            });
+
         });
         close || modal.should_close()
     }

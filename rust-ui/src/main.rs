@@ -2,8 +2,10 @@
 #![recursion_limit = "256"]
 mod actions;
 mod appearance;
+mod avatars;
 mod create;
 mod desktop;
+mod dialogs;
 mod emoji;
 mod history;
 mod key_file;
@@ -152,6 +154,9 @@ struct Room {
     reacting: bool,
     reply: Option<String>,
     failed: bool,
+    members: BTreeMap<String, avatars::Member>,
+    peer: Option<String>,
+    picture: Option<matrix_sdk::ruma::OwnedMxcUri>,
     readers: BTreeMap<String, String>,
     reactions: BTreeMap<String, (String, String, String)>,
     title: String,
@@ -162,6 +167,8 @@ struct Room {
 #[derive(Default)]
 struct Preview {
     geometry: desktop::Geometry,
+    avatars: avatars::Cache,
+    offer_recovery: bool,
     phrase: bool,
     search: search::Search,
     auto_index: bool,
@@ -205,6 +212,7 @@ struct Preview {
     stopping: bool,
     status: String,
     notice: String,
+    feedback: Option<(&'static str, f64)>,
     server: String,
     user: String,
     password: Zeroizing<String>,
@@ -549,23 +557,50 @@ impl Room {
         self.loading = false;
         self.hydrating = false;
     }
-    fn quote(&self, event: &str) -> String {
+    fn display<'a>(&'a self, sender: &'a str) -> &'a str {
+        self.members
+            .get(sender)
+            .map(|p| p.name.as_str())
+            .filter(|n| !n.is_empty())
+            .unwrap_or(sender)
+    }
+    // A name followed by a colon is ordinary text unless Matrix reports a mention.
+    fn addressed<'a>(&self, msg: &'a Message, body: &'a str) -> (Option<&'a str>, &'a str) {
+        for id in &msg.mentions {
+            for prefix in [self.display(id), id.as_str()] {
+                if let Some(rest) = body.strip_prefix(prefix).and_then(|s| s.strip_prefix(':')) {
+                    return (Some(id), rest.trim_start());
+                }
+            }
+        }
+        (None, body)
+    }
+    fn quoted(&self, event: &str, me: &str) -> (String, String) {
         self.visible()
             .iter()
             .chain(&self.messages)
             .find(|m| m.id == event)
             .map(|m| {
-                let text: String = self
-                    .body(m)
+                let text = network::forwarded(self.body(m))
+                    .1
                     .lines()
                     .next()
                     .unwrap_or_default()
                     .chars()
                     .take(64)
                     .collect();
-                format!("{} · {text}", m.sender)
+                let name = if m.sender == me {
+                    "Вы"
+                } else {
+                    self.display(&m.sender)
+                };
+                (name.into(), text)
             })
-            .unwrap_or_else(|| "Исходное сообщение недоступно".into())
+            .unwrap_or_else(|| ("Ответ".into(), "Исходное сообщение недоступно".into()))
+    }
+    fn quote(&self, event: &str) -> String {
+        let (name, text) = self.quoted(event, "");
+        format!("{name} · {text}")
     }
 
     fn reaction_summary(&self) -> BTreeMap<&str, BTreeMap<&str, BTreeSet<&str>>> {
@@ -614,6 +649,7 @@ impl Preview {
                     direct: true,
                     messages: vec![
                         Message {
+                            mentions: vec![],
                             media: None,
                             time: "10:38".into(),
                             id: "$demo0".into(),
@@ -622,6 +658,7 @@ impl Preview {
                             body: "Какой значок лучше видно в трее?".into(),
                         },
                         Message {
+                            mentions: vec![],
                             media: None,
                             time: "10:39".into(),
                             id: "$demo1".into(),
@@ -630,6 +667,7 @@ impl Preview {
                             body: "Мне нравится бирюзовый. А тебе?".into(),
                         },
                         Message {
+                            mentions: vec![],
                             media: None,
                             time: "10:46".into(),
                             id: "$demo2".into(),
@@ -644,6 +682,7 @@ impl Preview {
                     title: "Дизайн TMTX".into(),
                     unread: 2,
                     messages: vec![Message {
+                        mentions: vec![],
                         media: None,
                         time: "10:37".into(),
                         id: "$demo3".into(),
@@ -668,6 +707,7 @@ impl Preview {
                 direct,
                 unread,
                 messages: vec![Message {
+                    mentions: vec![],
                     media: None,
                     time: ["10:14", "09:52", "09:08", "08:48", "08:20"][app.rooms.len() - 2].into(),
                     id: format!("$demo{}", app.rooms.len() + 4),
@@ -738,6 +778,7 @@ impl Preview {
             }
         } else {
             room.messages.push(Message {
+                mentions: vec![],
                 media: None,
                 time: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
                 id: format!("$sent{}", room.messages.len()),
@@ -802,6 +843,9 @@ impl Preview {
                 .into();
             }
             Update::BackupReady(ready) => {
+                if ready {
+                    self.offer_recovery = false;
+                }
                 if self.backup_ready != ready {
                     self.backup_ready = ready;
                     self.refresh_after_restore = ready;
@@ -1057,6 +1101,15 @@ impl Preview {
                     r.earlier = Some(token);
                 }
             }
+            Update::OfferRecovery => self.offer_recovery = !self.backup_ready,
+            Update::Picture(uri, image) => self.avatars.finish(uri, image),
+            Update::Profiles(id, peer, picture, members) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.members.extend(members);
+                    room.peer = peer;
+                    room.picture = picture;
+                }
+            }
             Update::Room(id, title) => {
                 if let Some(r) = self.by_id(&id) {
                     r.title = title;
@@ -1161,37 +1214,48 @@ impl Preview {
         before.apply(ctx);
         self.updater.poll(ctx);
         self.content(ctx);
+        let c = before.colors();
+        if let Some(dialog) = &mut self.verification {
+            if let verification::Stage::Finished(status) = dialog.stage {
+                self.feedback = Some((status, ctx.input(|i| i.time) + 5.));
+                self.verification = None;
+            }
+        }
+        self.notifications(ctx, c);
         self.recovery_window(ctx);
+        self.recovery_offer(ctx, c);
         if let (Some(dialog), Some(session)) = (&mut self.key_dialog, &self.session)
-            && (self.stopping || dialog.show(ctx, session, &mut self.key_busy))
+            && (self.stopping || dialog.show(ctx, session, &mut self.key_busy, c))
         {
             self.key_dialog = None;
         }
         if let Some(result) = &self.key_result {
-            let dialog = egui::Modal::new("key-result".into()).show(ctx, |ui| {
+            let dialog = dialogs::sheet(ctx, "key-result", c).show(ctx, |ui| {
                 ui.set_width(380.);
-                ui.heading("Ключи комнат");
+                dialogs::header(ui, 9, "Ключи комнат", c);
                 ui.label(result);
-                ui.button("Закрыть").clicked()
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), 36.),
+                    Layout::right_to_left(Align::Center),
+                    |ui| dialogs::primary(ui, "Закрыть", true, c),
+                )
+                .inner
             });
             if dialog.inner || dialog.should_close() {
                 self.key_result = None;
             }
         }
         if self.confirm_logout {
-            let dialog=egui::Modal::new("logout".into()).show(ctx,|ui|{
-                ui.set_width(390.);
-                ui.heading("Выйти из аккаунта?");
+            let dialog = dialogs::sheet(ctx,"logout",c).show(ctx, |ui| {
+                ui.set_width(410.);
+                dialogs::header(ui,2,"Выйти из аккаунта?",c);
                 ui.label("Выход завершит сеанс и удалит его локальные ключи. Чтобы сохранить постоянный сеанс, просто закройте окно приложения.");
-                if self.logout_blocked {ui.label("Очередь запросов занята. Повторите выход.");}
-                ui.horizontal(|ui|{
-                    if ui.button("Отмена").clicked(){self.confirm_logout=false;}
-                    if ui.button("Выйти из аккаунта").clicked(){
-                        self.stopping=self.session.as_ref().is_some_and(|s|s.request(Command::Logout));
-                        self.confirm_logout=!self.stopping;
-                        self.logout_blocked = !self.stopping;
-                    }
-                });
+                if self.logout_blocked {ui.colored_label(c.warning,"Очередь запросов занята. Повторите выход.");}
+                if dialogs::actions(ui,"Выйти из аккаунта",true,appearance::Colors{button:c.warning,button_text:c.base,..c}){
+                    self.stopping=self.session.as_ref().is_some_and(|s|s.request(Command::Logout));
+                    self.confirm_logout=!self.stopping;
+                    self.logout_blocked = !self.stopping;
+                }
             });
             if dialog.should_close() {
                 self.confirm_logout = false;
@@ -1201,7 +1265,7 @@ impl Preview {
         self.creation_window(ctx);
         self.action_dialog(ctx);
         self.media
-            .show(ctx, &mut self.notice, &self.rooms, self.session.as_ref());
+            .show(ctx, &mut self.notice, &self.rooms, self.session.as_ref(), c);
         if let (Some(session), Some(room)) = (&self.session, self.rooms.get(self.current)) {
             self.paste.dialog(
                 ctx,
@@ -1210,93 +1274,17 @@ impl Preview {
                 session,
                 self.online && !self.stopping && !self.working && !self.media.busy(),
                 &mut self.notice,
+                c,
             );
+        }
+        if let Some(dialog) = &mut self.verification {
+            dialog.window(ctx, c);
         }
         if self.appearance != before {
             if let Some(path) = &self.config {
                 self.save_failed = self.appearance.save(path).is_err();
             }
             ctx.request_repaint();
-        }
-    }
-    fn recovery_window(&mut self, ctx: &egui::Context) {
-        if !self.recovery_open {
-            return;
-        }
-        let mut close = self.stopping || self.session.is_none();
-        let dialog = egui::Modal::new("account-recovery".into()).show(ctx, |ui| {
-            ui.set_width(410.);
-            ui.heading("Восстановление переписки");
-            ui.add_space(6.);
-            let was_phrase = self.phrase;
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.phrase, false, "Ключ восстановления");
-                ui.selectable_value(&mut self.phrase, true, "Парольная фраза");
-            });
-            if was_phrase != self.phrase {
-                self.recovery = Default::default();
-                self.reveal = false;
-            }
-            ui.label(if self.phrase {
-                "Введите парольную фразу хранилища Matrix. Пробелы важны. Пароль входа не подходит."
-            } else {
-                "Вставьте ключ восстановления из Element или другого клиента Matrix."
-            });
-            ui.label("Доступная история всех чатов расшифруется автоматически.");
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut *self.recovery)
-                    .hint_text(if self.phrase {
-                        "Парольная фраза Matrix"
-                    } else {
-                        "Ключ Matrix"
-                    })
-                    .password(!self.reveal)
-                    .desired_width(f32::INFINITY),
-            );
-            if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field.id) {
-                state.clear_undoer();
-                state.store(ctx, field.id);
-            }
-            ui.checkbox(&mut self.reveal, "Показать");
-            ui.add_space(8.);
-            ui.horizontal(|ui| {
-                let submit = ui
-                    .add_enabled(
-                        !self.recovery.is_empty(),
-                        egui::Button::new("Восстановить ключи"),
-                    )
-                    .clicked()
-                    || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-                if submit && !self.recovery.is_empty() && !close {
-                    self.unlocking = self.session.as_ref().is_some_and(|s| {
-                        s.request(Command::Recover(std::mem::take(&mut self.recovery)))
-                    });
-                    self.notice = if self.unlocking {
-                        String::new()
-                    } else {
-                        "Очередь занята".into()
-                    };
-                    close = true;
-                }
-                close |= ui.button("Отмена").clicked();
-            });
-            ui.separator();
-            if ui
-                .add_enabled(
-                    self.verification.is_none() && self.online,
-                    egui::Button::new("Подтвердить с другого устройства"),
-                )
-                .clicked()
-            {
-                if let Some(session) = &self.session {
-                    close = session.request(Command::Verify);
-                }
-            }
-        });
-        if close || dialog.should_close() {
-            self.recovery_open = false;
-            self.reveal = false;
-            self.recovery = Default::default();
         }
     }
     fn request_visible_history(&mut self) {
@@ -1394,38 +1382,6 @@ impl Preview {
             }
         }
     }
-    fn account_controls(&mut self, ui: &mut egui::Ui) {
-        if ui
-            .add_enabled(!self.stopping, egui::Button::new("Выйти"))
-            .clicked()
-        {
-            self.ask_logout();
-        }
-        if self.me.is_empty() {
-            return;
-        }
-        ui.label(&self.me)
-            .on_hover_text(format!("Это устройство · {}", self.device_id));
-        if ui
-            .add_enabled(
-                self.online && self.verification.is_none() && !self.stopping,
-                egui::Button::new("Проверить устройство"),
-            )
-            .clicked()
-        {
-            self.start_verification();
-        }
-        if ui
-            .add_enabled(
-                self.online && !self.unlocking && !self.stopping,
-                egui::Button::new("Восстановить"),
-            )
-            .clicked()
-        {
-            self.settings = false;
-            self.recovery_open = true;
-        }
-    }
     fn content(&mut self, ctx: &egui::Context) {
         let c = self.appearance.colors();
         let mut budget = EventBudget::new();
@@ -1446,76 +1402,6 @@ impl Preview {
         }
         if live {
             let waiting = self.stopping || !self.online || self.rooms.is_empty();
-            let show_account = !waiting && !self.backup_ready;
-            let pending = if self.backup_ready && !waiting {
-                self.rooms
-                    .iter()
-                    .filter(|r| r.needs_restore(true) || r.hydrating)
-                    .count()
-            } else {
-                0
-            };
-            if show_account
-                || pending > 0
-                || self.unlocking
-                || self.verification.is_some()
-                || self.key_busy
-                || self.working
-                || self.media.user_transfer()
-                || self.paste.sending()
-                || !self.notice.is_empty()
-            {
-                egui::TopBottomPanel::top("session")
-                    .frame(Frame::new().fill(c.base).inner_margin(8))
-                    .show(ctx, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            if show_account {
-                                self.account_controls(ui);
-                            }
-                            if self.unlocking {
-                                ui.label("Открываем резервную копию…");
-                            } else if pending > 0 {
-                                ui.spinner();
-                                ui.small(format!("Восстановление · осталось чатов {pending}"));
-                            }
-                        });
-                        if self
-                            .verification
-                            .as_mut()
-                            .is_some_and(|dialog| dialog.show(ui, c))
-                        {
-                            self.verification = None;
-                        }
-                        if self.key_busy {
-                            ui.label("Обработка файла ключей…");
-                        }
-                        if self.working || self.media.user_transfer() || self.paste.sending() {
-                            ui.horizontal_wrapped(|ui| {
-                                let (cur, total) = self.progress;
-                                if total > 0 {
-                                    ui.add(
-                                        egui::ProgressBar::new(cur as f32 / total as f32)
-                                            .desired_width(140.)
-                                            .show_percentage(),
-                                    );
-                                } else {
-                                    ui.label("Передача…");
-                                }
-                                if ui.button("Остановить").clicked() {
-                                    self.session.as_ref().unwrap().request(Command::Cancel);
-                                }
-                            });
-                        }
-                        if !self.notice.is_empty() {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(&self.notice);
-                                if ui.small_button("Закрыть").clicked() {
-                                    self.notice.clear();
-                                }
-                            });
-                        }
-                    });
-            }
             if waiting {
                 self.session_screen(ctx);
                 return;
@@ -1563,11 +1449,13 @@ impl Preview {
                     let room = &mut self.rooms[self.current];
                     let available = !room.pending;
                     let draft_id = ui.make_persistent_id(("draft", self.current, &room.id));
-                    if let Some(id) = room
-                        .id
-                        .as_ref()
-                        .filter(|_| live && available && self.key_dialog.is_none())
-                    {
+                    if let Some(id) = room.id.as_ref().filter(|_| {
+                        live && available
+                            && self.key_dialog.is_none()
+                            && !self.recovery_open
+                            && !self.offer_recovery
+                            && self.verification.is_none()
+                    }) {
                         self.paste.input(ui, id, draft_id, &mut self.notice);
                         if ui
                             .add_enabled(!self.paste.busy(), egui::Button::new("+"))
@@ -1790,12 +1678,13 @@ impl Preview {
                     egui::vec2(ui.available_width(), 40.),
                     egui::Sense::hover(),
                 );
-                appearance::avatar(
-                    ui,
-                    bar.left_center() + egui::vec2(20., 0.),
-                    &room.title,
-                    !room.direct,
-                );
+                let at = bar.left_center() + egui::vec2(20., 0.);
+                if !self
+                    .avatars
+                    .paint(ui, at, room.photo(), self.session.as_ref())
+                {
+                    appearance::avatar(ui, at, &room.title, !room.direct);
+                }
                 let search = egui::Rect::from_center_size(
                     bar.right_center() - egui::vec2(17., 0.),
                     egui::Vec2::splat(34.),
@@ -2027,7 +1916,7 @@ impl Preview {
                             let (layout, fill) = if msg.sender == self.me {
                                 (Layout::right_to_left(Align::Center), c.sent)
                             } else {
-                                (Layout::left_to_right(Align::Center), c.base)
+                                (Layout::left_to_right(Align::Center), c.received)
                             };
                             let reactions = summaries.remove(msg.id.as_str()).unwrap_or_default();
                             let row = ui.allocate_ui_with_layout(
@@ -2037,9 +1926,46 @@ impl Preview {
                                     let check = (!room.selected.is_empty()).then(|| {
                                         ui.allocate_space(egui::vec2(23., 23.)).1.center().x
                                     });
+                                    if live && ui.available_width() >= 300. {
+                                        let (r, _) = ui.allocate_exact_size(
+                                            egui::Vec2::splat(38.),
+                                            egui::Sense::hover(),
+                                        );
+                                        let uri = room
+                                            .members
+                                            .get(&msg.sender)
+                                            .and_then(|p| p.photo.as_ref());
+                                        if !self.avatars.paint(
+                                            ui,
+                                            r.center(),
+                                            uri,
+                                            self.session.as_ref(),
+                                        ) {
+                                            appearance::avatar(
+                                                ui,
+                                                r.center(),
+                                                room.display(&msg.sender),
+                                                false,
+                                            );
+                                        }
+                                    }
                                     let bubble = Frame::new()
                                         .fill(fill)
-                                        .corner_radius(17)
+                                        .stroke(egui::Stroke::new(
+                                            1.,
+                                            fill.lerp_to_gamma(c.ink, 0.12),
+                                        ))
+                                        .corner_radius(if msg.sender == self.me {
+                                            egui::CornerRadius {
+                                                se: 5,
+                                                ..egui::CornerRadius::same(16)
+                                            }
+                                        } else {
+                                            egui::CornerRadius {
+                                                sw: 5,
+                                                ..egui::CornerRadius::same(16)
+                                            }
+                                        })
                                         .inner_margin(egui::Margin::symmetric(11, 8))
                                         .show(ui, |ui| {
                                             let limit =
@@ -2048,16 +1974,27 @@ impl Preview {
                                                 .id
                                                 .as_ref()
                                                 .and_then(|id| self.media.thumbnail_width(id, msg));
-                                            let body = room.body(msg);
+                                            let (source, body) = network::forwarded(room.body(msg));
+                                            let (recipient, body) = room.addressed(msg, body);
+                                            let forwarded = source.map(|id| {
+                                                format!("Переслано · {}", room.display(id))
+                                            });
+                                            let sender = if msg.sender == self.me {
+                                                "Вы"
+                                            } else {
+                                                room.display(&msg.sender)
+                                            };
                                             let hide_name = thumb.is_some()
                                                 && msg.media.as_ref().is_some_and(|m| {
                                                     body.strip_prefix("Изображение · ")
                                                         == Some(&m.name)
                                                 });
-                                            let quote =
-                                                msg.reply.as_ref().map(|target| room.quote(target));
-                                            let author =
-                                                live && !room.direct && msg.sender != self.me;
+                                            let quote = msg
+                                                .reply
+                                                .as_ref()
+                                                .map(|target| room.quoted(target, &self.me));
+                                            let author = (!room.direct && msg.sender != self.me)
+                                                || source.is_some();
                                             let read = msg.sender == self.me
                                                 && latest_read.is_some_and(|last| last >= j);
                                             let measure = |text: &str, font| {
@@ -2079,12 +2016,30 @@ impl Preview {
                                             };
                                             let mut width = stamp.max(body_width);
                                             if author {
-                                                width = width
-                                                    .max(measure(&msg.sender, font.clone()) + 2.);
+                                                width = width.max(
+                                                    measure(sender, appearance::semibold(14.)) + 3.,
+                                                );
                                             }
-                                            if let Some(q) = &quote {
-                                                width =
-                                                    width.max(emoji::width(ui, q, 14., limit) + 2.);
+                                            if let Some(id) = recipient {
+                                                width = width.max(
+                                                    measure(
+                                                        &format!("Кому · {}", room.display(id)),
+                                                        appearance::semibold(13.),
+                                                    ) + 18.,
+                                                );
+                                            }
+                                            if let Some(name) = &forwarded {
+                                                width = width.max(
+                                                    measure(name, appearance::semibold(14.)) + 3.,
+                                                );
+                                            }
+                                            if let Some((name, q)) = &quote {
+                                                width = width
+                                                    .max(emoji::width(ui, q, 14., limit) + 22.)
+                                                    .max(
+                                                        measure(name, appearance::semibold(13.))
+                                                            + 22.,
+                                                    );
                                             }
                                             if let Some(m) = &msg.media {
                                                 width = width
@@ -2121,18 +2076,86 @@ impl Preview {
                                             ui.spacing_mut().item_spacing.y = 3.;
                                             ui.vertical(|ui| {
                                                 if author {
-                                                    ui.colored_label(accent, &msg.sender);
-                                                }
-                                                if let (Some(target), Some(q)) = (&msg.reply, quote)
-                                                {
-                                                    if emoji::label(
-                                                        ui,
-                                                        &q,
-                                                        14.,
-                                                        accent,
-                                                        emoji::Kind::Link,
+                                                    let color = appearance::sender_color(
+                                                        &msg.sender,
+                                                        self.appearance.dark,
+                                                    );
+                                                    ui.add(
+                                                        egui::Label::new(
+                                                            RichText::new(sender)
+                                                                .font(appearance::semibold(14.))
+                                                                .color(color),
+                                                        )
+                                                        .truncate(),
                                                     )
-                                                    .clicked()
+                                                    .on_hover_text(&msg.sender);
+                                                }
+                                                if let (Some(name), Some(id)) = (&forwarded, source)
+                                                {
+                                                    ui.add(
+                                                        egui::Label::new(
+                                                            RichText::new(name)
+                                                                .font(appearance::semibold(14.))
+                                                                .color(
+                                                                    accent
+                                                                        .lerp_to_gamma(c.ink, 0.35),
+                                                                ),
+                                                        )
+                                                        .truncate(),
+                                                    )
+                                                    .on_hover_text(format!(
+                                                        "Автор по данным отправителя · {id}"
+                                                    ));
+                                                }
+                                                if let (Some(target), Some((name, q))) =
+                                                    (&msg.reply, quote)
+                                                {
+                                                    let quote = Frame::new()
+                                                        .fill(fill.lerp_to_gamma(c.ink, 0.065))
+                                                        .inner_margin(egui::Margin::symmetric(
+                                                            10, 5,
+                                                        ))
+                                                        .corner_radius(7)
+                                                        .show(ui, |ui| {
+                                                            ui.set_width(ui.available_width());
+                                                            ui.add(
+                                                                egui::Label::new(
+                                                                    RichText::new(name)
+                                                                        .font(appearance::semibold(
+                                                                            13.,
+                                                                        ))
+                                                                        .color(
+                                                                            accent.lerp_to_gamma(
+                                                                                c.ink, 0.4,
+                                                                            ),
+                                                                        ),
+                                                                )
+                                                                .truncate(),
+                                                            );
+                                                            emoji::label(
+                                                                ui,
+                                                                &q,
+                                                                14.,
+                                                                c.ink,
+                                                                emoji::Kind::Preview,
+                                                            );
+                                                        })
+                                                        .response;
+                                                    let rect = quote.rect;
+                                                    ui.painter().rect_filled(
+                                                        egui::Rect::from_min_size(
+                                                            rect.min,
+                                                            egui::vec2(3., rect.height()),
+                                                        ),
+                                                        2.,
+                                                        accent,
+                                                    );
+                                                    if quote
+                                                        .interact(egui::Sense::click())
+                                                        .on_hover_cursor(
+                                                            egui::CursorIcon::PointingHand,
+                                                        )
+                                                        .clicked()
                                                     {
                                                         if let Some(i) = room
                                                             .visible()
@@ -2146,7 +2169,32 @@ impl Preview {
                                                         }
                                                     }
                                                 }
-                                                let text_rect = if hide_name {
+                                                if let Some(id) = recipient {
+                                                    let color = if id == self.me {
+                                                        c.warning
+                                                    } else {
+                                                        accent.lerp_to_gamma(c.ink, 0.28)
+                                                    };
+                                                    Frame::new()
+                                                        .fill(fill.lerp_to_gamma(color, 0.12))
+                                                        .corner_radius(8)
+                                                        .inner_margin(egui::Margin::symmetric(7, 3))
+                                                        .show(ui, |ui| {
+                                                            ui.add(
+                                                                egui::Label::new(
+                                                                    RichText::new(format!(
+                                                                        "Кому · {}",
+                                                                        room.display(id)
+                                                                    ))
+                                                                    .font(appearance::semibold(13.))
+                                                                    .color(color),
+                                                                )
+                                                                .truncate(),
+                                                            )
+                                                            .on_hover_text(id);
+                                                        });
+                                                }
+                                                let text_rect = if hide_name || body.is_empty() {
                                                     None
                                                 } else {
                                                     Some(
@@ -2521,6 +2569,7 @@ mod tests {
         let id = Id::try_from("!r:example.org").unwrap();
         p.apply(Update::Room(id.clone(), "Room".into()));
         let msg = |n: &str| Message {
+            mentions: vec![],
             media: None,
             time: "12:00".into(),
             id: n.into(),
@@ -2583,6 +2632,7 @@ mod tests {
         p.apply(Update::Text(
             id.clone(),
             Message {
+                mentions: vec![],
                 media: None,
                 time: "12:00".into(),
                 id: "$m".into(),

@@ -54,7 +54,7 @@ pub struct Gallery {
     texture_limit: u32,
 }
 
-fn decode(data: &[u8]) -> Option<image::RgbaImage> {
+pub(super) fn decode(data: &[u8]) -> Option<image::RgbaImage> {
     let reader = image::ImageReader::new(Cursor::new(data))
         .with_guessed_format()
         .ok()?;
@@ -312,6 +312,7 @@ impl Gallery {
         notice: &mut String,
         rooms: &[Room],
         session: Option<&Session>,
+        c: appearance::Colors,
     ) {
         self.texture_limit = ctx.input(|i| i.max_texture_side) as u32;
         if let Some(rx) = &self.copying {
@@ -381,22 +382,21 @@ impl Gallery {
         self.lightbox(ctx, rooms, session, notice);
         if let Some((_, path, data)) = &mut self.save {
             let mut close = false;
-            let m = egui::Modal::new("save".into()).show(ctx, |ui| {
-                ui.heading("Сохранить файл");
+            let m = dialogs::sheet(ctx, "save", c).show(ctx, |ui| {
+                ui.set_width(420.);
+                dialogs::header(ui, 13, "Сохранить файл", c);
                 ui.label("Полный путь · существующие файлы не заменяются");
-                ui.add(egui::TextEdit::singleline(path).desired_width(410.));
-                ui.horizontal(|ui| {
-                    if ui.button("Сохранить как").clicked() {
-                        close = save_to(Path::new(path), data).is_ok();
-                        *notice = if close {
-                            "Файл сохранён"
-                        } else {
-                            "Проверьте путь, права и наличие файла."
-                        }
-                        .into();
+                signin::input(ui, path, "Полный путь", 3, None, c);
+                if dialogs::actions(ui, "Сохранить как", !path.is_empty(), c) {
+                    close = save_to(Path::new(path), data).is_ok();
+                    *notice = if close {
+                        "Файл сохранён"
+                    } else {
+                        "Проверьте путь, права и наличие файла."
                     }
-                    close |= ui.button("Отмена").clicked();
-                });
+                    .into();
+                }
+
                 if notice.starts_with("Проверьте путь") {
                     ui.label(notice.as_str());
                 }
@@ -467,7 +467,13 @@ fn large_inline_decode_leaves_ui_free() {
     let start = std::time::Instant::now();
     while gallery.busy() {
         let _ = ctx.run(Default::default(), |ctx| {
-            gallery.show(ctx, &mut notice, &[], None);
+            gallery.show(
+                ctx,
+                &mut notice,
+                &[],
+                None,
+                appearance::Appearance::default().colors(),
+            );
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.label("Открытый чат");
             });

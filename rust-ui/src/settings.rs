@@ -12,14 +12,7 @@ pub enum Page {
     Search,
     Updates,
 }
-pub fn sheet(ctx: &egui::Context, id: &str, c: Colors) -> egui::Modal {
-    egui::Modal::new(egui::Id::new(id)).frame(
-        Frame::window(&ctx.style())
-            .fill(c.base)
-            .inner_margin(20)
-            .corner_radius(22),
-    )
-}
+use dialogs::sheet;
 pub fn title(ui: &mut Ui, name: &str) {
     ui.label(RichText::new(name).font(appearance::semibold(21.)));
 }
@@ -176,7 +169,16 @@ impl Preview {
         if !self.me.is_empty() {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(46., 48.), Sense::hover());
-                appearance::avatar(ui, r.center(), self.me.trim_start_matches('@'), false);
+                let uri = self
+                    .rooms
+                    .iter()
+                    .find_map(|r| r.members.get(&self.me)?.photo.as_ref());
+                if !self
+                    .avatars
+                    .paint(ui, r.center(), uri, self.session.as_ref())
+                {
+                    appearance::avatar(ui, r.center(), self.me.trim_start_matches('@'), false);
+                }
                 ui.vertical(|ui| {
                     ui.add(
                         egui::Label::new(RichText::new(&self.me).font(appearance::semibold(15.)))
@@ -293,39 +295,43 @@ impl Preview {
                 }
             }
         });
-        ui.horizontal(|ui| {
-            for (palette, label) in [(0, "Лагуна"), (1, "Аврора"), (2, "Графит")]
-            {
-                let col = appearance::Appearance { palette, ..*p }.colors();
-                let (r, b) = ui.allocate_exact_size(vec2(121., 61.), Sense::click());
-                ui.painter().rect_filled(r, 10., col.wall);
-                if p.palette == palette || b.hovered() {
-                    ui.painter().rect_stroke(
-                        r,
-                        10.,
-                        egui::Stroke::new(1.6, col.accent),
-                        egui::StrokeKind::Inside,
+        for group in [
+            [(0, "Лагуна"), (1, "Аврора"), (2, "Графит")],
+            [(3, "Океан"), (4, "Сакура"), (5, "Лес")],
+        ] {
+            ui.horizontal(|ui| {
+                for (palette, label) in group {
+                    let col = appearance::Appearance { palette, ..*p }.colors();
+                    let (r, b) = ui.allocate_exact_size(vec2(121., 52.), Sense::click());
+                    ui.painter().rect_filled(r, 10., col.wall);
+                    if p.palette == palette || b.hovered() {
+                        ui.painter().rect_stroke(
+                            r,
+                            10.,
+                            egui::Stroke::new(1.6, col.accent),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    for (i, color) in [col.received, col.sent, col.button].into_iter().enumerate() {
+                        ui.painter().circle_filled(
+                            r.center() + vec2((i as f32 - 1.) * 16., -9.),
+                            10.,
+                            color,
+                        );
+                    }
+                    ui.painter().text(
+                        r.center() + vec2(0., 12.),
+                        Align2::CENTER_CENTER,
+                        label,
+                        FontId::proportional(13.),
+                        col.ink,
                     );
+                    if b.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        p.palette = palette;
+                    }
                 }
-                for (i, color) in [col.base, col.sent, col.button].into_iter().enumerate() {
-                    ui.painter().circle_filled(
-                        r.center() + vec2((i as f32 - 1.) * 16., -11.),
-                        10.,
-                        color,
-                    );
-                }
-                ui.painter().text(
-                    r.center() + vec2(0., 14.),
-                    Align2::CENTER_CENTER,
-                    label,
-                    FontId::proportional(13.),
-                    col.ink,
-                );
-                if b.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    p.palette = palette;
-                }
-            }
-        });
+            });
+        }
         ui.horizontal(|ui| {
             ui.label("Насыщенность");
             ui.add(

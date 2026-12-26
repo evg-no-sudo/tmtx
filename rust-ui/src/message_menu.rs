@@ -177,7 +177,7 @@ impl Menu<'_> {
                 )));
             }
             if row(ui, Glyph::Forward, "Переслать") {
-                pick = Some(Choice::Prompt(Prompt::Forward(single(), None)));
+                pick = Some(Choice::Prompt(Prompt::Forward(single(), None, true)));
             }
             if room.rights.pin {
                 let pinned = room.pins.contains(&m.id);

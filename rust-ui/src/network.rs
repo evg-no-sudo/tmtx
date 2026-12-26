@@ -55,6 +55,7 @@ pub fn server(input: &str) -> Option<String> {
 
 #[derive(Clone)]
 pub struct Message {
+    pub mentions: Vec<String>,
     pub media: Option<Box<Media>>,
     pub time: String,
     pub id: String,
@@ -114,12 +115,43 @@ pub enum Command {
     Read(Id, String),
 }
 
+// Keep the attribution readable in other clients. It is a sender-supplied
+// caption, never a substitute for the authenticated sender of the event.
+pub fn forwarded(text: &str) -> (Option<&str>, &str) {
+    if let Some((line, rest)) = text.split_once('\n')
+        && let Some(author) = line.strip_prefix("Переслано от ")
+        && matrix_sdk::ruma::UserId::parse(author).is_ok()
+    {
+        return (Some(author), rest);
+    }
+    (None, text)
+}
+impl Message {
+    fn forward(&self, credit: bool) -> String {
+        let (author, body) = forwarded(&self.body);
+        if credit {
+            format!("Переслано от {}\n{body}", author.unwrap_or(&self.sender))
+        } else {
+            body.to_owned()
+        }
+    }
+}
 pub enum Update {
+    Profiles(
+        Id,
+        Option<String>,
+        Option<matrix_sdk::ruma::OwnedMxcUri>,
+        std::collections::BTreeMap<String, crate::avatars::Member>,
+    ),
+    Picture(matrix_sdk::ruma::OwnedMxcUri, Option<egui::ColorImage>),
+    OfferRecovery,
     People(u64, create::Results),
     Started(create::Started),
     KeyFile(crate::key_file::Outcome),
     BackupReady(bool),
-    RetryKeys { changed: bool },
+    RetryKeys {
+        changed: bool,
+    },
     PreviousBatch(Id, String),
     Recovered(Option<bool>),
     ChatFlags(Id, Option<f64>, bool),
@@ -164,6 +196,7 @@ pub enum Update {
 }
 
 pub struct Session {
+    pub avatars: channel::Sender<matrix_sdk::ruma::OwnedMxcUri>,
     interrupt: Option<tokio::sync::oneshot::Sender<()>>,
     logging_out: std::cell::Cell<bool>,
     tx: Option<channel::Sender<Command>>,
@@ -178,6 +211,7 @@ impl Session {
         let (_, events) = mpsc::channel();
         (
             Self {
+                avatars: channel::channel(1).0,
                 tx: Some(tx),
                 events,
                 interrupt: None,
@@ -191,6 +225,7 @@ impl Session {
     pub fn start(login: Login, _ctx: egui::Context) -> Self {
         let (tx, rx) = channel::channel(8);
         let (out, events) = mpsc::channel();
+        let (avatars, photos) = channel::channel(12);
         let (interrupt, stop) = tokio::sync::oneshot::channel();
         let task = thread::spawn(move || {
             let post = |event| {
@@ -204,7 +239,7 @@ impl Session {
                 .build();
             let status = match runtime {
                 Ok(rt) => {
-                    let result = rt.block_on(run(login, rx, stop, &post));
+                    let result = rt.block_on(run(login, rx, photos, stop, &post));
                     rt.shutdown_timeout(Duration::from_secs(2));
                     result
                 }
@@ -213,6 +248,7 @@ impl Session {
             post(Update::End(status));
         });
         Self {
+            avatars,
             tx: Some(tx),
             events,
             task: Some(task),
@@ -735,6 +771,7 @@ async fn upload(
     client: &Client,
     id: &Id,
     files: &[Upload],
+    caption: Option<String>,
     done: &std::cell::Cell<usize>,
     post: &impl Fn(Update),
 ) -> Option<()> {
@@ -760,7 +797,11 @@ async fn upload(
                     file.name.clone(),
                     &file.mime,
                     std::sync::Arc::unwrap_or_clone(file.data),
-                    AttachmentConfig::new().info(info),
+                    AttachmentConfig::new()
+                        .info(info)
+                        .caption(caption.clone().map(
+                            matrix_sdk::ruma::events::room::message::TextMessageEventContent::plain,
+                        )),
                 )
                 .with_send_progress_observable(progress),
             );
@@ -831,6 +872,7 @@ async fn interruptible<T>(
 async fn run(
     login: Login,
     mut rx: channel::Receiver<Command>,
+    mut photos: channel::Receiver<matrix_sdk::ruma::OwnedMxcUri>,
     mut stop: tokio::sync::oneshot::Receiver<()>,
     post: &impl Fn(Update),
 ) -> &'static str {
@@ -887,6 +929,9 @@ async fn run(
         let mut states = backups.state_stream();
         let mut ready = backups.are_enabled().await;
         post(Update::BackupReady(ready));
+        if !resuming && !ready {
+            post(Update::OfferRecovery);
+        }
         let mut keys = client.encryption().room_keys_received_stream().await;
         {
             let (verification_tx, requests) = verification::listen(&client);
@@ -905,6 +950,7 @@ async fn run(
                 ))
             };
             let mut scan = None;
+            let mut thumbnails = futures_util::stream::FuturesUnordered::new();
             let mut changes = futures_util::stream::FuturesUnordered::new();
             let mut unlocking = None;
             let mut key_file = None;
@@ -963,6 +1009,8 @@ async fn run(
                                 post(Update::KeyFile(result));
                             }
                         }
+                        Some(uri)=photos.recv(),if thumbnails.len()<3=>{thumbnails.push(crate::avatars::fetch(&client,uri));},
+                        Some((uri,image))=thumbnails.next(),if !thumbnails.is_empty()=>{post(Update::Picture(uri,image));},
                         Some(())=changes.next(),if !changes.is_empty()=>{},
                         ()=async {if let Some(task)=unlocking.as_mut(){task.await}},if unlocking.is_some()=>{unlocking=None;},
                         Some(_) = states.next() => {
@@ -1104,6 +1152,7 @@ async fn run(
                             };
                             match timeout(Duration::from_secs(40), send(&client, &id, &body, reply.as_deref())).await {
                                 Ok(Some(event)) => post(Update::Sent(id, Message {
+                                    mentions:vec![],
                                     media:None,
                                     time:chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(), id: event, sender: me.clone(), body, reply,
                                 })),
@@ -1178,6 +1227,22 @@ async fn run(
                         .map(|n| n.to_string())
                         .unwrap_or_else(|_| id.to_string());
                     post(Update::Room(id.clone(), title));
+                    let targets = room.direct_targets();
+                    let peer = if targets.len() == 1 {
+                        targets
+                            .iter()
+                            .next()
+                            .and_then(|u| u.as_user_id())
+                            .map(ToString::to_string)
+                    } else {
+                        None
+                    };
+                    post(Update::Profiles(
+                        id.clone(),
+                        peer,
+                        room.avatar_url(),
+                        crate::avatars::profiles(&update),
+                    ));
                     chat_flags(&room, post).await;
                     if snapshot
                         && !update
@@ -1411,7 +1476,13 @@ pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Upd
                         let label = if t.body == name || t.body.is_empty() {
                             format!("Файл · {name}")
                         } else {
-                            format!("Файл · {name}\n{}", t.body)
+                            if forwarded(&t.body).0.is_some()
+                                || t.body.starts_with(&format!("Файл · {name}"))
+                            {
+                                t.body
+                            } else {
+                                format!("Файл · {name}\n{}", t.body)
+                            }
                         };
                         (
                             label,
@@ -1428,6 +1499,11 @@ pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Upd
                 post(Update::Text(
                     id.clone(),
                     Message {
+                        mentions: msg
+                            .content
+                            .mentions
+                            .map(|m| m.user_ids.iter().map(ToString::to_string).collect())
+                            .unwrap_or_default(),
                         media,
                         time: chrono::DateTime::from_timestamp_millis(u64::from(
                             msg.origin_server_ts.get(),
@@ -1561,4 +1637,24 @@ async fn normal_close_does_not_cancel_explicit_logout() {
         stop.try_recv(),
         Err(tokio::sync::oneshot::error::TryRecvError::Empty)
     ));
+}
+
+#[test]
+fn attributed_forward_round_trip_and_privacy() {
+    let mut m = Message {
+        sender: "@a:example.org".into(),
+        body: "Смета\n2026".into(),
+        media: None,
+        id: "$a".into(),
+        time: String::new(),
+        reply: None,
+        mentions: vec![],
+    };
+    let text = m.forward(true);
+    assert_eq!(forwarded(&text), (Some("@a:example.org"), m.body.as_str()));
+    m.body = text;
+    m.sender = "@b:example.org".into();
+    assert_eq!(m.forward(true), m.body);
+    assert_eq!(m.forward(false), "Смета\n2026");
+    assert_eq!(forwarded("Анна: привет").0, None);
 }

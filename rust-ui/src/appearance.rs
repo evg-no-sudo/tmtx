@@ -37,6 +37,7 @@ pub struct Colors {
     pub wall: Color32,
     pub end: Color32,
     pub sent: Color32,
+    pub received: Color32,
     pub selected: Color32,
     pub soft: Color32,
     pub edge: Color32,
@@ -69,7 +70,7 @@ impl Appearance {
         f.take(7).read_exact(&mut bytes).ok()?;
         let [
             1,
-            palette @ 0..=2,
+            palette @ 0..=5,
             dark @ 0..=1,
             intensity @ 0..=4,
             gradient @ 0..=1,
@@ -107,6 +108,24 @@ impl Appearance {
     pub fn colors(self) -> Colors {
         let d = self.dark;
         let [base, ink, dim, accent, button, wall, sent] = match (self.palette, d) {
+            (3, true) => [
+                0x1b2b42, 0xf2f7ff, 0xb6c9df, 0x88c8ff, 0x2266a8, 0x0d182a, 0x214f7a,
+            ],
+            (3, false) => [
+                0xf9fcff, 0x192f4c, 0x495f79, 0x11579d, 0x1b62a6, 0xe2ecf7, 0xc3defa,
+            ],
+            (4, true) => [
+                0x362531, 0xfff4f7, 0xe1bbc7, 0xffacc0, 0xa63c60, 0x21141f, 0x75334f,
+            ],
+            (4, false) => [
+                0xfffafb, 0x3e1f31, 0x755065, 0x92294c, 0xa23259, 0xf6e5ec, 0xfbc9db,
+            ],
+            (5, true) => [
+                0x202f29, 0xf4faf3, 0xb7d2c2, 0xa6dea5, 0x337046, 0x0f1c17, 0x325838,
+            ],
+            (5, false) => [
+                0xfafdf7, 0x1a3326, 0x456452, 0x285e37, 0x326b44, 0xe5efdf, 0xc9e7bc,
+            ],
             (1, true) => [
                 0x222337, 0xf6f4ff, 0xb3b4d1, 0xc0adff, 0x7555d7, 0x17192b, 0x504486,
             ],
@@ -189,6 +208,11 @@ impl Appearance {
             wall,
             end: mix(wall, tint, 0.04 + t * 0.1),
             sent,
+            received: if d {
+                mix(base, ink, 0.105)
+            } else {
+                Color32::WHITE
+            },
             selected: mix(base, tint, 0.10 + t * 0.12),
             soft: mix(base, ink, 0.055),
             edge: mix(base, ink, 0.12),
@@ -455,6 +479,9 @@ pub fn glass(ui: &Ui, prefs: Appearance, width: f32, rail: bool) {
             let other = rgb(match prefs.palette {
                 1 => 0x799ee1,
                 2 => 0xcb8967,
+                3 => 0x627adb,
+                4 => 0xe09b73,
+                5 => 0x89b89e,
                 _ => 0x649bd5,
             });
             let mut color = c.base;
@@ -533,4 +560,16 @@ fn switching_rooms_restarts_only_the_incoming_fade() {
     assert_eq!(fade.progress(Some(&a), 1.07), start);
     assert_eq!(fade.progress(Some(&a), 1.24), 1.);
     assert!(fade.started.is_none());
+}
+
+pub fn sender_color(id: &str, dark: bool) -> Color32 {
+    let colors = if dark {
+        [0x90d6ff, 0xffbd91, 0x88e4c8, 0xdebaff, 0xffaec5, 0xc0e794]
+    } else {
+        [0x175e96, 0x8e4508, 0x006753, 0x684291, 0x962950, 0x44651e]
+    };
+    let index = id
+        .bytes()
+        .fold(0usize, |n, b| n.wrapping_mul(31).wrapping_add(b as usize));
+    rgb(colors[index % colors.len()])
 }
