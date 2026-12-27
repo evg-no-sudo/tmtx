@@ -9,7 +9,6 @@ pub struct Panel {
     ring: Option<(matrix_sdk::ruma::OwnedEventId, tokio::time::Instant)>,
     incoming: Option<(String, bool)>,
     active: Option<Id>,
-    notice: Option<&'static str>,
 }
 
 impl Panel {
@@ -105,18 +104,17 @@ impl Preview {
                 }
             }
             Status::Done(note) => {
-                self.calls = Panel {
-                    notice: Some(note),
-                    ..Default::default()
-                }
+                self.calls = Panel::default();
+                self.notice.info(note);
+            }
+            Status::Failed(note) => {
+                self.calls = Panel::default();
+                self.notice.error(note);
             }
         }
     }
 
     pub fn call_window(&mut self, ctx: &egui::Context, c: Colors) {
-        if let Some(note) = self.calls.notice.take() {
-            self.feedback = Some((note, ctx.input(|i| i.time) + 6.));
-        }
         if let Some((_, end)) = &self.calls.ring {
             let remain = end.saturating_duration_since(tokio::time::Instant::now());
             if remain.is_zero() {
@@ -224,7 +222,7 @@ impl Preview {
                 self.calls.ring = None;
                 self.calls.menu = None;
             } else {
-                self.calls.notice = Some("Очередь занята. Попробуйте ещё раз.");
+                self.notice.error("Очередь занята. Попробуйте ещё раз.");
             }
         }
     }

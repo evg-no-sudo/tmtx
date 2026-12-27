@@ -1718,7 +1718,9 @@ pub fn create_winit_window_attributes(
     #[cfg(all(feature = "wayland", target_os = "linux"))]
     if let Some(app_id) = _app_id {
         use winit::platform::wayland::WindowAttributesExtWayland as _;
-        window_attributes = window_attributes.with_name(app_id, "");
+        // winit shares the name across Linux backends. Cinnamon checks the
+        // X11 instance before the class and can match an unrelated empty one.
+        window_attributes = window_attributes.with_name(app_id.clone(), app_id);
     }
 
     #[cfg(all(feature = "x11", target_os = "linux"))]

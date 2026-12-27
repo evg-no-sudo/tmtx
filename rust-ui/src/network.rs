@@ -2,12 +2,13 @@
 mod backfill;
 pub mod create;
 mod jobs;
+use crate::formatting::Body;
 use crate::profile::{Mode, Profile};
 use crate::retry::Queue;
 use crate::verification;
 use eframe::egui;
 use futures_util::StreamExt;
-pub use jobs::{Action, Job, Media, Rights};
+pub use jobs::{Action, Job, Media, MediaKind, Rights};
 use matrix_sdk::{
     Client, RoomState,
     config::{RequestConfig, SyncSettings},
@@ -60,7 +61,7 @@ pub struct Message {
     pub time: String,
     pub id: String,
     pub sender: String,
-    pub body: String,
+    pub body: Body,
     pub reply: Option<String>,
 }
 
@@ -128,13 +129,8 @@ pub fn forwarded(text: &str) -> (Option<&str>, &str) {
     (None, text)
 }
 impl Message {
-    fn forward(&self, credit: bool) -> String {
-        let (author, body) = forwarded(&self.body);
-        if credit {
-            format!("Переслано от {}\n{body}", author.unwrap_or(&self.sender))
-        } else {
-            body.to_owned()
-        }
+    fn forward(&self, credit: bool) -> Body {
+        self.body.forwarded(&self.sender, credit)
     }
 }
 pub enum Update {
@@ -170,9 +166,9 @@ pub enum Update {
     Progress(usize, usize),
     Bytes(Id, String, Vec<u8>),
     Downloaded(Id, String, bool),
-    ActionDone(Id, usize, bool),
+    ActionDone(Id, Result<Option<String>, usize>),
     Access(Id, Rights, Vec<String>),
-    Edited(Id, String, String, String, String, u64),
+    Edited(Id, String, String, String, Body, u64),
     Uploaded(Id, usize),
     Space(Id, String, Vec<Id>),
     Flags(Id, bool, u64),
@@ -187,6 +183,7 @@ pub enum Update {
     Reader(Id, String, String),
     Reaction(Id, String, String, String, String),
     Notice(&'static str),
+    Error(&'static str),
     Identity(String, String),
     Room(Id, String),
     Left(Id),
@@ -678,7 +675,7 @@ async fn change_chat(client: &Client, cmd: Command, post: &impl Fn(Update)) {
         Some(())
     };
     if !matches!(timeout(Duration::from_secs(15), work).await, Ok(Some(()))) {
-        post(Update::Notice(
+        post(Update::Error(
             "Не удалось сохранить настройки чата на сервере.",
         ));
     }
@@ -724,8 +721,8 @@ async fn encrypted_room(client: &Client, id: &Id) -> Option<matrix_sdk::Room> {
     Some(room)
 }
 
-fn content(text: &str, reply: Option<&str>) -> Option<RoomMessageEventContent> {
-    let mut body = RoomMessageEventContent::text_plain(text);
+fn content(text: &Body, reply: Option<&str>) -> Option<RoomMessageEventContent> {
+    let mut body = text.content();
     if let Some(target) = reply {
         body.relates_to = Some(Relation::Reply(Reply::with_event_id(
             EventId::parse(target).ok()?,
@@ -763,7 +760,7 @@ async fn react(
     ))
 }
 
-async fn send(client: &Client, id: &Id, text: &str, reply: Option<&str>) -> Option<String> {
+async fn send(client: &Client, id: &Id, text: &Body, reply: Option<&str>) -> Option<String> {
     let room = encrypted_room(client, id).await?;
     let sent = room.send(content(text, reply)?).await.ok()?;
     sent.encryption_info?;
@@ -778,13 +775,23 @@ async fn upload(
     done: &std::cell::Cell<usize>,
     post: &impl Fn(Update),
 ) -> Option<()> {
-    use matrix_sdk::attachment::{AttachmentConfig, AttachmentInfo, BaseFileInfo, BaseImageInfo};
+    use matrix_sdk::attachment::{
+        AttachmentConfig, AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo,
+    };
     for file in files.iter().cloned() {
         let size = u32::try_from(file.data.len()).ok().map(Into::into);
         let info = match file.dimensions {
             Some((w, h)) => AttachmentInfo::Image(BaseImageInfo {
                 width: Some(w.into()),
                 height: Some(h.into()),
+                size,
+                ..Default::default()
+            }),
+            None if file.mime.type_() == mime::AUDIO => AttachmentInfo::Audio(BaseAudioInfo {
+                size,
+                ..Default::default()
+            }),
+            None if file.mime.type_() == mime::VIDEO => AttachmentInfo::Video(BaseVideoInfo {
                 size,
                 ..Default::default()
             }),
@@ -1098,7 +1105,7 @@ async fn run(
                                 }
                                 Some(Command::Verify)=>{
                                     if verification_tx.try_send(verification::Start::Outgoing).is_err(){
-                                        post(Update::Notice("Очередь проверок занята. Повторите попытку."));
+                                        post(Update::Error("Очередь проверок занята. Повторите попытку."));
                                     }
                                     continue;
                                 }
@@ -1137,7 +1144,7 @@ async fn run(
                                         room.send_single_receipt(ReceiptType::Read,ReceiptThread::Unthreaded,EventId::parse(event).ok()?).await.ok()
                                     };
                                     let ok = matches!(timeout(Duration::from_secs(12),receipt).await, Ok(Some(_)));
-                                    post(Update::Notice(if ok {"Публичная отметка отправлена"} else {"Ошибка отправки отметки"}));
+                                    post(if ok {Update::Notice("Публичная отметка отправлена")} else {Update::Error("Ошибка отправки отметки")});
                                     continue;
                                 }
                                 Some(Command::React(id,target,key,remove)) => {
@@ -1156,6 +1163,7 @@ async fn run(
                                 }
                                 Some(Command::Send(id,body,reply)) => (id,body,reply),
                             };
+                            let body = Body::draft(&body);
                             match timeout(Duration::from_secs(40), send(&client, &id, &body, reply.as_deref())).await {
                                 Ok(Some(event)) => post(Update::Sent(id, Message {
                                     mentions:vec![],
@@ -1453,6 +1461,37 @@ fn ephemeral(
     }
 }
 
+fn attachment(
+    kind: MediaKind,
+    duration: Option<Duration>,
+    poster: Option<Box<matrix_sdk::ruma::events::room::MediaSource>>,
+    filename: Option<String>,
+    body: String,
+    source: matrix_sdk::ruma::events::room::MediaSource,
+    size: Option<u64>,
+) -> (Body, Option<Box<Media>>) {
+    let name = filename.unwrap_or_else(|| body.clone());
+    let prefix = format!("{} · {name}", kind.label());
+    let label = if body == name || body.is_empty() {
+        prefix
+    } else if forwarded(&body).0.is_some() || body.starts_with(&prefix) {
+        body
+    } else {
+        format!("{prefix}\n{body}")
+    };
+    (
+        label.into(),
+        Some(Box::new(Media {
+            name,
+            source,
+            size,
+            kind,
+            duration,
+            poster,
+        })),
+    )
+}
+
 pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Update)) {
     match event {
         Like::Reaction(matrix_sdk::ruma::events::reaction::SyncReactionEvent::Original(
@@ -1488,7 +1527,7 @@ pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Upd
                             edit.event_id.to_string(),
                             msg.event_id.to_string(),
                             msg.sender.to_string(),
-                            t.body,
+                            Body::incoming(t.body, t.formatted),
                             msg.origin_server_ts.get().into(),
                         ));
                     }
@@ -1508,7 +1547,7 @@ pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Upd
                         } else {
                             t.body
                         };
-                        (body, None)
+                        (Body::incoming(body, t.formatted), None)
                     }
                     MessageType::Image(t) => {
                         let name = t.filename.unwrap_or_else(|| t.body.clone());
@@ -1518,38 +1557,56 @@ pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Upd
                             t.body
                         };
                         (
-                            label,
+                            label.into(),
                             Some(Box::new(Media {
                                 name,
                                 source: t.source,
-                                image: true,
+                                kind: MediaKind::Image,
+                                poster: None,
+                                duration: None,
                                 size: t.info.and_then(|i| i.size).map(u64::from),
                             })),
                         )
                     }
-                    MessageType::File(t) => {
-                        let name = t.filename.unwrap_or_else(|| t.body.clone());
-                        let label = if t.body == name || t.body.is_empty() {
-                            format!("Файл · {name}")
-                        } else {
-                            if forwarded(&t.body).0.is_some()
-                                || t.body.starts_with(&format!("Файл · {name}"))
+                    MessageType::File(t) => attachment(
+                        MediaKind::File,
+                        None,
+                        None,
+                        t.filename,
+                        t.body,
+                        t.source,
+                        t.info.and_then(|i| i.size).map(u64::from),
+                    ),
+                    MessageType::Audio(t) => attachment(
+                        MediaKind::Audio,
+                        t.info.as_ref().and_then(|i| i.duration),
+                        None,
+                        t.filename,
+                        t.body,
+                        t.source,
+                        t.info.and_then(|i| i.size).map(u64::from),
+                    ),
+                    MessageType::Video(t) => attachment(
+                        MediaKind::Video,
+                        t.info.as_ref().and_then(|i| i.duration),
+                        t.info.as_ref().and_then(|i| {
+                            use matrix_sdk::ruma::events::room::MediaSource;
+                            let source = i.thumbnail_source.as_ref()?;
+                            if !matches!(source, MediaSource::Encrypted(_))
+                                || i.thumbnail_info
+                                    .as_ref()
+                                    .and_then(|t| t.size)
+                                    .is_some_and(|s| u64::from(s) > 2 * 1024 * 1024)
                             {
-                                t.body
-                            } else {
-                                format!("Файл · {name}\n{}", t.body)
+                                return None;
                             }
-                        };
-                        (
-                            label,
-                            Some(Box::new(Media {
-                                name,
-                                source: t.source,
-                                image: false,
-                                size: t.info.and_then(|i| i.size).map(u64::from),
-                            })),
-                        )
-                    }
+                            Some(Box::new(source.clone()))
+                        }),
+                        t.filename,
+                        t.body,
+                        t.source,
+                        t.info.and_then(|i| i.size).map(u64::from),
+                    ),
                     _ => return,
                 };
                 post(Update::Text(
@@ -1592,8 +1649,8 @@ mod tests {
     #[test]
     fn reply_round_trip() {
         use matrix_sdk::ruma::exports::serde_json::{from_value, json};
-        assert!(content("answer", Some("invalid")).is_none());
-        let data = json!({"type":"m.room.message","content":content("answer",Some("$target")).unwrap(),"sender":"@a:example.org","origin_server_ts":3,"event_id":"$response"});
+        assert!(content(&"answer".into(), Some("invalid")).is_none());
+        let data = json!({"type":"m.room.message","content":content(&"answer".into(),Some("$target")).unwrap(),"sender":"@a:example.org","origin_server_ts":3,"event_id":"$response"});
         assert_eq!(
             data["content"]["m.relates_to"]["m.in_reply_to"]["event_id"],
             "$target"
@@ -1604,7 +1661,29 @@ mod tests {
             *result.borrow_mut() = Some(event)
         });
         assert!(
-            matches!(result.into_inner(),Some(Update::Text(_,Message{reply:Some(target),body,..})) if target=="$target" && body=="answer")
+            matches!(result.into_inner(),Some(Update::Text(_,Message{reply:Some(target),body,..})) if target=="$target" && &*body=="answer")
+        );
+    }
+
+    #[test]
+    fn formatted_reply_and_edit_keep_relations() {
+        use matrix_sdk::ruma::exports::serde_json::{from_value, json};
+        let room = Id::try_from("!r:example.org").unwrap();
+        let reply = content(&Body::draft("**Ответ**"), Some("$original")).unwrap();
+        let mut data = json!({"type":"m.room.message","content":reply,"sender":"@a:example.org","origin_server_ts":3,"event_id":"$response"});
+        let result = RefCell::new(None);
+        let post = |event| *result.borrow_mut() = Some(event);
+        timeline(&room, from_value(data.clone()).unwrap(), true, &post);
+        assert!(
+            matches!(result.take(), Some(Update::Text(_,Message{body,reply:Some(id),..})) if id=="$original" && body.editable()=="**Ответ**")
+        );
+        data["content"] = json!({"msgtype":"m.text","body":"* правка",
+            "m.new_content":Body::draft("__правка__").content(),
+            "m.relates_to":{"rel_type":"m.replace","event_id":"$response"}});
+        data["event_id"] = json!("$edit");
+        timeline(&room, from_value(data).unwrap(), true, &post);
+        assert!(
+            matches!(result.take(),Some(Update::Edited(_,id,_,_,body,_)) if id=="$response" && body.editable()=="__правка__")
         );
     }
 
@@ -1707,10 +1786,10 @@ fn attributed_forward_round_trip_and_privacy() {
         mentions: vec![],
     };
     let text = m.forward(true);
-    assert_eq!(forwarded(&text), (Some("@a:example.org"), m.body.as_str()));
+    assert_eq!(forwarded(&text), (Some("@a:example.org"), &*m.body));
     m.body = text;
     m.sender = "@b:example.org".into();
-    assert_eq!(m.forward(true), m.body);
-    assert_eq!(m.forward(false), "Смета\n2026");
+    assert_eq!(&*m.forward(true), &*m.body);
+    assert_eq!(&*m.forward(false), "Смета\n2026");
     assert_eq!(forwarded("Анна: привет").0, None);
 }

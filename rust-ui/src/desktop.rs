@@ -197,7 +197,7 @@ async fn notify() -> zbus::Result<()> {
                 "Новое сообщение",
                 Vec::<String>::new(),
                 hints,
-                5000i32,
+                crate::dialogs::NOTICE_TIME.as_millis() as i32,
             ),
         )
         .await?;

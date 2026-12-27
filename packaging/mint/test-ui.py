@@ -42,6 +42,12 @@ wait
                 try:
                     time.sleep(3)
                     if app.poll() is not None: raise RuntimeError(f'{suite} {mode}: {app.returncode}')
+                    if mode=='x11':
+                        desktop=folder/'usr/share/applications/tmtx-rust-preview.desktop'
+                        wm=sp.check_output(host+['/usr/bin/xprop','-name','TMTX','WM_CLASS'],text=True)
+                        if (f'StartupWMClass={desktop.stem}' not in desktop.read_text().splitlines()
+                            or f'"{desktop.stem}", "{desktop.stem}"' not in wm):
+                            raise RuntimeError(f'{suite}: {wm.strip()} does not match {desktop.name}')
                     print(suite,mode,'OK',flush=True)
                     sp.run(host+['/usr/bin/python3','-c',f"from PIL import ImageGrab; im=ImageGrab.grab(xdisplay=':19'); im.save('/tmp/{suite}-{mode}.png'); assert len(set(im.getdata()))>100"],check=True)
                     (p/'deps'/f'{suite}-{mode}.png').write_bytes((d/'tmp'/f'{suite}-{mode}.png').read_bytes())

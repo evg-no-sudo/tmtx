@@ -164,7 +164,9 @@ impl Menu<'_> {
         }
         let single = || BTreeSet::from([m.id.clone()]);
         if self.live {
-            if m.media.as_ref().is_some_and(|m| m.image)
+            if m.media
+                .as_ref()
+                .is_some_and(|m| m.kind == crate::network::MediaKind::Image)
                 && row(ui, Glyph::Image, "Копировать изображение")
             {
                 pick = Some(Choice::CopyImage);
@@ -173,7 +175,7 @@ impl Menu<'_> {
             {
                 pick = Some(Choice::Prompt(Prompt::Edit(
                     m.id.clone(),
-                    room.body(m).into(),
+                    room.formatted(m).editable(),
                 )));
             }
             if row(ui, Glyph::Forward, "Переслать") {

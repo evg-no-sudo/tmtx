@@ -26,6 +26,7 @@ pub enum Status {
     Incoming(Id, String, bool),
     Active(Id),
     Done(&'static str),
+    Failed(&'static str),
     RoomCall(Id, bool),
     Ring(Id, matrix_sdk::ruma::OwnedEventId, Instant),
 }
@@ -169,7 +170,7 @@ impl Manager {
             | Action::Reject(id, ..) => id.clone(),
             Action::End => return None,
         };
-        let invalid = Some(Status::Done("Звонок недоступен в этом чате."));
+        let invalid = Some(Status::Failed("Звонок недоступен в этом чате."));
         let Some(room) = client
             .get_room(&id)
             .filter(|r| r.state() == RoomState::Joined && r.encryption_state().is_encrypted())
@@ -267,7 +268,10 @@ impl Manager {
         if let Some(a) = &mut self.active {
             let result = (&mut a.task).await;
             self.active = None;
-            Status::Done(result.err().unwrap_or("Звонок завершён."))
+            match result {
+                Ok(()) => Status::Done("Звонок завершён."),
+                Err(reason) => Status::Failed(reason),
+            }
         } else if let Some(p) = &self.pending {
             sleep_until(p.invite.expires).await;
             self.pending = None;

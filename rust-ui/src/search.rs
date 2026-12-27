@@ -408,7 +408,7 @@ impl Worker {
                 Hit {
                     room: r.clone(),
                     event: m.id.clone(),
-                    body: m.body.clone(),
+                    body: m.body.to_string(),
                     sender: m.sender.clone(),
                     time: m.time.clone(),
                 },
@@ -420,7 +420,7 @@ impl Worker {
                 Hit {
                     room: r.clone(),
                     event: target.clone(),
-                    body: text.clone(),
+                    body: text.to_string(),
                     sender: who.clone(),
                     time: String::new(),
                 },
@@ -544,7 +544,7 @@ impl Preview {
                     .link(self.rooms[i].body(&self.rooms[i].visible()[j]))
                     .clicked()
                 {
-                    self.current = i;
+                    self.current = Some(i);
                     self.query.clear();
                     ui.memory_mut(|m| m.data.insert_temp("jump".into(), j));
                     break;
@@ -556,7 +556,7 @@ impl Preview {
             .rooms
             .iter()
             .enumerate()
-            .filter(|(i, r)| self.nav.includes(r) && (self.global || *i == self.current))
+            .filter(|(i, r)| self.nav.includes(r) && (self.global || Some(*i) == self.current))
             .filter_map(|(_, r)| r.id.clone())
             .collect::<Vec<_>>();
         let key = (self.query.trim().to_lowercase(), rooms);
@@ -612,7 +612,7 @@ impl Preview {
             ui.small(format!("{} {}", h.sender, h.time));
             if let Some(j) = r.visible().iter().position(|m| m.id == h.event) {
                 if emoji::label(ui, &h.body, 14., color, emoji::Kind::Link).clicked() {
-                    self.current = i;
+                    self.current = Some(i);
                     self.query.clear();
                     ui.memory_mut(|m| m.data.insert_temp("jump".into(), j));
                     break;
@@ -638,7 +638,7 @@ impl Preview {
                         h.room.clone(),
                         Page::Context(h.event.clone()),
                     )) {
-                        self.current = i;
+                        self.current = Some(i);
                         self.rooms[i].loading = true;
                         self.rooms[i].quiet = false;
                         self.query.clear();

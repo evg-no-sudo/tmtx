@@ -25,11 +25,32 @@ fn valid_size(w: u32, h: u32) -> bool {
     w > 0 && h > 0 && w <= 16384 && h <= 16384 && u64::from(w) * u64::from(h) <= 24_000_000
 }
 
+fn media_mime(name: &str, data: &[u8]) -> mime::Mime {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, s)| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let kind = match ext.as_str() {
+        "wav" if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WAVE") => "audio/wav",
+        "mp3" if data.starts_with(b"ID3") || matches!(data,[0xff,b,..] if b&0xe0==0xe0) => {
+            "audio/mpeg"
+        }
+        "ogg" | "opus" | "oga" if data.starts_with(b"OggS") => "audio/ogg",
+        "flac" if data.starts_with(b"fLaC") => "audio/flac",
+        "m4a" if data.get(4..8) == Some(b"ftyp") => "audio/mp4",
+        "mp4" | "m4v" if data.get(4..8) == Some(b"ftyp") => "video/mp4",
+        "webm" if data.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) => "video/webm",
+        "mov" if data.get(4..8) == Some(b"ftyp") => "video/quicktime",
+        _ => return mime::APPLICATION_OCTET_STREAM,
+    };
+    kind.parse().expect("static media type")
+}
+
 fn item(name: String, bytes: Vec<u8>, path: Option<PathBuf>) -> Result<Item> {
     if bytes.len() > LIMIT {
         return Err(LARGE);
     }
-    let mut mime = mime::APPLICATION_OCTET_STREAM;
+    let mut mime = media_mime(&name, &bytes);
     let mut dimensions = None;
     let mut preview = None;
     if let Ok(format @ (image::ImageFormat::Png | image::ImageFormat::Jpeg)) =
@@ -235,7 +256,6 @@ pub struct Paste {
     reading: Option<(Id, mpsc::Receiver<Result<Contents>>)>,
     pending: Option<(Id, Vec<Item>)>,
     sending: bool,
-    failed: bool,
 }
 impl Paste {
     pub fn release_graphics(&mut self) {
@@ -252,21 +272,20 @@ impl Paste {
     pub fn busy(&self) -> bool {
         self.sending || self.reading.is_some()
     }
-    pub fn complete(&mut self, room: &Id, n: usize) -> String {
+    pub fn complete(&mut self, room: &Id, n: usize, notice: &mut crate::dialogs::Notices) {
         let Some((id, items)) = &mut self.pending else {
-            return String::new();
+            return;
         };
         if id != room || !self.sending {
-            return String::new();
+            return;
         }
         self.sending = false;
-        self.failed = items.len() > n;
         items.drain(..n.min(items.len()));
         if items.is_empty() {
             self.pending = None;
-            format!("Отправлено вложений: {n}")
+            notice.info(format!("Отправлено вложений: {n}"));
         } else {
-            format!("Отправлено: {n}. Проверьте чат перед повтором.")
+            notice.error(format!("Отправлено: {n}. Проверьте чат перед повтором."));
         }
     }
     pub fn start(
@@ -279,7 +298,6 @@ impl Paste {
         if self.reading.is_some() || self.pending.is_some() {
             return;
         }
-        self.failed = false;
         let (tx, rx) = mpsc::channel();
         self.reading = Some((id, rx));
         let ctx = ctx.clone();
@@ -293,7 +311,13 @@ impl Paste {
             ctx.request_repaint();
         });
     }
-    pub fn input(&mut self, ui: &mut egui::Ui, id: &Id, field: egui::Id, notice: &mut String) {
+    pub fn input(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: &Id,
+        field: egui::Id,
+        notice: &mut crate::dialogs::Notices,
+    ) {
         let focus = ui.memory(|m| m.has_focus(field));
         let mut paste = false;
         let mut text = None;
@@ -366,7 +390,7 @@ impl Paste {
                 }
                 Ok(Contents::Text(_)) => (),
                 Ok(Contents::Items(items)) => self.pending = Some((id.clone(), items)),
-                Err(msg) => *notice = msg.into(),
+                Err(msg) => notice.error(msg),
             }
         }
     }
@@ -378,7 +402,7 @@ impl Paste {
         title: &str,
         session: &Session,
         online: bool,
-        notice: &mut String,
+        notice: &mut crate::dialogs::Notices,
         c: crate::appearance::Colors,
     ) {
         let Some((id, items)) = &mut self.pending else {
@@ -417,19 +441,13 @@ impl Paste {
                         ui.small(format!("{} байт", it.file.data.len()));
                     }
                 });
-            if self.failed {
-                ui.label(notice.as_str());
-            }
             if crate::dialogs::actions(ui, "Отправить вложения", online, c) {
                 self.sending = session.request(Command::Upload(
                     id.clone(),
                     items.iter().map(|it| it.file.clone()).collect(),
                 ));
-                if self.sending {
-                    *notice = "Идёт отправка вложений…".into();
-                } else {
-                    self.failed = true;
-                    *notice = "Очередь занята. Повторите попытку.".into();
+                if !self.sending {
+                    notice.error("Очередь занята. Повторите попытку.");
                 }
             }
         });
@@ -442,6 +460,26 @@ impl Paste {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn audio_video_mime_requires_container_signature() {
+        for (name, data, mime) in [
+            ("a.WAV", &b"RIFF....WAVE"[..], "audio/wav"),
+            ("b.webm", &[0x1a, 0x45, 0xdf, 0xa3], "video/webm"),
+            ("c.mp4", b"....ftyp", "video/mp4"),
+            ("d.ogg", b"OggS", "audio/ogg"),
+            ("fake.mp4", b"plain", "application/octet-stream"),
+        ] {
+            assert_eq!(
+                item(name.into(), data.to_vec(), None)
+                    .unwrap()
+                    .file
+                    .mime
+                    .as_ref(),
+                mime
+            );
+        }
+    }
+
     #[test]
     fn files_are_snapshots_and_paths_are_not_upload_names() {
         let d = tempfile::tempdir().unwrap();
@@ -501,7 +539,9 @@ mod tests {
             ],
         ));
         p.sending = true;
-        p.complete(&room, 1);
+        let mut notices = crate::dialogs::Notices::default();
+        p.complete(&room, 1, &mut notices);
+        assert!(notices.has_error("Проверьте чат"));
         assert_eq!(p.pending.as_ref().unwrap().1.len(), 1);
         assert_eq!(p.pending.as_ref().unwrap().1[0].file.name, "two");
         assert!(!p.sending);

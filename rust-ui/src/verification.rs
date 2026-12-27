@@ -76,7 +76,7 @@ pub fn listen(client: &Client) -> (mpsc::Sender<Start>, mpsc::Receiver<Start>) {
 }
 
 const FAILED: &str = "Проверка не завершена. Повторите запрос.";
-const CANCELLED: &str = "Проверка отменена.";
+pub const CANCELLED: &str = "Проверка отменена.";
 const EXPIRED: &str = "Время проверки истекло.";
 pub const SUCCESS: &str = "Проверка устройства завершена.";
 

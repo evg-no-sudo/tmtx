@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Telegram Desktop sheets shared with the Qt client. Matrix receives the original Unicode.
+use crate::formatting::Display;
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Response, Sense, Ui, vec2};
 use std::{
     collections::HashMap,
@@ -112,9 +113,27 @@ struct Line {
 }
 impl Line {
     fn new(ui: &Ui, text: &str, size: f32, color: Color32, width: f32, truncate: bool) -> Self {
+        Self::build(ui, text, size, color, width, truncate, None)
+    }
+    fn build(
+        ui: &Ui,
+        text: &str,
+        size: f32,
+        color: Color32,
+        width: f32,
+        truncate: bool,
+        rich: Option<&Display<'_>>,
+    ) -> Self {
         use egui::text::{LayoutJob, TextFormat};
         let font = FontId::proportional(size);
         let normal = TextFormat::simple(font.clone(), color);
+        let append = |job: &mut LayoutJob, range: std::ops::Range<usize>| {
+            if let Some(view) = rich {
+                view.append_text(job, range);
+            } else {
+                job.append(&text[range], 0., normal.clone());
+            }
+        };
         let mut job = LayoutJob::default();
         job.wrap.max_width = width;
         if truncate {
@@ -130,7 +149,7 @@ impl Line {
         for (byte, g) in text.grapheme_indices(true) {
             if let Some(i) = index(g) {
                 if start < byte {
-                    job.append(&text[start..byte], 0., normal.clone());
+                    append(&mut job, start..byte);
                 }
                 sprites.push((offset, i));
                 let ch = g.chars().next().unwrap();
@@ -153,7 +172,7 @@ impl Line {
             offset += g.chars().count();
         }
         if start < text.len() || text.is_empty() {
-            job.append(&text[start..], 0., normal);
+            append(&mut job, start..text.len());
         }
         Self {
             galley: ui.painter().layout_job(job),
@@ -190,6 +209,34 @@ impl Line {
             start += row.glyphs.len() + usize::from(row.ends_with_newline);
         }
     }
+}
+
+pub fn body_width(ui: &Ui, text: &str, rich: Option<&Display<'_>>, limit: f32) -> f32 {
+    let text = rich.map_or(text, |r| r.text.as_str());
+    Line::build(ui, text, 16., Color32::WHITE, limit, false, rich)
+        .galley
+        .size()
+        .x
+        .ceil()
+}
+
+pub fn body(ui: &mut Ui, text: &str, rich: Option<&Display<'_>>, ink: Color32) -> Response {
+    let Some(view) = rich else {
+        return label(ui, text, 16., ink, Kind::Body);
+    };
+    let line = Line::build(ui, &view.text, 16., ink, ui.available_width(), false, rich);
+    let response = ui.add(
+        egui::Label::new(line.galley.clone())
+            .selectable(true)
+            .sense(Sense::click_and_drag()),
+    );
+    line.overlay(
+        ui,
+        response.rect.min,
+        ui.clip_rect().intersect(response.rect),
+    );
+    view.interact(ui, &response, &line.galley);
+    response
 }
 
 pub fn width(ui: &Ui, text: &str, size: f32, limit: f32) -> f32 {
@@ -254,6 +301,37 @@ fn insert(draft: &mut String, state: &mut egui::text_edit::TextEditState, symbol
         )));
 }
 
+fn draft_editor(ui: &mut Ui, id: egui::Id, draft: &mut String, ink: Color32) -> Response {
+    let mut last = None;
+    let mut layout = |ui: &Ui, buf: &dyn egui::TextBuffer, width: f32| {
+        let line = Line::new(ui, buf.as_str(), 14., ink, width, false);
+        let galley = line.galley.clone();
+        last = Some(line);
+        galley
+    };
+    let out = egui::TextEdit::multiline(draft)
+        .id(id)
+        .frame(false)
+        .margin(egui::Margin::ZERO)
+        .desired_rows(1)
+        .desired_width(f32::INFINITY)
+        .return_key(egui::KeyboardShortcut::new(
+            egui::Modifiers::SHIFT,
+            egui::Key::Enter,
+        ))
+        .hint_text("Сообщение")
+        .layouter(&mut layout)
+        .show(ui);
+    if let Some(line) = &last {
+        line.overlay(
+            ui,
+            out.galley_pos,
+            out.text_clip_rect.intersect(ui.clip_rect()),
+        );
+    }
+    out.response
+}
+
 pub fn composer(
     ui: &mut Ui,
     id: egui::Id,
@@ -261,29 +339,61 @@ pub fn composer(
     col: super::appearance::Colors,
     enabled: bool,
 ) -> Response {
-    let mut last = None;
-    let mut layout = |ui: &Ui, buf: &dyn egui::TextBuffer, _width: f32| {
-        let line = Line::new(ui, buf.as_str(), 14., col.ink, f32::INFINITY, false);
-        let galley = line.galley.clone();
-        last = Some(line);
-        galley
-    };
-    let width =
-        (ui.available_width() - 35. - 32. - ui.spacing().item_spacing.x * 2. - 30.).max(40.);
-    let out = ui
-        .add_enabled_ui(enabled, |ui| {
-            egui::TextEdit::singleline(draft)
-                .id(id)
-                .desired_width(width)
-                .margin(egui::Margin::symmetric(15, 10))
-                .hint_text("Сообщение")
-                .layouter(&mut layout)
-                .show(ui)
-        })
-        .inner;
-    if let Some(line) = last {
-        line.overlay(ui, out.galley_pos, out.text_clip_rect);
+    if enabled && ui.memory(|m| m.has_focus(id)) {
+        // Clipboard providers may supply CRLF or bare CR. Keep blank lines,
+        // indentation and trailing newlines intact for the Matrix body.
+        ui.input_mut(|input| {
+            for event in &mut input.events {
+                if let egui::Event::Paste(text) = event
+                    && text.contains('\r')
+                {
+                    *text = text.replace("\r\n", "\n").replace('\r', "\n");
+                }
+            }
+        });
     }
+    let width = (ui.available_width() - 35. - 32. - ui.spacing().item_spacing.x * 2.).max(70.);
+    let height = (ui.ctx().screen_rect().height() * 0.22).clamp(72., 120.);
+    let out = ui
+        .allocate_ui_with_layout(
+            vec2(width, ui.available_height()),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                if !enabled {
+                    ui.disable();
+                }
+                let border = if ui.memory(|m| m.has_focus(id)) {
+                    ui.visuals().selection.stroke
+                } else {
+                    ui.visuals().widgets.inactive.bg_stroke
+                };
+                let frame = egui::Frame::new()
+                    .fill(ui.visuals().text_edit_bg_color())
+                    .stroke(border)
+                    .corner_radius(18)
+                    .inner_margin(egui::Margin::symmetric(14, 9))
+                    .show(ui, |ui| {
+                        // The enclosing horizontal row initially reserves just one line.
+                        // Give the scroll area room to grow, then shrink to shorter drafts.
+                        egui::ScrollArea::vertical()
+                            .id_salt(id.with("draft-scroll"))
+                            .min_scrolled_height(height)
+                            .max_height(height)
+                            .auto_shrink([false, true])
+                            .animated(false)
+                            .show(ui, |ui| draft_editor(ui, id, draft, col.ink))
+                            .inner
+                    });
+                if enabled
+                    && ui.input(|i| i.pointer.primary_clicked())
+                    && frame.response.contains_pointer()
+                {
+                    frame.inner.request_focus();
+                }
+                frame.inner
+            },
+        )
+        .inner;
     let (r, button) = ui.allocate_exact_size(
         vec2(32., 34.),
         if enabled {
@@ -327,12 +437,12 @@ pub fn composer(
                         egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
                     insert(draft, &mut state, TABLE[i]);
                     state.store(ui.ctx(), id);
-                    out.response.request_focus();
+                    out.request_focus();
                     ui.close();
                 }
             });
     }
-    out.response
+    out
 }
 
 fn picker(ui: &mut Ui, c: super::appearance::Colors) -> Option<usize> {

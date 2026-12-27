@@ -2,6 +2,7 @@
 use super::*;
 use appearance::Colors;
 use egui::{Button, Color32, Sense, Stroke, Ui, vec2};
+use std::time::{Duration, Instant};
 
 pub fn sheet(ctx: &egui::Context, id: &str, c: Colors) -> egui::Modal {
     egui::Modal::new(egui::Id::new(id))
@@ -145,7 +146,7 @@ impl Preview {
                 || (field.lost_focus() && ui.input(|i|i.key_pressed(egui::Key::Enter)));
             if submit && !self.recovery.is_empty() && !close {
                 self.unlocking=self.session.as_ref().is_some_and(|s|s.request(Command::Recover(std::mem::take(&mut self.recovery))));
-                self.notice=if self.unlocking{String::new()}else{"Очередь занята".into()};
+                if !self.unlocking {self.notice.error("Очередь занята");}
                 close=true;
             }
             ui.separator();
@@ -217,59 +218,140 @@ impl Preview {
             }
         }
     }
+}
 
-    pub fn notifications(&mut self, ctx: &egui::Context, c: Colors) {
-        if self.session.is_none() {
-            return;
-        }
-        let now = ctx.input(|i| i.time);
-        if self.feedback.is_some_and(|(_, until)| until <= now) {
-            self.feedback = None;
-        }
-        let text = if let Some((status, until)) = self.feedback {
-            ctx.request_repaint_after(std::time::Duration::from_secs_f64(until - now));
-            status
-        } else if !self.notice.is_empty() && !self.paste.sending() {
-            &self.notice
-        } else {
-            return;
-        };
-        let close = egui::Area::new("session-notice".into())
-            .order(egui::Order::Foreground)
-            .anchor(egui::Align2::CENTER_BOTTOM, vec2(0., -82.))
-            .movable(false)
-            .show(ctx, |ui| {
-                Frame::window(ui.style())
-                    .fill(c.base)
-                    .stroke(Stroke::new(1., c.edge))
-                    .corner_radius(18)
-                    .inner_margin(9)
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.set_max_width(390.);
-                            let (r, _) = ui.allocate_exact_size(vec2(22., 28.), Sense::hover());
-                            appearance::icon(
-                                ui,
-                                if text == verification::SUCCESS { 11 } else { 4 },
-                                r.center(),
-                                18.,
-                                c.accent,
-                            );
-                            ui.scope(|ui| {
-                                ui.set_max_width(306.);
-                                ui.add(egui::Label::new(text).wrap());
-                            });
-                            dismiss(ui, c)
-                        })
-                        .inner
-                    })
-                    .inner
-            })
-            .inner;
-        if close && self.feedback.take().is_none() {
-            self.notice.clear();
+pub const NOTICE_TIME: Duration = Duration::from_secs(3);
+const FADE: Duration = Duration::from_millis(240);
+
+#[derive(Default)]
+pub struct Notices {
+    info: Option<(String, Instant)>,
+    errors: std::collections::VecDeque<String>,
+}
+
+impl Notices {
+    pub fn info(&mut self, text: impl Into<String>) {
+        self.info = Some((text.into(), Instant::now() + NOTICE_TIME));
+    }
+
+    pub fn error(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        if !self.errors.contains(&text) {
+            self.errors.push_back(text);
         }
     }
+
+    #[cfg(test)]
+    pub fn has_error(&self, part: &str) -> bool {
+        self.errors.iter().any(|e| e.contains(part))
+    }
+
+    #[cfg(test)]
+    pub fn advance_time(&mut self, delta: Duration) {
+        if let Some((_, end)) = &mut self.info {
+            *end -= delta;
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.info.is_none() && self.errors.is_empty()
+    }
+
+    fn opacity(&mut self, ctx: &egui::Context, now: Instant) -> f32 {
+        let Some((_, end)) = &self.info else {
+            return 0.;
+        };
+        let remaining = end.saturating_duration_since(now);
+        if remaining.is_zero() {
+            self.info = None;
+            0.
+        } else if remaining <= FADE {
+            ctx.request_repaint();
+            remaining.as_secs_f32() / FADE.as_secs_f32()
+        } else {
+            ctx.request_repaint_after(remaining - FADE);
+            1.
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, c: Colors) {
+        let opacity = self.opacity(ctx, Instant::now());
+        if self.is_empty() {
+            return;
+        }
+        let area = egui::Area::new("session-notice".into())
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_BOTTOM, vec2(0., -82.))
+            .movable(false);
+        ctx.move_to_top(area.layer());
+        area.show(ctx, |ui| {
+            if let Some((text, _)) = &self.info {
+                let close = ui
+                    .scope(|ui| {
+                        ui.multiply_opacity(opacity);
+                        notification(ui, text, c, false)
+                    })
+                    .inner;
+                if close {
+                    self.info = None;
+                }
+            }
+            if let Some(text) = self.errors.front()
+                && ui
+                    .push_id("error", |ui| notification(ui, text, c, true))
+                    .inner
+            {
+                self.errors.pop_front();
+            }
+        });
+    }
+}
+
+fn notification(ui: &mut Ui, text: &str, c: Colors, error: bool) -> bool {
+    Frame::window(ui.style())
+        .fill(c.base)
+        .stroke(Stroke::new(1., if error { c.warning } else { c.edge }))
+        .corner_radius(18)
+        .inner_margin(9)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.set_max_width(390.);
+                let (r, _) = ui.allocate_exact_size(vec2(22., 28.), Sense::hover());
+                appearance::icon(
+                    ui,
+                    if text == verification::SUCCESS { 11 } else { 4 },
+                    r.center(),
+                    18.,
+                    if error { c.warning } else { c.accent },
+                );
+                ui.scope(|ui| {
+                    ui.set_max_width(306.);
+                    ui.add(egui::Label::new(text).wrap());
+                });
+                dismiss(ui, c)
+            })
+            .inner
+        })
+        .inner
+}
+
+#[test]
+fn repeated_notice_gets_three_seconds_and_errors_survive_expiry() {
+    let ctx = egui::Context::default();
+    let mut notices = Notices::default();
+    notices.info("Сохранено");
+    notices.info.as_mut().unwrap().1 -= Duration::from_secs(2);
+    let first = notices.info.as_ref().unwrap().1;
+    notices.error("Ошибка");
+    notices.error("Ошибка");
+    notices.info("Сохранено");
+    let end = notices.info.as_ref().unwrap().1;
+    assert_eq!(NOTICE_TIME, Duration::from_secs(3));
+    assert_eq!(notices.opacity(&ctx, first), 1.);
+    assert_eq!(notices.opacity(&ctx, end - FADE / 2), 0.5);
+    assert_eq!(notices.opacity(&ctx, end), 0.);
+    assert!(notices.info.is_none());
+    assert_eq!(notices.errors, ["Ошибка"]);
 }
 
 impl Preview {

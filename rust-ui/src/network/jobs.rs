@@ -6,11 +6,34 @@ use matrix_sdk::{
 };
 use std::cell::Cell;
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum MediaKind {
+    Image,
+    File,
+    Audio,
+    Video,
+}
+impl MediaKind {
+    pub fn playable(self) -> bool {
+        matches!(self, Self::Audio | Self::Video)
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Image => "Изображение",
+            Self::File => "Файл",
+            Self::Audio => "Аудио",
+            Self::Video => "Видео",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Media {
     pub source: MediaSource,
+    pub poster: Option<Box<MediaSource>>,
     pub name: String,
-    pub image: bool,
+    pub kind: MediaKind,
+    pub duration: Option<Duration>,
     pub size: Option<u64>,
 }
 #[derive(Default, Clone, Copy)]
@@ -29,6 +52,19 @@ pub enum Action {
     Forward(Id, Vec<Message>, bool),
     Edit(String, String),
     Pin(String, bool),
+}
+impl Action {
+    fn confirmation(&self, n: usize) -> Option<String> {
+        Some(match self {
+            Self::Edit(..) => return None,
+            Self::Pin(_, true) => "Сообщение закреплено".into(),
+            Self::Pin(_, false) => "Сообщение откреплено".into(),
+            Self::Forward(..) if n == 1 => "Сообщение переслано".into(),
+            Self::Forward(..) => format!("Переслано сообщений — {n}"),
+            Self::Delete(_) if n == 1 => "Сообщение удалено".into(),
+            Self::Delete(_) => format!("Удалено сообщений — {n}"),
+        })
+    }
 }
 pub enum Job {
     Action(Action),
@@ -124,9 +160,9 @@ pub(super) async fn execute(
                 let content = room
                     .make_edit_event(
                         &target,
-                        EditedContent::RoomMessage(
-                            RoomMessageEventContentWithoutRelation::text_plain(text),
-                        ),
+                        EditedContent::RoomMessage(RoomMessageEventContentWithoutRelation::from(
+                            Body::draft(text).content(),
+                        )),
                     )
                     .await
                     .ok()?;
@@ -177,7 +213,7 @@ pub(super) async fn execute(
                             client,
                             dest,
                             &[file],
-                            Some(item.forward(*credit)),
+                            Some(item.forward(*credit).to_string()),
                             done,
                             post,
                         )
@@ -196,6 +232,43 @@ pub(super) fn finish(id: &Id, job: &Job, n: usize, ok: bool, post: &impl Fn(Upda
     match job {
         Job::Upload(_) => post(Update::Uploaded(id.clone(), n)),
         Job::Download(event, _) => post(Update::Downloaded(id.clone(), event.clone(), ok)),
-        Job::Action(_) => post(Update::ActionDone(id.clone(), n, ok)),
+        Job::Action(action) => post(Update::ActionDone(
+            id.clone(),
+            if ok {
+                Ok(action.confirmation(n))
+            } else {
+                Err(n)
+            },
+        )),
     }
+}
+
+#[test]
+fn action_confirmations_distinguish_edits_pins_and_batch_operations() {
+    let room = Id::try_from("!room:example.org").unwrap();
+    assert_eq!(
+        Action::Edit("id".into(), "текст".into()).confirmation(1),
+        None
+    );
+    assert_eq!(
+        Action::Pin("id".into(), true).confirmation(1).as_deref(),
+        Some("Сообщение закреплено")
+    );
+    assert_eq!(
+        Action::Pin("id".into(), false).confirmation(1).as_deref(),
+        Some("Сообщение откреплено")
+    );
+    let forward = Action::Forward(room, vec![], true);
+    assert_eq!(
+        forward.confirmation(1).as_deref(),
+        Some("Сообщение переслано")
+    );
+    assert_eq!(
+        forward.confirmation(3).as_deref(),
+        Some("Переслано сообщений — 3")
+    );
+    assert_eq!(
+        Action::Delete(vec![]).confirmation(1).as_deref(),
+        Some("Сообщение удалено")
+    );
 }

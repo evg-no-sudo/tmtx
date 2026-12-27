@@ -56,7 +56,7 @@ impl Gallery {
         ctx: &egui::Context,
         rooms: &[Room],
         session: Option<&Session>,
-        notice: &mut String,
+        notice: &mut crate::dialogs::Notices,
     ) {
         let Some(mut view) = self.viewer.take() else {
             return;
@@ -70,10 +70,11 @@ impl Gallery {
         let mut prev = None;
         let mut next = None;
         let mut total = 0;
-        for m in messages
-            .iter()
-            .filter(|m| m.media.as_ref().is_some_and(|v| v.image))
-        {
+        for m in messages.iter().filter(|m| {
+            m.media
+                .as_ref()
+                .is_some_and(|v| v.kind == crate::network::MediaKind::Image)
+        }) {
             total += 1;
             if m.id == view.key.1 {
                 current = Some((total, m))
@@ -285,18 +286,6 @@ impl Gallery {
                         Rect::from_center_size(center, Vec2::splat(36.)),
                         egui::Spinner::new().color(WHITE),
                     );
-                } else if !notice.is_empty() {
-                    let r = Rect::from_min_max(
-                        pos2(center.x + 94., bottom - 15.),
-                        pos2(x + 10., bottom + 15.),
-                    );
-                    ui.painter_at(r).text(
-                        r.right_center(),
-                        egui::Align2::RIGHT_CENTER,
-                        notice.as_str(),
-                        FontId::proportional(12.),
-                        DIM,
-                    );
                 }
             });
         if close || save || modal.should_close() {
@@ -313,7 +302,7 @@ impl Gallery {
             if let (Some(m), Some(s)) = (navigate, session) {
                 self.begin(&view.key.0, m, Goal::View, s);
                 if self.request.is_none() {
-                    *notice = "Не удалось загрузить фото".into();
+                    notice.error("Не удалось загрузить фото");
                 }
             }
             self.viewer = Some(view);

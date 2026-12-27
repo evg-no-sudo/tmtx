@@ -14,7 +14,10 @@ impl Screen {
         configure(&ctx);
         let mut screen = Self {
             ctx,
-            app: Preview::demo(),
+            app: Preview {
+                current: Some(0),
+                ..Preview::demo()
+            },
             text: vec![],
             boxes: vec![],
             bounds: Rect::from_min_size(Pos2::ZERO, vec2(w, h)),
@@ -109,10 +112,10 @@ fn room_popup_and_drafts() {
     s.settle();
     let p = s.find("Готовы четыре варианта для панели.").center();
     s.click(p, PointerButton::Secondary);
-    assert_eq!(s.app.current, 0);
+    assert_eq!(s.app.current, Some(0));
     assert!(s.find("Открыть чат").min.distance(p) < 40.);
     s.left("Поиск в комнате");
-    assert_eq!(s.app.current, 1);
+    assert_eq!(s.app.current, Some(1));
     assert!(!s.app.global);
     s.frame(vec![Event::Text("панели".into())]);
     assert_eq!(s.app.matches(), [(1, 0)]);
@@ -216,7 +219,7 @@ fn older_pages_preserve_live_events_and_draft() {
                 id: format!("$e{n}"),
                 sender: "@a:example.org".into(),
                 reply: None,
-                body: format!("текст {n}"),
+                body: format!("текст {n}").into(),
             },
         )
     };
@@ -573,18 +576,26 @@ fn choose_space_and_filter_without_losing_drafts() {
     s.settle();
     s.left("Все пространства");
     s.left("Работа");
-    assert_eq!(s.app.current, 1);
+    assert_eq!(s.app.current, None);
+    s.left("Готовы четыре варианта для панели.");
+    assert_eq!(s.app.current, Some(1));
     assert!(!s.text.iter().any(|(t, _)| t == "Анна"));
     s.left("Личные");
-    assert_eq!(s.app.current, 2);
+    assert_eq!(s.app.current, None);
+    s.left("Скину вечером");
+    assert_eq!(s.app.current, Some(2));
     s.left("Комнаты");
-    assert_eq!(s.app.current, 1);
+    assert_eq!(s.app.current, None);
+    s.left("Готовы четыре варианта для панели.");
+    assert_eq!(s.app.current, Some(1));
     s.left("Новые");
-    assert_eq!(s.app.current, 1);
+    assert_eq!(s.app.current, Some(1));
     s.left("Все");
     s.left("Пространства");
     s.left("Друзья");
-    assert_eq!(s.app.current, 0);
+    assert_eq!(s.app.current, None);
+    s.left("Анна");
+    assert_eq!(s.app.current, Some(0));
     assert_eq!(s.app.rooms[0].draft, "Сохранить");
     s.click(pos2(40., 20.), PointerButton::Primary);
     assert!(s.app.appearance.compact);
@@ -1115,7 +1126,7 @@ fn one_unlock_schedules_other_rooms_without_switching() {
     s.settle();
     assert!(matches!(rx.try_recv(), Ok(Command::RefreshIndex)));
     assert!(rx.try_recv().is_err());
-    assert_eq!(s.app.current, 0);
+    assert_eq!(s.app.current, Some(0));
 }
 
 #[test]
@@ -1307,7 +1318,10 @@ fn room_key_dialog_requires_confirmation_and_clears_after_cancel() {
     s.app
         .apply(Update::KeyFile(Ok(key_file::Done::Exported(3))));
     s.settle();
-    s.left("Закрыть");
+    s.find("Экспортировано ключей — 3");
+    s.app.notice.advance_time(std::time::Duration::from_secs(3));
+    s.settle();
+    assert!(s.app.notice.is_empty());
     s.app.settings = true;
     s.settle();
     s.left("Импорт ключей");
@@ -1331,8 +1345,10 @@ fn bubbles_fit_the_contents_and_keep_timestamps_inside() {
                 .insert("$r".into(), ("$demo1".into(), "👍".into(), "Анна".into()));
             room.messages[2].body = "Файл · план.pdf".into();
             room.messages[2].media = Some(Box::new(network::Media {
+                poster: None,
                 name: "план.pdf".into(),
-                image: false,
+                kind: crate::network::MediaKind::File,
+                duration: None,
                 size: None,
                 source: matrix_sdk::ruma::events::room::MediaSource::Plain(
                     "mxc://example.org/demo".into(),
@@ -1374,10 +1390,12 @@ fn portrait_thumbnail_has_no_empty_wing_and_preserves_captions() {
         let room = &mut s.app.rooms[0];
         let msg = &mut room.messages[1];
         msg.media = Some(Box::new(network::Media {
+            poster: None,
             source: matrix_sdk::ruma::events::room::MediaSource::Plain(
                 "mxc://example.org/demo".into(),
             ),
-            image: true,
+            kind: crate::network::MediaKind::Image,
+            duration: None,
             name: "image.png".into(),
             size: None,
         }));
@@ -1452,8 +1470,8 @@ fn sweep_handles_late_rooms_and_a_stalled_request_without_blocking_others() {
             p.apply(Update::Undecrypted(id, format!("$gap{n}")));
         }
     }
-    p.current = 75;
-    let stalled = p.rooms[p.current].id.clone().unwrap();
+    p.current = Some(75);
+    let stalled = p.rooms[75].id.clone().unwrap();
     p.request_visible_history();
     assert!(matches!(rx.try_recv(),Ok(Command::RoomKeys(r,true,_,true)) if r==stalled));
     let mut done = BTreeSet::new();
@@ -1614,6 +1632,7 @@ fn startup_waits_for_sync_before_showing_the_account_and_rooms() {
         s.app.apply(Update::Online(true));
         s.settle();
         s.find("Комната");
+        assert!(s.app.current.is_none());
         s.find("Восстановить");
         assert!(!s.text.iter().any(|(t, _)| t == "Синхронизируем чаты…"));
     }
@@ -1660,7 +1679,7 @@ fn full_download_continues_through_empty_pages_and_preserves_position() {
     let mut m = r.messages[0].clone();
     let mut msg = |i: usize| {
         m.id = format!("$m{i}");
-        m.body = format!("Строка {i}");
+        m.body = format!("Строка {i}").into();
         m.clone()
     };
     r.messages = (10000..20000).map(&mut msg).collect();
@@ -1785,8 +1804,10 @@ fn photo_gallery_zoom_save_and_close_while_switching() {
         let id = r.id.clone().unwrap();
         for m in &mut r.messages {
             m.media = Some(Box::new(network::Media {
+                poster: None,
                 name: "test.png".into(),
-                image: true,
+                kind: crate::network::MediaKind::Image,
+                duration: None,
                 size: None,
                 source: matrix_sdk::ruma::events::room::MediaSource::Plain(
                     "mxc://example.org/demo".into(),
@@ -1909,9 +1930,9 @@ fn verification_dismissal_cancels_without_moving_chat() {
     s.settle();
     assert_eq!(s.find("Сквозное шифрование"), header);
     s.find("Проверка отменена.");
-    s.app.feedback.as_mut().unwrap().1 = 0.;
+    s.app.notice.advance_time(std::time::Duration::from_secs(3));
     s.settle();
-    assert!(s.app.feedback.is_none());
+    assert!(s.app.notice.is_empty());
 }
 
 #[test]
@@ -1991,7 +2012,7 @@ fn call_menu_keeps_classic_in_dms_and_requires_consent() {
         matches!(rx.try_recv(),Ok(Command::Call(Action::Answer(room,key,false))) if room==id && key=="call-1")
     );
     s.app.apply(Update::Call(Status::Done("Звонок завершён.")));
-    s.app.current = 1;
+    s.app.current = Some(1);
     s.settle();
     s.click(pos2(647., 36.), PointerButton::Primary);
     s.find("MatrixRTC");
@@ -2025,4 +2046,176 @@ fn rtc_ring_offers_only_rtc_and_declines_the_correct_notification() {
     assert!(
         matches!(rx.try_recv(),Ok(Command::Call(calls::Action::DeclineRtc(room,key))) if room==id && key==event)
     );
+}
+
+#[test]
+fn no_auto_selection_on_sync_search_or_removal() {
+    for dark in [false, true] {
+        let mut s = Screen::new(1080., 720.);
+        s.app = Preview::demo();
+        s.app.appearance.dark = dark;
+        let old = s.app.rooms[0].id.clone().unwrap();
+        let other = s.app.rooms[1].id.clone().unwrap();
+        s.app.rooms[0].draft = "Скрытый черновик".into();
+        s.app.apply(Update::Online(true));
+        s.settle();
+        assert_eq!(s.app.current, None);
+        s.find("Анна");
+        assert!(!s.text.iter().any(|(t, _)| matches!(
+            t.as_str(),
+            "Скрытый черновик"
+                | "Какой значок лучше видно в трее?"
+                | "История"
+                | "Вся история"
+        )));
+        s.app.send();
+        assert_eq!(s.app.rooms[0].draft, "Скрытый черновик");
+        s.left("Комнаты");
+        assert_eq!(s.app.current, None);
+        s.left("Все");
+        s.app.query = "Дизайн".into();
+        s.settle();
+        assert_eq!(s.app.current, None);
+        s.left("Дизайн TMTX");
+        assert_eq!(s.app.current, Some(1));
+        s.app.release_graphics();
+        s.app.apply(Update::Left(old));
+        s.settle();
+        assert_eq!(s.app.current, Some(0));
+        s.find("Сообщение");
+        s.app.apply(Update::Left(other));
+        s.settle();
+        assert_eq!(s.app.current, None);
+        assert!(s.app.global);
+        s.left("Скину вечером");
+        assert_eq!(s.app.current, Some(0));
+    }
+}
+
+#[test]
+fn multiline_paste_preserves_breaks_and_enter_sends_once() {
+    let mut s = Screen::new(1000., 700.);
+    let (session, mut rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.backup_ready = true;
+    s.settle();
+    s.left("Сообщение");
+    s.frame(vec![Event::Paste("123123123\r\n125234\n1243243355".into())]);
+    s.settle();
+    let body = "123123123\n125234\n1243243355";
+    assert_eq!(s.app.rooms[0].draft, body);
+    assert!(s.find(body).height() > 40.);
+    let enter = |modifiers| Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    };
+    s.frame(vec![enter(Modifiers::SHIFT)]);
+    s.frame(vec![Event::Paste("\r  конец 🤝\n".into())]);
+    assert!(rx.try_recv().is_err());
+    let expected = format!("{body}\n\n  конец 🤝\n");
+    assert_eq!(s.app.rooms[0].draft, expected);
+    s.frame(vec![Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: Modifiers::SHIFT,
+    }]);
+    s.frame(vec![enter(Modifiers::NONE)]);
+    assert!(matches!(rx.try_recv(),Ok(Command::Send(_,text,None)) if text==expected));
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn telegram_selection_and_hidden_spoilers() {
+    let mut s = Screen::new(1080., 720.);
+    s.left("Сообщение");
+    let key = |key| Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    };
+    s.frame(vec![Event::Paste("Привет 👋".into())]);
+    s.frame(vec![key(egui::Key::A)]);
+    s.frame(vec![key(egui::Key::B)]);
+    assert_eq!(&s.app.rooms[0].draft, "**Привет 👋**");
+    s.app.rooms[0].draft = "||тайна||".into();
+    s.app.send();
+    s.settle();
+    assert!(!s.text.iter().any(|(t, _)| t.contains("тайна")));
+    s.left("••••••");
+    s.find("тайна");
+    s.left("тайна");
+    s.find("••••••");
+}
+
+#[test]
+fn media_players_keep_captions_and_do_not_duplicate_names() {
+    for dark in [false, true] {
+        for kind in [network::MediaKind::Audio, network::MediaKind::Video] {
+            for w in [720., 1200.] {
+                let mut s = Screen::new(w, 850.);
+                s.app.appearance.dark = dark;
+                let msg = &mut s.app.rooms[0].messages[2];
+                msg.media = Some(Box::new(network::Media {
+                    poster: None,
+                    name: "clip".into(),
+                    kind,
+                    duration: Some(std::time::Duration::from_secs(77)),
+                    size: Some(4096),
+                    source: matrix_sdk::ruma::events::room::MediaSource::Plain(
+                        "mxc://example.org/demo".into(),
+                    ),
+                }));
+                msg.body = format!("{} · clip", kind.label()).into();
+                s.settle();
+                let title = s.find("clip");
+                assert!(s.bounds.contains_rect(title));
+                assert!(
+                    !s.text
+                        .iter()
+                        .any(|(t, r)| r.left() > 425. && t.ends_with(" · clip"))
+                );
+                if w > 1000. {
+                    assert!(s.find("0:00 / 1:17").top() > title.bottom());
+                }
+                s.app.rooms[0].messages[2].body = "Описание".into();
+                s.settle();
+                assert!(s.find("Описание").bottom() < s.find("clip").top());
+            }
+        }
+    }
+}
+
+#[test]
+fn error_stays_until_dismissed_even_after_a_successful_action() {
+    let mut s = Screen::new(1000., 700.);
+    let (session, _rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.backup_ready = true;
+    let id = s.app.rooms[0].id.clone().unwrap();
+    s.app.apply(Update::ActionDone(id.clone(), Ok(None)));
+    assert!(s.app.notice.is_empty());
+    s.app.apply(Update::Error("Ошибка отправки отметки"));
+    s.app.apply(Update::ActionDone(
+        id,
+        Ok(Some("Сообщение закреплено".into())),
+    ));
+    s.settle();
+    s.find("Сообщение закреплено");
+    s.find("Ошибка отправки отметки");
+    s.app.notice.advance_time(std::time::Duration::from_secs(3));
+    s.settle();
+    assert!(!s.text.iter().any(|(t, _)| t == "Сообщение закреплено"));
+    let r = s.find("Ошибка отправки отметки");
+    s.click(r.right_center() + vec2(22., 0.), PointerButton::Primary);
+    s.settle();
+    assert!(s.app.notice.is_empty());
 }

@@ -366,7 +366,8 @@ impl Preview {
             .as_ref()
             .is_some_and(|s| s.request(Command::Verify))
         {
-            self.notice = "Очередь запросов занята. Повторите попытку.".into();
+            self.notice
+                .error("Очередь запросов занята. Повторите попытку.");
         }
     }
 }

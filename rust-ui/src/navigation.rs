@@ -74,15 +74,22 @@ impl Preview {
         });
         order
     }
-    fn scope_changed(&mut self) {
-        self.query.clear();
-        if !self.nav.includes(&self.rooms[self.current]) {
-            if let Some(i) = self.chat_order().first().copied() {
-                self.current = i;
-            }
+    fn check_selection(&mut self) {
+        self.current = self.current.filter(|&i| {
+            self.rooms
+                .get(i)
+                .is_some_and(|room| self.nav.includes(room))
+        });
+        if self.current.is_none() {
+            self.global = true;
         }
     }
-    pub fn sidebar(&mut self, ctx: &egui::Context) -> bool {
+    fn scope_changed(&mut self) {
+        self.query.clear();
+        self.check_selection();
+    }
+    pub fn sidebar(&mut self, ctx: &egui::Context) {
+        self.check_selection();
         if self.key_dialog.is_none()
             && !self.recovery_open
             && !self.offer_recovery
@@ -102,7 +109,7 @@ impl Preview {
             && self.verification.is_none()
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F))
         {
-            self.global = false;
+            self.global = self.current.is_none();
             ctx.memory_mut(|m| m.request_focus("room-search".into()));
         }
         let c = self.appearance.colors();
@@ -279,7 +286,9 @@ impl Preview {
                 if !self.query.is_empty() || !self.global {
                     ui.horizontal(|ui| {
                         ui.selectable_value(&mut self.global, true, "Все чаты");
-                        ui.selectable_value(&mut self.global, false, "В комнате");
+                        if self.current.is_some() {
+                            ui.selectable_value(&mut self.global, false, "В комнате");
+                        }
                     });
                 }
                 ui.add_space(1.);
@@ -290,13 +299,17 @@ impl Preview {
                             self.search.dismiss();
                             ui.spacing_mut().item_spacing.y = 3.;
                             let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-                            for i in self.chat_order() {
+                            let order = self.chat_order();
+                            if order.is_empty() {
+                                ui.weak("В этой категории нет чатов");
+                            }
+                            for i in order {
                                 let room = &self.rooms[i];
                                 let (r, res) = ui.allocate_exact_size(
                                     vec2(ui.available_width(), 62.),
                                     Sense::click(),
                                 );
-                                let active = self.current == i;
+                                let active = self.current == Some(i);
                                 if res.hovered() {
                                     ui.painter().rect_filled(r, 13, c.soft.gamma_multiply(0.65));
                                 }
@@ -427,15 +440,15 @@ impl Preview {
                                 }
                                 let res = res.on_hover_cursor(egui::CursorIcon::PointingHand);
                                 if res.clicked() {
-                                    self.current = i;
+                                    self.current = Some(i);
                                 }
                                 res.context_menu(|ui| {
                                     if ui.button("Открыть чат").clicked() {
-                                        self.current = i;
+                                        self.current = Some(i);
                                         ui.close();
                                     }
                                     if ui.button("Поиск в комнате").clicked() {
-                                        self.current = i;
+                                        self.current = Some(i);
                                         self.global = false;
                                         ui.close();
                                         ui.memory_mut(|m| m.request_focus("room-search".into()));
@@ -506,10 +519,10 @@ impl Preview {
                                         first = false;
                                     }
                                     if ui
-                                        .selectable_label(i == self.current, &room.title)
+                                        .selectable_label(Some(i) == self.current, &room.title)
                                         .clicked()
                                     {
-                                        self.current = i;
+                                        self.current = Some(i);
                                         self.query.clear();
                                         self.search.dismiss();
                                         break;
@@ -526,6 +539,5 @@ impl Preview {
                         }
                     });
             });
-        self.nav.includes(&self.rooms[self.current])
     }
 }

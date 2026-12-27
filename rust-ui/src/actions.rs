@@ -5,21 +5,31 @@ use network::{Action, Job};
 pub struct Edit {
     pub target: String,
     pub sender: String,
-    pub text: String,
+    pub text: formatting::Body,
     pub ts: u64,
 }
 impl Room {
-    pub fn edited(&self, msg: &Message) -> Option<&str> {
+    pub fn edited(&self, msg: &Message) -> Option<&formatting::Body> {
         self.edits
             .iter()
             .filter(|(_, e)| e.target == msg.id && e.sender == msg.sender && msg.media.is_none())
             .max_by_key(|(id, e)| (e.ts, *id))
-            .map(|(_, e)| e.text.as_str())
+            .map(|(_, e)| &e.text)
     }
     pub fn body<'a>(&'a self, m: &'a Message) -> &'a str {
+        self.formatted(m)
+    }
+    pub fn formatted<'a>(&'a self, m: &'a Message) -> &'a formatting::Body {
         self.edited(m).unwrap_or(&m.body)
     }
-    pub fn edit(&mut self, target: String, event: String, sender: String, text: String, ts: u64) {
+    pub fn edit(
+        &mut self,
+        target: String,
+        event: String,
+        sender: String,
+        text: formatting::Body,
+        ts: u64,
+    ) {
         if self.edits.len() >= 1024 {
             if let Some(old) = self
                 .edits
@@ -49,7 +59,7 @@ impl Room {
             .filter(|m| ids.contains(&m.id))
             .map(|m| {
                 let mut copy = m.clone();
-                copy.body = self.body(m).to_owned();
+                copy.body = self.formatted(m).clone();
                 copy
             })
             .collect()
@@ -75,7 +85,7 @@ pub fn bar(ui: &mut egui::Ui, room: &mut Room, me: &str, prompt: &mut Option<Pro
                 ui.ctx().copy_text(
                     messages
                         .iter()
-                        .map(|m| m.body.as_str())
+                        .map(|m| &*m.body)
                         .collect::<Vec<_>>()
                         .join("\n"),
                 );
@@ -140,8 +150,8 @@ impl Preview {
             return;
         };
         let Some(room) = self
-            .rooms
-            .get(self.current)
+            .current
+            .and_then(|i| self.rooms.get(i))
             .filter(|r| r.id.as_ref() == Some(&id))
         else {
             return;
@@ -162,7 +172,10 @@ impl Preview {
             match &mut prompt{
                 Prompt::Edit(target,text)=>{
                     egui::ScrollArea::vertical().max_height(125.).show(ui,|ui|{
-                        ui.add(egui::TextEdit::multiline(text).margin(egui::Margin::same(10)).desired_rows(3).desired_width(f32::INFINITY));
+                        let id=ui.make_persistent_id(("edit", &*target));
+                        formatting::shortcuts(ui,id,text);
+                        ui.add(egui::TextEdit::multiline(text).id(id).margin(egui::Margin::same(10)).desired_rows(3).desired_width(f32::INFINITY))
+                            .context_menu(|ui|formatting::menu(ui,id,text));
                     });
                     let allowed=room.visible().iter().any(|m|&m.id==target&&m.sender==self.me&&m.media.is_none());
                     if dialogs::actions(ui,"Сохранить",ready&&allowed&&!text.trim().is_empty(),c){
@@ -210,7 +223,6 @@ impl Preview {
                 .is_some_and(|s| s.request(Command::Job(id.clone(), Job::Action(action))))
             {
                 self.working = true;
-                self.notice.clear();
                 return;
             }
         }

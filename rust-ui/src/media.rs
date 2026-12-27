@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod player;
 mod viewer;
 use super::*;
-use network::Job;
+use network::{Job, MediaKind};
 use std::{
     io::{Cursor, Write},
     path::Path,
@@ -11,9 +12,12 @@ type Key = (Id, String);
 #[derive(Clone, Copy, PartialEq)]
 pub enum Goal {
     Inline,
+    Poster,
     View,
     Save,
     Copy,
+    Play(bool),
+    Discard,
 }
 
 struct Picture {
@@ -42,6 +46,7 @@ struct Prepared {
 type Decoded = (Load, Vec<u8>, Option<Prepared>);
 #[derive(Default)]
 pub struct Gallery {
+    player: Option<player::Player>,
     loaded: BTreeMap<Key, Picture>,
     skipped: BTreeSet<Key>,
     request: Option<Load>,
@@ -90,7 +95,7 @@ fn prepare(pixels: image::RgbaImage, goal: Goal, limit: u32) -> Prepared {
     Prepared {
         mini,
         full,
-        pixels: (goal != Goal::Inline).then_some(pixels),
+        pixels: (!matches!(goal, Goal::Inline | Goal::Poster)).then_some(pixels),
     }
 }
 fn save_to(path: &Path, data: &[u8]) -> std::io::Result<()> {
@@ -147,6 +152,12 @@ fn wayland_copy(pixels: &image::RgbaImage) -> std::io::Result<()> {
 
 impl Gallery {
     pub fn release_graphics(&mut self) {
+        self.player = None;
+        if let Some(load) = &mut self.request
+            && matches!(load.goal, Goal::Play(_))
+        {
+            load.goal = Goal::Discard;
+        }
         self.loaded.clear();
         self.skipped.clear();
         self.viewer = None;
@@ -156,7 +167,7 @@ impl Gallery {
     pub fn user_transfer(&self) -> bool {
         self.request
             .as_ref()
-            .is_some_and(|load| load.goal != Goal::Inline)
+            .is_some_and(|load| !matches!(load.goal, Goal::Inline | Goal::Poster))
     }
     pub fn viewing(&self) -> bool {
         self.viewer.is_some()
@@ -166,6 +177,9 @@ impl Gallery {
     }
     pub fn clear(&mut self, room: &Id, event: Option<&str>) {
         let matches = |k: &Key| &k.0 == room && event.is_none_or(|e| e == k.1);
+        if self.player.as_ref().is_some_and(|p| matches(&p.key)) {
+            self.player = None;
+        }
         self.loaded.retain(|k, _| !matches(k));
         self.skipped.retain(|k| !matches(k));
         if self.request.as_ref().is_some_and(|l| matches(&l.key)) {
@@ -189,10 +203,21 @@ impl Gallery {
             return;
         }
         let key = (id.clone(), msg.id.clone());
+        let mut file = *media.clone();
+        if goal == Goal::Poster {
+            let Some(source) = file.poster.take() else {
+                return;
+            };
+            file.source = *source;
+            file.size = None;
+        }
         if session.request(Command::Job(
             id.clone(),
-            Job::Download(msg.id.clone(), *media.clone()),
+            Job::Download(msg.id.clone(), file),
         )) {
+            if matches!(goal, Goal::Play(_)) {
+                self.player = None;
+            }
             self.request = Some(Load {
                 key,
                 goal,
@@ -201,7 +226,7 @@ impl Gallery {
         }
     }
     pub fn thumbnail_width(&self, id: &Id, msg: &Message) -> Option<f32> {
-        msg.media.as_ref().filter(|m| m.image)?;
+        msg.media.as_ref().filter(|m| m.kind == MediaKind::Image)?;
         self.loaded
             .get(&(id.clone(), msg.id.clone()))
             .map(|p| p.mini.size_vec2().x)
@@ -212,10 +237,15 @@ impl Gallery {
         id: &Id,
         msg: &Message,
         chosen: &mut Option<(String, Goal)>,
+        colors: appearance::Colors,
     ) {
         let Some(media) = &msg.media else { return };
         let key = (id.clone(), msg.id.clone());
-        if media.image {
+        if media.kind.playable() {
+            self.playback_controls(ui, &key, media, chosen, colors);
+            return;
+        }
+        if media.kind == MediaKind::Image {
             if let Some(pic) = self.loaded.get(&key) {
                 if ui
                     .add(
@@ -240,7 +270,7 @@ impl Gallery {
             }
         }
         ui.horizontal_wrapped(|ui| {
-            if media.image && ui.button("Открыть").clicked() {
+            if media.kind == MediaKind::Image && ui.button("Открыть").clicked() {
                 *chosen = Some((msg.id.clone(), Goal::View));
             }
             if ui.button("Сохранить").clicked() {
@@ -252,6 +282,13 @@ impl Gallery {
         let Some(load) = self.request.take_if(|l| l.key.0 == id && l.key.1 == event) else {
             return;
         };
+        if load.goal == Goal::Discard {
+            return;
+        }
+        if let Goal::Play(video) = load.goal {
+            self.player = Some(player::Player::start(load.key, bytes, video));
+            return;
+        }
         if load.goal == Goal::Save {
             self.save = Some((load.key, save_path(&load.name), bytes));
             return;
@@ -269,19 +306,31 @@ impl Gallery {
             let _ = tx.send((load, bytes, pixels));
         });
     }
-    pub fn finished(&mut self, id: Id, event: String, ok: bool, notice: &mut String) {
+    pub fn finished(
+        &mut self,
+        id: Id,
+        event: String,
+        ok: bool,
+        notice: &mut crate::dialogs::Notices,
+    ) {
         if !ok
             && self
                 .request
                 .as_ref()
                 .is_some_and(|l| l.key.0 == id && l.key.1 == event)
         {
-            self.request = None;
+            let silent = self
+                .request
+                .take()
+                .is_some_and(|r| matches!(r.goal, Goal::Poster | Goal::Discard));
             self.skipped.insert((id, event));
-            *notice = "Загрузка остановлена. Поддерживаются зашифрованные файлы до 24 МиБ.".into();
+            if silent {
+                return;
+            }
+            notice.error("Загрузка остановлена. Поддерживаются зашифрованные файлы до 24 МиБ.");
         }
     }
-    fn copy(&mut self, img: &Arc<image::RgbaImage>, notice: &mut String) {
+    fn copy(&mut self, img: &Arc<image::RgbaImage>, notice: &mut crate::dialogs::Notices) {
         if self.copying.is_some() {
             return;
         }
@@ -289,7 +338,7 @@ impl Gallery {
         let pixels = img.clone();
         let (tx, rx) = mpsc::channel();
         self.copying = Some(rx);
-        *notice = "Копирование…".into();
+        notice.info("Копирование…");
         std::thread::spawn(move || {
             if clipboard.is_none() {
                 clipboard = arboard::Clipboard::new().ok();
@@ -309,7 +358,7 @@ impl Gallery {
     pub fn show(
         &mut self,
         ctx: &egui::Context,
-        notice: &mut String,
+        notice: &mut crate::dialogs::Notices,
         rooms: &[Room],
         session: Option<&Session>,
         c: appearance::Colors,
@@ -323,7 +372,11 @@ impl Gallery {
                 result => {
                     let (ok, clipboard) = result.unwrap_or_default();
                     self.clipboard = clipboard;
-                    *notice = copy_status(ok).into();
+                    if ok {
+                        notice.info(copy_status(ok));
+                    } else {
+                        notice.error(copy_status(ok));
+                    }
                     self.copying = None;
                 }
             }
@@ -370,8 +423,8 @@ impl Gallery {
                         } else if let Some(pixels) = pixels {
                             self.copy(&Arc::new(pixels), notice);
                         }
-                    } else {
-                        *notice = "Не удалось показать изображение.".into();
+                    } else if load.goal != Goal::Poster {
+                        notice.error("Не удалось показать изображение.");
                     }
                     ctx.request_repaint();
                 }
@@ -389,16 +442,11 @@ impl Gallery {
                 signin::input(ui, path, "Полный путь", 3, None, c);
                 if dialogs::actions(ui, "Сохранить как", !path.is_empty(), c) {
                     close = save_to(Path::new(path), data).is_ok();
-                    *notice = if close {
-                        "Файл сохранён"
+                    if close {
+                        notice.info("Файл сохранён");
                     } else {
-                        "Проверьте путь, права и наличие файла."
+                        notice.error("Проверьте путь, права и наличие файла.");
                     }
-                    .into();
-                }
-
-                if notice.starts_with("Проверьте путь") {
-                    ui.label(notice.as_str());
                 }
             });
             if close || m.should_close() {
@@ -462,7 +510,7 @@ fn large_inline_decode_leaves_ui_free() {
     gallery.data(id, key.1.clone(), bytes);
     assert!(gallery.busy());
     let ctx = egui::Context::default();
-    let mut notice = String::new();
+    let mut notice = crate::dialogs::Notices::default();
     let mut frames = 0;
     let start = std::time::Instant::now();
     while gallery.busy() {

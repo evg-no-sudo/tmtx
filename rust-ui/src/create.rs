@@ -482,13 +482,14 @@ impl Preview {
                 if self.by_id(&id).is_none() {
                     self.apply(Update::Room(id.clone(), title));
                 }
-                self.current = self
+                let i = self
                     .rooms
                     .iter()
                     .position(|r| r.id.as_ref() == Some(&id))
                     .unwrap();
-                self.rooms[self.current].direct = direct;
-                if !self.nav.includes(&self.rooms[self.current]) {
+                self.current = Some(i);
+                self.rooms[i].direct = direct;
+                if !self.nav.includes(&self.rooms[i]) {
                     self.nav.space = None;
                     self.nav.filter = navigation::Filter::All;
                     self.nav.refresh();
