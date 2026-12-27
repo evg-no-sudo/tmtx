@@ -138,15 +138,14 @@ fn install(v: &str) -> Option<()> {
                 return None;
             }
         }
+        // The signed local file pins TMTX. Let APT resolve its dependencies
+        // from the administrator's configured sources, without removals.
         run(
             "/usr/bin/apt-get",
             &[
                 "-y",
                 "--no-remove",
-                "-o",
-                "Dir::Etc::sourcelist=-",
-                "-o",
-                "Dir::Etc::sourceparts=-",
+                "--no-install-recommends",
                 "install",
                 pkg,
             ],

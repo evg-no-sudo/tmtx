@@ -92,6 +92,13 @@ pub struct Upload {
     pub mime: mime::Mime,
     pub dimensions: Option<(u32, u32)>,
 }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum ReadMode {
+    Automatic,
+    Private,
+    Public,
+}
+
 pub enum Command {
     Call(crate::calls::Action),
     People(u64, String),
@@ -114,7 +121,7 @@ pub enum Command {
     Mute(Id, bool),
     Send(Id, String, Option<String>),
     React(Id, String, String, Option<String>),
-    Read(Id, String),
+    Read(Id, String, ReadMode),
 }
 
 // Keep the attribution readable in other clients. It is a sender-supplied
@@ -181,6 +188,7 @@ pub enum Update {
     ReactionDone(Id, bool),
     ReactionUsage(crate::profile::ReactionUsage),
     Reader(Id, String, String),
+    Receipt(Id, String, ReadMode, bool),
     Reaction(Id, String, String, String, String),
     Notice(&'static str),
     Error(&'static str),
@@ -267,12 +275,6 @@ impl Session {
         self.tx
             .as_ref()
             .is_some_and(|tx| tx.try_send(Command::React(id, target, key, remove)).is_ok())
-    }
-
-    pub fn mark_read(&self, id: Id, event: String) -> bool {
-        self.tx
-            .as_ref()
-            .is_some_and(|tx| tx.try_send(Command::Read(id, event)).is_ok())
     }
 
     pub fn request(&self, cmd: Command) -> bool {
@@ -639,6 +641,40 @@ async fn history(
     Some(n)
 }
 
+async fn send_receipt(
+    client: &Client,
+    id: Id,
+    event: String,
+    mode: ReadMode,
+    post: &impl Fn(Update),
+) {
+    use matrix_sdk::ruma::{
+        api::client::receipt::create_receipt::v3::ReceiptType, events::receipt::ReceiptThread,
+    };
+    let receipt = async {
+        let room = client.get_room(&id)?;
+        if room.state() != RoomState::Joined || !room.encryption_state().is_encrypted() {
+            return None;
+        }
+        let kind = match mode {
+            ReadMode::Public => ReceiptType::Read,
+            ReadMode::Private | ReadMode::Automatic => ReceiptType::ReadPrivate,
+        };
+        room.send_single_receipt(
+            kind,
+            ReceiptThread::Unthreaded,
+            EventId::parse(&event).ok()?,
+        )
+        .await
+        .ok()
+    };
+    let ok = matches!(
+        timeout(Duration::from_secs(12), receipt).await,
+        Ok(Some(()))
+    );
+    post(Update::Receipt(id, event, mode, ok));
+}
+
 async fn change_chat(client: &Client, cmd: Command, post: &impl Fn(Update)) {
     use matrix_sdk::notification_settings::RoomNotificationMode;
     let work = async {
@@ -962,6 +998,7 @@ async fn run(
             let mut scan = None;
             let mut calls = crate::calls::Manager::default();
             let mut changes = futures_util::stream::FuturesUnordered::new();
+            let mut receipts = futures_util::stream::FuturesUnordered::new();
             let mut unlocking = None;
             let mut key_file = None;
             let mut online = false;
@@ -1021,6 +1058,7 @@ async fn run(
                             }
                         }
                         Some(())=changes.next(),if !changes.is_empty()=>{},
+                        Some(())=receipts.next(),if !receipts.is_empty()=>{},
                         ()=async {if let Some(task)=unlocking.as_mut(){task.await}},if unlocking.is_some()=>{unlocking=None;},
                         Some(_) = states.next() => {
                             let enabled=backups.are_enabled().await;
@@ -1098,6 +1136,11 @@ async fn run(
                                     }
                                     continue;
                                 }
+                                Some(Command::Read(id,event,mode))=>{
+                                    if receipts.len()<8 {receipts.push(send_receipt(&client,id,event,mode,post));}
+                                    else {post(Update::Receipt(id,event,mode,false));}
+                                    continue;
+                                }
                                 Some(cmd @ (Command::Favourite(..)|Command::MarkUnread(..)|Command::Mute(..)))=>{
                                     if changes.len()<8{changes.push(change_chat(&client,cmd,post));}
                                     else{post(Update::Notice("Дождитесь сохранения изменений"));}
@@ -1134,17 +1177,6 @@ async fn run(
                                 }
                                 Some(Command::History(id,page))=>{
                                     retrieval.push(Box::pin(fetch_history(&queue,&client,id,page,post)));
-                                    continue;
-                                }
-                                Some(Command::Read(id,event)) => {
-                                    use matrix_sdk::ruma::{EventId, api::client::receipt::create_receipt::v3::ReceiptType, events::receipt::ReceiptThread};
-                                    let receipt = async {
-                                        let room = client.get_room(&id)?;
-                                        if room.state() != RoomState::Joined || !room.encryption_state().is_encrypted() { return None; }
-                                        room.send_single_receipt(ReceiptType::Read,ReceiptThread::Unthreaded,EventId::parse(event).ok()?).await.ok()
-                                    };
-                                    let ok = matches!(timeout(Duration::from_secs(12),receipt).await, Ok(Some(_)));
-                                    post(if ok {Update::Notice("Публичная отметка отправлена")} else {Update::Error("Ошибка отправки отметки")});
                                     continue;
                                 }
                                 Some(Command::React(id,target,key,remove)) => {
@@ -1294,11 +1326,6 @@ async fn run(
                         jobs::rights(&room).await,
                         jobs::status(&room),
                     ));
-                    post(Update::Flags(
-                        id.clone(),
-                        room.direct_targets_length() > 0,
-                        room.unread_notification_counts().notification_count,
-                    ));
                     for item in update.ephemeral {
                         if let Ok(event) = item.deserialize() {
                             ephemeral(&id, event, post);
@@ -1357,6 +1384,12 @@ async fn run(
                             post(u)
                         });
                     }
+                    // Apply the count to the new timeline tail, never to the preceding event.
+                    post(Update::Flags(
+                        id.clone(),
+                        room.direct_targets_length() > 0,
+                        room.unread_notification_counts().notification_count,
+                    ));
                     if alert {
                         post(Update::Alert);
                     }

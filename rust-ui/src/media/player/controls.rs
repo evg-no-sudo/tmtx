@@ -171,26 +171,14 @@ impl Gallery {
             play(p, center, 19., c.button_text, idle);
         }
         let save = pos2(r.right() - 13., r.top() + 14.);
-        let dl = button(
+        if crate::media::download_button(
             ui,
             Rect::from_center_size(save, Vec2::splat(26.)),
-            "Сохранить файл",
-        );
-        if dl.clicked() {
+            c,
+            false,
+        ) {
             *chosen = Some((key.1.clone(), Goal::Save));
         }
-        let stroke = Stroke::new(1.7, if dl.hovered() { c.accent } else { c.dim });
-        p.line_segment([save - vec2(0., 8.), save + vec2(0., 3.)], stroke);
-        p.add(Shape::line(
-            vec![
-                save + vec2(-5., -2.),
-                save + vec2(0., 3.),
-                save + vec2(5., -2.),
-            ],
-            stroke,
-        ));
-        p.line_segment([save + vec2(-7., 7.), save + vec2(7., 7.)], stroke);
-
         let left = r.left() + 53.;
         let show_sound = player.is_some() && w >= 148.;
         if let Some(player) = player.filter(|_| show_sound) {

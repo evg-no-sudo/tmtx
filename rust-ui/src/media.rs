@@ -20,6 +20,60 @@ pub enum Goal {
     Discard,
 }
 
+pub(super) fn file_row(
+    ui: &mut egui::Ui,
+    body: &str,
+    rich: Option<&formatting::Display<'_>>,
+    c: appearance::Colors,
+) -> bool {
+    ui.horizontal(|ui| {
+        let rect = ui.allocate_space(egui::Vec2::splat(32.)).1;
+        ui.painter()
+            .circle_filled(rect.center(), 16., c.ink.gamma_multiply(0.10));
+        let save = download_button(ui, rect, c, false);
+        ui.vertical(|ui| emoji::body(ui, body, rich, c.ink));
+        save
+    })
+    .inner
+}
+
+fn download_button(ui: &egui::Ui, rect: egui::Rect, c: appearance::Colors, overlay: bool) -> bool {
+    use egui::{Color32, Shape, Stroke, vec2};
+    let button = ui
+        .interact(rect, ui.id().with("download"), egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("Скачать файл");
+    button
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Скачать файл"));
+    let p = ui.painter();
+    let save = rect.center();
+    let hover = button.hovered() || button.has_focus();
+    let color = if overlay {
+        p.circle_filled(
+            save,
+            16.,
+            Color32::from_black_alpha(if hover { 190 } else { 135 }),
+        );
+        Color32::WHITE
+    } else if hover {
+        c.accent
+    } else {
+        c.ink
+    };
+    let stroke = Stroke::new(1.7, color);
+    p.line_segment([save - vec2(0., 8.), save + vec2(0., 3.)], stroke);
+    p.add(Shape::line(
+        vec![
+            save + vec2(-5., -2.),
+            save + vec2(0., 3.),
+            save + vec2(5., -2.),
+        ],
+        stroke,
+    ));
+    p.line_segment([save + vec2(-7., 7.), save + vec2(7., 7.)], stroke);
+    button.clicked()
+}
+
 struct Picture {
     mini: egui::TextureHandle,
 }
@@ -245,35 +299,70 @@ impl Gallery {
             self.playback_controls(ui, &key, media, chosen, colors);
             return;
         }
-        if media.kind == MediaKind::Image {
-            if let Some(pic) = self.loaded.get(&key) {
-                if ui
-                    .add(
-                        egui::Image::new(&pic.mini)
-                            .max_width(ui.available_width())
-                            .corner_radius(8)
-                            .sense(egui::Sense::click()),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::ZoomIn)
-                    .clicked()
-                {
-                    *chosen = Some((msg.id.clone(), Goal::View));
-                }
-            } else if ui.is_rect_visible(egui::Rect::from_min_size(
-                ui.cursor().min,
-                egui::vec2(ui.available_width(), 260.),
-            )) && media.size.is_some_and(|n| n <= 8 * 1024 * 1024)
-                && !self.skipped.contains(&key)
-                && chosen.is_none()
-            {
-                *chosen = Some((msg.id.clone(), Goal::Inline));
-            }
+        if media.kind != MediaKind::Image {
+            return;
         }
-        ui.horizontal_wrapped(|ui| {
-            if media.kind == MediaKind::Image && ui.button("Открыть").clicked() {
+        if let Some(pic) = self.loaded.get(&key) {
+            let image = ui
+                .add(
+                    egui::Image::new(&pic.mini)
+                        .max_width(ui.available_width())
+                        .corner_radius(8)
+                        .sense(egui::Sense::click()),
+                )
+                .on_hover_cursor(egui::CursorIcon::ZoomIn);
+            let r = image.rect;
+            let overlay = r.width() >= 72. && r.height() >= 44.;
+            let save = if overlay {
+                egui::Rect::from_center_size(
+                    r.right_top() + egui::vec2(-21., 21.),
+                    egui::Vec2::splat(32.),
+                )
+            } else {
+                ui.allocate_space(egui::Vec2::splat(32.)).1
+            };
+            if download_button(ui, save, colors, overlay) {
+                *chosen = Some((msg.id.clone(), Goal::Save));
+            } else if image.clicked() {
                 *chosen = Some((msg.id.clone(), Goal::View));
             }
-            if ui.button("Сохранить").clicked() {
+            return;
+        }
+        // Large images and images without size metadata need a manual preview.
+        if ui.is_rect_visible(egui::Rect::from_min_size(
+            ui.cursor().min,
+            egui::vec2(ui.available_width(), 260.),
+        )) && media.size.is_some_and(|n| n <= 8 * 1024 * 1024)
+            && !self.skipped.contains(&key)
+            && chosen.is_none()
+            && !self.busy()
+        {
+            *chosen = Some((msg.id.clone(), Goal::Inline));
+        }
+        ui.horizontal(|ui| {
+            let (r, view) = ui.allocate_exact_size(egui::Vec2::splat(32.), egui::Sense::click());
+            let view = view
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Просмотреть изображение");
+            view.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Просмотреть изображение")
+            });
+            appearance::icon(
+                ui,
+                10,
+                r.center(),
+                22.,
+                if view.hovered() {
+                    colors.accent
+                } else {
+                    colors.ink
+                },
+            );
+            if view.clicked() {
+                *chosen = Some((msg.id.clone(), Goal::View));
+            }
+            let r = ui.allocate_space(egui::Vec2::splat(32.)).1;
+            if download_button(ui, r, colors, false) {
                 *chosen = Some((msg.id.clone(), Goal::Save));
             }
         });
@@ -563,5 +652,55 @@ impl Gallery {
             pan: egui::Vec2::ZERO,
             full: false,
         });
+    }
+}
+
+#[test]
+fn photo_download_does_not_open_preview() {
+    use egui::{Event, Modifiers, PointerButton, vec2};
+    let mut app = Preview::demo();
+    let room = &mut app.rooms[0];
+    let id = room.id.as_ref().unwrap();
+    let msg = &mut room.messages[0];
+    msg.media = Some(Box::new(network::Media {
+        poster: None,
+        name: "test.png".into(),
+        kind: MediaKind::Image,
+        duration: None,
+        size: None,
+        source: matrix_sdk::ruma::events::room::MediaSource::Plain("mxc://example.org/demo".into()),
+    }));
+    let ctx = egui::Context::default();
+    app.media.test_thumbnail(&ctx, id.clone(), msg.id.clone());
+    let frame = |events| {
+        let mut chosen = None;
+        let mut origin = egui::Pos2::ZERO;
+        let _ = ctx.run(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    origin = ui.cursor().min;
+                    app.media
+                        .inline(ui, id, msg, &mut chosen, app.appearance.colors());
+                });
+            },
+        );
+        (origin, chosen.map(|(_, g)| g))
+    };
+    let (origin, _) = frame(vec![]);
+    for (offset, goal) in [(vec2(160., 21.), Goal::Save), (vec2(90., 120.), Goal::View)] {
+        let pos = origin + offset;
+        frame(vec![Event::PointerMoved(pos)]);
+        let press = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![press(true)]);
+        assert!(frame(vec![press(false)]).1 == Some(goal));
     }
 }

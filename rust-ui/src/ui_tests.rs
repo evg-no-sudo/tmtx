@@ -1404,11 +1404,15 @@ fn portrait_thumbnail_has_no_empty_wing_and_preserves_captions() {
             .media
             .test_thumbnail(&s.ctx, room.id.clone().unwrap(), msg.id.clone());
         s.settle();
-        let button = s.find("Открыть");
+        assert!(
+            s.text
+                .iter()
+                .all(|(label, _)| !matches!(label.as_str(), "Открыть" | "Сохранить"))
+        );
         let time = s.find("10:39");
         assert!(s.boxes.iter().any(|(c, r)| *c == fill
             && r.contains_rect(time)
-            && r.contains_rect(button)
+            && r.height() >= 260.
             && r.width() <= 205.
             && r.right() > 1850.));
         assert!(
@@ -2218,4 +2222,65 @@ fn error_stays_until_dismissed_even_after_a_successful_action() {
     s.click(r.right_center() + vec2(22., 0.), PointerButton::Primary);
     s.settle();
     assert!(s.app.notice.is_empty());
+}
+
+#[test]
+fn private_read_waits_for_visible_tail_and_preserves_a_newer_notification() {
+    let mut s = Screen::new(1000., 700.);
+    let (session, mut rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.backup_ready = true;
+    let id = s.app.rooms[0].id.clone().unwrap();
+    s.app.apply(Update::Flags(id.clone(), true, 6));
+    s.app.settings = true;
+    s.settle();
+    assert!(s.app.read_candidate.is_none());
+    s.app.settings = false;
+    s.settle();
+    assert!(s.app.read_candidate.is_some());
+    s.app.mark_visible_read(&s.ctx, false);
+    assert!(s.app.read_candidate.is_none());
+    assert!(rx.try_recv().is_err());
+    s.settle();
+    s.app.read_candidate.as_mut().unwrap().2 = 0.;
+    s.settle();
+    assert!(matches!(rx.try_recv(),Ok(Command::Read(_,e,ReadMode::Automatic)) if e=="$demo2"));
+    assert!(rx.try_recv().is_err());
+    let mut next = s.app.rooms[0].messages.last().unwrap().clone();
+    next.id = "$new".into();
+    s.app.apply(Update::Text(id.clone(), next));
+    s.app.apply(Update::Flags(id.clone(), true, 1));
+    s.app.apply(Update::Receipt(
+        id.clone(),
+        "$demo2".into(),
+        ReadMode::Automatic,
+        true,
+    ));
+    assert_eq!(s.app.rooms[0].unread, 1);
+    s.settle();
+    s.app.read_candidate.as_mut().unwrap().2 = 0.;
+    s.settle();
+    assert!(matches!(rx.try_recv(),Ok(Command::Read(_,e,ReadMode::Automatic)) if e=="$new"));
+    s.app.apply(Update::Receipt(
+        id.clone(),
+        "$new".into(),
+        ReadMode::Automatic,
+        false,
+    ));
+    assert_eq!(s.app.rooms[0].unread, 1);
+    s.app.apply(Update::Receipt(
+        id.clone(),
+        "$new".into(),
+        ReadMode::Private,
+        true,
+    ));
+    assert_eq!(s.app.rooms[0].unread, 0);
+    s.app.apply(Update::Flags(id.clone(), true, 1));
+    assert_eq!(s.app.rooms[0].unread, 0);
+    s.app
+        .apply(Update::Undecrypted(id.clone(), "$locked".into()));
+    s.app.apply(Update::Flags(id, true, 2));
+    assert_eq!(s.app.rooms[0].unread, 2);
+    assert!(s.app.rooms[0].readable_tail().is_none());
 }

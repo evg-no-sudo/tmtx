@@ -488,13 +488,18 @@ impl Preview {
                                             .clicked()
                                         {
                                             let unread = room.unread == 0 && !room.marked_unread;
-                                            if !unread {
-                                                if let Some(last) = room.messages.last() {
-                                                    session.mark_read(id.clone(), last.id.clone());
-                                                }
+                                            if !unread && let Some(last) = room.messages.last() {
+                                                session.request(Command::Read(
+                                                    id.clone(),
+                                                    last.id.clone(),
+                                                    network::ReadMode::Private,
+                                                ));
+                                            } else {
+                                                session.request(Command::MarkUnread(
+                                                    id.clone(),
+                                                    unread,
+                                                ));
                                             }
-                                            session
-                                                .request(Command::MarkUnread(id.clone(), unread));
                                             ui.close();
                                         }
                                     }

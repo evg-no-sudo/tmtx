@@ -427,6 +427,7 @@ pub fn background(
     if !HIDDEN.load(SeqCst) {
         return Ok(false);
     }
+    app.read_candidate = None;
     app.release_graphics();
     app.settings = false;
     app.login_reveal = false;

@@ -52,8 +52,30 @@ if [[ $target == arch ]]; then
 else
     pkg=/packages/${name}_$v-ubuntu${target}_amd64.deb
     mkdir -p /var/lib/dpkg/{info,updates,triggers} /var/lib/apt/lists/partial /etc/apt/{sources.list.d,apt.conf.d} /var/cache/apt/archives/partial /var/log/apt /etc/apt/preferences.d
-    touch /etc/apt/sources.list
+    # A missing dependency and its own dependency must come from APT.
+    # This file-only repository exists solely inside the offline namespace.
+    mkdir -p /tmp/repo
+    for package in libmpv2 tmtx-test-codec; do
+        mkdir -p "/tmp/$package/DEBIAN"
+        control="/tmp/$package/DEBIAN/control"
+        printf 'Package: %s\nVersion: 1\nArchitecture: amd64\nDescription: fixture\nMaintainer: Test <test@example.invalid>\n' "$package" >"$control"
+        if [[ $package == libmpv2 ]]; then echo "Depends: tmtx-test-codec" >>"$control"; fi
+        dpkg-deb --build "/tmp/$package" "/tmp/repo/$package.deb"
+    done
+    python3 - <<'PY'
+from pathlib import Path
+import hashlib
+repo = Path('/tmp/repo')
+with (repo / 'Packages').open('w') as index:
+    for package in repo.glob('*.deb'):
+        index.write((Path('/tmp') / package.stem / 'DEBIAN/control').read_text())
+        data = package.read_bytes()
+        index.write(f'Filename: ./{package.name}\nSize: {len(data)}\nSHA256: {hashlib.sha256(data).hexdigest()}\n\n')
+PY
+    echo 'deb [trusted=yes] file:/tmp/repo ./' >/etc/apt/sources.list
+    apt-get update
     for dep in $(cat /tests/mint/rust.depends) "$name"; do
+        if [[ $dep == libmpv2 ]]; then continue; fi
         ver=99
         if [[ $dep == "$name" ]]; then ver="$old+ubuntu$target"; fi
         printf 'Package: %s\nStatus: install ok installed\nVersion: %s\nArchitecture: amd64\nDescription: fixture\nMaintainer: Test <test@example.invalid>\n\n' "$dep" "$ver" >>/var/lib/dpkg/status
@@ -72,6 +94,11 @@ echo 'altered' >>bad
 if /tmp/install "$v" < bad; then exit 1; fi
 if /tmp/install "0.1.0-999" <bundle; then exit 1; fi
 /tmp/install "$v" <bundle
+if [[ $target != arch ]]; then
+    for dep in libmpv2 tmtx-test-codec; do
+        test "$(dpkg-query -W -f='${Status}' "$dep")" = 'install ok installed'
+    done
+fi
 if /tmp/install "$v" <bundle; then exit 1; fi
 cmp "/usr/bin/$name" "/packages/$name"
 cmp "$dir/install" /tmp/install

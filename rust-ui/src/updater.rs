@@ -238,6 +238,9 @@ impl Updater {
                 ui.label("Установлено. Перезапустите TMTX.");
             }
             State::Available((v, size)) => {
+                if target != "arch" {
+                    ui.small("APT автоматически установит необходимые зависимости из системных репозиториев.");
+                }
                 if ui
                     .button(format!(
                         "Скачать и установить {v} ({:.1} МБ)",
