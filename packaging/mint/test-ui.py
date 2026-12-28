@@ -31,19 +31,19 @@ wait
                 (d/'tmp/no-wayland').touch();time.sleep(.6)
             for suite,v in [('noble','24.04'),('resolute','26.04')]:
                 root=p/'deps'/suite/'root'
-                pkg=p/'release/rust'/f'tmtx-rust-preview_0.1.0-{rev}-ubuntu{v}_amd64.deb'
+                pkg=p/'release/rust'/f'tmtx_0.1.0-{rev}-ubuntu{v}_amd64.deb'
                 folder=d/suite
                 if not folder.exists():
                     sp.run(['dpkg-deb','-R',pkg,folder],check=True)
                     sp.run(['md5sum','--quiet','-c','DEBIAN/md5sums'],cwd=folder,check=True)
-                bind=base+['--ro-bind',str(root/'usr/lib/x86_64-linux-gnu'),'/usr/lib/x86_64-linux-gnu','--ro-bind',str(root/'usr/lib64'),'/usr/lib64','--ro-bind',str(root/'usr/share'),'/usr/share','--ro-bind',str(root/'etc/fonts'),'/etc/fonts','--ro-bind',str(folder/'usr/bin/tmtx-rust-preview'),'/app/tmtx-rust-preview','--ro-bind',str(folder/'usr/lib/tmtx-rust-preview'),'/usr/lib/tmtx-rust-preview']
+                bind=base+['--ro-bind',str(root/'usr/lib/x86_64-linux-gnu'),'/usr/lib/x86_64-linux-gnu','--ro-bind',str(root/'usr/lib64'),'/usr/lib64','--ro-bind',str(root/'usr/share'),'/usr/share','--ro-bind',str(root/'etc/fonts'),'/etc/fonts','--ro-bind',str(folder/'usr/bin/tmtx'),'/app/tmtx','--ro-bind',str(folder/'usr/lib/tmtx'),'/usr/lib/tmtx']
                 opts=disp if mode=='x11' else ['--setenv','WAYLAND_DISPLAY','wayland-test']
-                app=sp.Popen(bind+opts+['/app/tmtx-rust-preview'])
+                app=sp.Popen(bind+opts+['/app/tmtx'])
                 try:
                     time.sleep(3)
                     if app.poll() is not None: raise RuntimeError(f'{suite} {mode}: {app.returncode}')
                     if mode=='x11':
-                        desktop=folder/'usr/share/applications/tmtx-rust-preview.desktop'
+                        desktop=folder/'usr/share/applications/tmtx.desktop'
                         wm=sp.check_output(host+['/usr/bin/xprop','-name','TMTX','WM_CLASS'],text=True)
                         if (f'StartupWMClass={desktop.stem}' not in desktop.read_text().splitlines()
                             or f'"{desktop.stem}", "{desktop.stem}"' not in wm):

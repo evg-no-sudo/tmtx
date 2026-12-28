@@ -96,6 +96,16 @@ fn install(v: &str) -> Option<()> {
                 return None;
             }
         }
+        // The legacy Qt build shares the package name and signing key.
+        // Require the current client's platform marker before invoking pacman.
+        if run(
+            "/usr/bin/bsdtar",
+            &["-xOf", pkg, "usr/lib/tmtx/target"],
+            None,
+        )? != format!("arch {v}")
+        {
+            return None;
+        }
         let query = || run("/usr/bin/pacman", &["-Q", NAME], None);
         if query()? != format!("{NAME} {current}") {
             return None;

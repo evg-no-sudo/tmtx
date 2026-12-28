@@ -59,7 +59,7 @@ impl Appearance {
                     .map(|v| PathBuf::from(v).join(".config"))
                     .filter(|p| p.is_absolute())
             })?;
-        Some(dir.join("tmtx-rust-preview/appearance"))
+        Some(dir.join("tmtx/appearance"))
     }
     pub fn load(path: &std::path::Path) -> Option<Self> {
         let mut bytes = [0; 7];

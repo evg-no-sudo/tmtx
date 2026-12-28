@@ -10,7 +10,7 @@
 Encrypted chats, local search and a message queue that keeps working offline.</p>
 
 <p align="center">
-  <a href="#download"><strong>Download 0.1.0-28</strong></a> ·
+  <a href="#download"><strong>Download 0.1.0-29</strong></a> ·
   <a href="INSTALL.md">Installation</a> ·
   <a href="rust-ui/README.md">User guide</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
@@ -26,9 +26,9 @@ Encrypted chats, local search and a message queue that keeps working offline.</p
 
 ## Download
 
-**TMTX is in public beta.** The current desktop client is written in Rust. If you already have it installed, use the built-in updater. Your profile and preferences stay in place. The package keeps its existing name, `tmtx-rust-preview`.
+**TMTX is in public beta.** From version 0.1.0-29 the package and command are both `tmtx`. Switching from an earlier version requires a [manual installation](INSTALL.md) and a fresh sign-in. Profiles and preferences are separate. Have a trusted device or recovery key available.
 
-| Linux x86_64 | Package 0.1.0-28 |
+| Linux x86_64 | Package 0.1.0-29 |
 | --- | --- |
 | Linux Mint 22.x, including 22.3 | [DEB · Ubuntu 24.04][mint22] |
 | Linux Mint 27 | [DEB · Ubuntu 26.04][mint27] |
@@ -36,11 +36,11 @@ Encrypted chats, local search and a message queue that keeps working offline.</p
 | Arch Linux and CachyOS | [pkg.tar.zst][arch] |
 | Debian 10 and 11 · compatibility testing | [Debian 10][deb10] · [Debian 11][deb11] |
 
-[Verify and install](INSTALL.md) · [Release notes and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/rust-v0.1.0-28) · [Test report](docs/qa/QA-0.1.0-28.md)
+[Verify and install](INSTALL.md) · [Release notes and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-29) · [Test report](docs/qa/QA-0.1.0-29.md)
 
 ## Get started
 
-1. Open **TMTX**. Enter your Matrix homeserver's HTTPS address, username and password. To try the interface without an account, run `tmtx-rust-preview --demo`.
+1. Open **TMTX**. Enter your Matrix homeserver's HTTPS address, username and password. To try the interface without an account, run `tmtx --demo`.
 2. Verify this device from a trusted session or enter a recovery key. History loads in the background. Older messages require the corresponding room keys.
 3. Pick a chat or press **Ctrl+N** to find someone by name or Matrix ID. You can also create a room, invite people and set history access.
 
@@ -61,13 +61,13 @@ Encrypted chats, local search and a message queue that keeps working offline.</p
 ## Project
 
 - [User guide](rust-ui/README.md) · [Roadmap and known issues](ROADMAP.md) · [Building and contributing](CONTRIBUTING.md)
-- The [previous Qt client](docs/qt/QT.md) is based on [TeleMatrix](https://github.com/gecka/TeleMatrix). You can keep both clients installed with separate profiles. See [importing keys from Qt and Element Desktop](rust-ui/README.md#import-keys-from-qt-or-element-desktop).
+- The [previous Qt client](docs/qt/QT.md) is based on [TeleMatrix](https://github.com/gecka/TeleMatrix). The profiles are separate. On Arch and CachyOS the package replaces the Qt client. See [importing keys from Qt and Element Desktop](rust-ui/README.md#import-keys-from-qt-or-element-desktop).
 - TMTX uses eframe and the Matrix Rust SDK. [GPL-3.0-or-later](rust-ui/LICENSE) · [Third-party components](rust-ui/README.md#third-party-components) · [Qt notices](src/THIRD_PARTY_NOTICES.md)
 
-[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview_0.1.0-28-ubuntu24.04_amd64.deb
-[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview_0.1.0-28-ubuntu26.04_amd64.deb
-[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview_0.1.0-28-debian12_amd64.deb
-[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview_0.1.0-28-debian13_amd64.deb
-[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview_0.1.0-28-debian10_amd64.deb
-[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview_0.1.0-28-debian11_amd64.deb
-[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview-0.1.0-28-x86_64.pkg.tar.zst
+[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx_0.1.0-29-ubuntu24.04_amd64.deb
+[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx_0.1.0-29-ubuntu26.04_amd64.deb
+[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx_0.1.0-29-debian12_amd64.deb
+[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx_0.1.0-29-debian13_amd64.deb
+[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx_0.1.0-29-debian10_amd64.deb
+[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx_0.1.0-29-debian11_amd64.deb
+[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx-0.1.0-29-x86_64.pkg.tar.zst

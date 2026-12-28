@@ -2,6 +2,8 @@
 
 # TMTX на Qt · 1.0.0-11
 
+> Пакет Qt занимает имя `tmtx` в Arch и CachyOS. Версия 0.1.0-29 заменяет его. Устанавливайте только один из двух клиентов. [Переход на текущую версию](../../INSTALL.ru.md).
+
 Документация предыдущего клиента. Для новой установки перейдите к [TMTX на Rust](../../README.ru.md). Профили двух клиентов независимы. [Перенос ключей](../../rust-ui/README.ru.md#перенос-истории-из-tmtx-qt-и-element-desktop) доступен через зашифрованный файл.
 
 Экспериментальный клиент Matrix для Arch Linux и CachyOS с KDE Plasma 6 Wayland. Основан на [TeleMatrix 1.0.0](https://github.com/gecka/TeleMatrix) и Matrix Rust SDK 0.21.0.

@@ -18,7 +18,7 @@ case "$release" in
 esac
 out=${RUST_PKG_DIR:-"$PWD/release/rust"}
 mkdir -p "$out"
-name=tmtx-rust-preview
+name=tmtx
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 root="$work/root"
@@ -44,9 +44,9 @@ else
     [[ $ID == debian && $VERSION_ID == "$release" ]] || { echo "Use Debian $release or specify DEBIAN_SYSROOT" >&2; exit 1; }
 fi
 
-for bin in tmtx-ui-preview tmtx-install; do
+for bin in tmtx tmtx-install; do
     cargo rustc --manifest-path rust-ui/Cargo.toml --locked "${features[@]}" --bin "$bin" -- "${args[@]}"
-    dest="$work/${bin/tmtx-ui-preview/$name}"
+    dest="$work/$bin"
     strip --strip-unneeded -o "$dest" "$CARGO_TARGET_DIR/debug/$bin"
     python3 packaging/rust/remap.py "$dest"
     required=$(readelf --version-info "$dest" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
@@ -68,6 +68,8 @@ Package: $name
 Version: $version
 Architecture: amd64
 Section: net
+Conflicts: tmtx-rust-preview
+Replaces: tmtx-rust-preview
 Priority: optional
 Maintainer: TMTX local builds <build@tmtx.invalid>
 Homepage: https://github.com/evg-no-sudo/tmtx

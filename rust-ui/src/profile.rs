@@ -37,12 +37,11 @@ fn secrets(
 ) -> Result<Option<Zeroizing<String>>, &'static str> {
     let mut cmd = Command::new("/usr/bin/secret-tool");
     cmd.arg(action);
-    // Keep the lookup attributes stable across display name changes.
     if action == "store" {
         cmd.arg("--label=TMTX");
     }
     let mut child = cmd
-        .args(["application", "dev.tmtx.rustpreview", "profile", "default"])
+        .args(["application", "dev.tmtx", "profile", "default"])
         .env("LC_ALL", "C")
         .stderr(Stdio::piped())
         .stdin(Stdio::piped())
@@ -110,15 +109,15 @@ pub fn has_store() -> bool {
         .is_some_and(|home| {
             home.is_absolute()
                 && home
-                    .join(".local/share/tmtx-rust-preview/store")
+                    .join(".local/share/tmtx/store")
                     .symlink_metadata()
                     .is_ok_and(|m| m.is_dir())
         })
 }
 impl Profile {
     pub fn open(mode: Mode, cancelled: impl FnMut() -> bool) -> Result<Self, &'static str> {
-        let root = PathBuf::from(std::env::var_os("HOME").ok_or(DAMAGED)?)
-            .join(".local/share/tmtx-rust-preview");
+        let root =
+            PathBuf::from(std::env::var_os("HOME").ok_or(DAMAGED)?).join(".local/share/tmtx");
         if !root.is_absolute() {
             return Err(DAMAGED);
         }

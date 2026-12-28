@@ -2,15 +2,15 @@
 
 # TMTX user guide
 
-TMTX is a Matrix desktop client for Linux on X11 and Wayland. The current public beta uses a separate profile from the older Qt client. For a first look, use a test account or run `tmtx-rust-preview --demo` without connecting to Matrix.
+TMTX is a Matrix desktop client for Linux on X11 and Wayland. The current public beta uses a separate profile from the older Qt client. For a first look, use a test account or run `tmtx --demo` without connecting to Matrix.
 
 [Installation](https://github.com/evg-no-sudo/tmtx/blob/main/INSTALL.md) · [Messages](#messages-and-formatting) · [Search](#local-search) · [Files](#attachments-and-playback) · [Recovery](#verify-a-device-and-restore-keys) · [Updates](#updates)
 
 ## Sign in
 
-Launch **TMTX** from your desktop or run `tmtx-rust-preview`. Enter the full HTTPS origin of your homeserver, without a path, your username and your password. Check the address before entering your password. Redirects are disabled.
+Launch **TMTX** from your desktop or run `tmtx`. Enter the full HTTPS origin of your homeserver, without a path, your username and your password. Check the address before entering your password. Redirects are disabled.
 
-By default, TMTX saves one session. For a temporary session, open «Дополнительные параметры» and select «Временный сеанс». The saved profile uses Secret Service via `secret-tool` for session credentials and a random database key. The account password is not stored. Matrix SDK databases are under `~/.local/share/tmtx-rust-preview/store`. Only one process can open this profile at a time.
+By default, TMTX saves one session. For a temporary session, open «Дополнительные параметры» and select «Временный сеанс». The saved profile uses Secret Service via `secret-tool` for session credentials and a random database key. The account password is not stored. Matrix SDK databases are under `~/.local/share/tmtx/store`. Only one process can open this profile at a time.
 
 For KWallet 6, enable Secret Service and the QCA Qt 6 OpenSSL plugin (`libqca-qt6-plugins` on Ubuntu 26.04). If the keyring is locked, unlock it and choose «Продолжить сохранённый сеанс». Logging out removes the saved local keys after the server confirms logout. **Do not log out to update the app.**
 
@@ -90,7 +90,7 @@ Closing the window normally hides it in the tray when available. To change this,
 
 ## Appearance and avatars
 
-Open settings from the login screen or the bottom of the sidebar. Six palettes support light and dark modes and five saturation levels. Toggle the gradient and pattern separately. Display preferences live in `$XDG_CONFIG_HOME/tmtx-rust-preview/appearance`, usually under `~/.config`. They survive logout.
+Open settings from the login screen or the bottom of the sidebar. Six palettes support light and dark modes and five saturation levels. Toggle the gradient and pattern separately. Display preferences live in `$XDG_CONFIG_HOME/tmtx/appearance`, usually under `~/.config`. They survive logout.
 
 Room photos take priority over profile photos. TMTX can fetch originals up to 2 MiB if thumbnails fail. PNG, JPEG, GIF and WebP are supported with one frame for animations. Missing photos use initials or the room icon. Hover over a group member's name to see their Matrix ID.
 
@@ -122,13 +122,13 @@ The local page at `127.0.0.1` must connect within 45 seconds. Do not share its o
 
 ## Updates
 
-TMTX checks GitHub releases once at startup outside demo mode. For a manual check, open «Настройки → Обновления → Проверить обновления». The updater matches `rust-v` releases to your package target and verifies the signature before requesting authorization and before installation. Quit from the tray and relaunch after updating.
+TMTX checks GitHub releases once at startup outside demo mode. For a manual check, open «Настройки → Обновления → Проверить обновления». The updater matches `tmtx-v` releases to your package target and verifies the signature before requesting authorization and before installation. Quit from the tray and relaunch after updating.
 
-The package name remains `tmtx-rust-preview` to preserve upgrades. When moving between Debian releases, manually install the matching DEB. APT can fetch required dependencies from configured repositories. If an installer from 0.1.0-23 or earlier cannot resolve them, install the new DEB through APT once.
+Starting with 0.1.0-29 the package is `tmtx`. Install it manually once when switching from an earlier version. It starts with a new profile and does not migrate old sessions. Have a trusted device or recovery key available and review your privacy settings after signing in. On Arch and CachyOS the new package replaces the Qt app of the same name. When moving between Debian releases, manually install the matching DEB. APT can fetch required dependencies from configured repositories.
 
 ## Debian packages for amd64
 
-For Debian 13, choose `tmtx-rust-preview_0.1.0-28-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 28 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
+For Debian 13, choose `tmtx_0.1.0-29-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 29 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
 
 ## Third-party components
 

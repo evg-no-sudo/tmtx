@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use std::{path::Path, process::Command};
 
-pub const DIR: &str = "/usr/lib/tmtx-rust-preview";
-pub const NAME: &str = "tmtx-rust-preview";
+pub const DIR: &str = "/usr/lib/tmtx";
+pub const NAME: &str = "tmtx";
 pub const LIMIT: u64 = 128 * 1024 * 1024;
 
 pub fn version(text: &str) -> Option<[u32; 4]> {

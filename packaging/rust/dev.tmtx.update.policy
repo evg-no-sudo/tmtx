@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <policyconfig>
-  <action id="dev.tmtx.rustpreview.update">
+  <action id="dev.tmtx.update">
     <description>Install a signed TMTX update</description>
     <description xml:lang="ru">Установка подписанного обновления TMTX</description>
     <message>Administrator authentication is required to update TMTX</message>
@@ -10,6 +10,6 @@
       <allow_inactive>no</allow_inactive>
       <allow_active>auth_admin</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/tmtx-rust-preview/install</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/tmtx/install</annotate>
   </action>
 </policyconfig>

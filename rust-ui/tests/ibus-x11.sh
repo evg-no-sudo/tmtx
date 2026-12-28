@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Usage: bash rust-ui/tests/ibus-x11.sh /path/to/tmtx-rust-preview
+# Usage: bash rust-ui/tests/ibus-x11.sh /path/to/tmtx
 set -euo pipefail
 app=$(realpath "${1:?pass the TMTX executable}")
 home=$(mktemp -d)

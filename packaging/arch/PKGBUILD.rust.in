@@ -1,18 +1,19 @@
-pkgname=tmtx-rust-preview
+pkgname=tmtx
 pkgver=0.1.0
 pkgrel=@REL@
 pkgdesc='Matrix desktop client for encrypted chats and file sharing (beta)'
 arch=(x86_64)
 license=('GPL-3.0-or-later')
+conflicts=('tmtx-rust-preview')
 depends=(mpv libsecret gnupg pacman polkit libarchive ca-certificates glibc gcc-libs libx11 libxcursor libxi libxrandr libxkbcommon libxkbcommon-x11 wayland libglvnd fontconfig)
 optdepends=('xdg-utils: Open browser for calls' 'wl-clipboard: Clipboard fallback for Wayland without XWayland or data-control')
 options=(!strip !debug !lto)
-source=(tmtx-rust-preview icon.png tmtx-rust-preview.desktop README.md README.ru.md LICENSE tmtx-install dev.tmtx.rustpreview.update.policy release.gpg hicolor.tar)
+source=(tmtx icon.png tmtx.desktop README.md README.ru.md LICENSE tmtx-install dev.tmtx.update.policy release.gpg hicolor.tar)
 sha256sums=(@HASHES@)
 package() {
     install -Dm755 tmtx-install "$pkgdir/usr/lib/$pkgname/install"
     install -Dm644 release.gpg "$pkgdir/usr/lib/$pkgname/release.gpg"
-    install -Dm644 dev.tmtx.rustpreview.update.policy "$pkgdir/usr/share/polkit-1/actions/dev.tmtx.rustpreview.update.policy"
+    install -Dm644 dev.tmtx.update.policy "$pkgdir/usr/share/polkit-1/actions/dev.tmtx.update.policy"
     echo "arch $pkgver-$pkgrel" >"$pkgdir/usr/lib/$pkgname/target"
     install -Dm755 "$pkgname" "$pkgdir/usr/bin/$pkgname"
     install -Dm644 "$pkgname.desktop" "$pkgdir/usr/share/applications/$pkgname.desktop"

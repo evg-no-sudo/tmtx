@@ -9,9 +9,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 gpg --batch --dearmor <packaging/arch/tmtx.asc >"$tmp/key.gpg"
 cd release/rust
-packages=(tmtx-rust-preview-0.1.0-"$rev"-x86_64.pkg.tar.zst tmtx-rust-preview_0.1.0-"$rev"-ubuntu{24.04,26.04}_amd64.deb)
+packages=(tmtx-0.1.0-"$rev"-x86_64.pkg.tar.zst tmtx_0.1.0-"$rev"-ubuntu{24.04,26.04}_amd64.deb)
 if (( 10#$rev >= 25 )); then
-    packages+=(tmtx-rust-preview_0.1.0-"$rev"-debian{10,11,12,13}_amd64.deb)
+    packages+=(tmtx_0.1.0-"$rev"-debian{10,11,12,13}_amd64.deb)
 fi
 for pkg in "${packages[@]}"; do
     test -s "$pkg"

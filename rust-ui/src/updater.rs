@@ -24,7 +24,7 @@ fn latest(list: &Value, target: &str, current: &str) -> Result<Option<Candidate>
         }
         let Some(v) = release["tag_name"]
             .as_str()
-            .and_then(|tag| tag.strip_prefix("rust-v"))
+            .and_then(|tag| tag.strip_prefix("tmtx-v"))
         else {
             continue;
         };
@@ -90,7 +90,7 @@ async fn execute(candidate: Option<Candidate>) -> Result<State, ()> {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
     let client = reqwest::Client::builder()
-        .user_agent("TMTX-Rust")
+        .user_agent("TMTX")
         .https_only(true)
         .timeout(Duration::from_secs(90))
         .redirect(reqwest::redirect::Policy::custom(|a| {
@@ -119,7 +119,7 @@ async fn execute(candidate: Option<Candidate>) -> Result<State, ()> {
         return Err(());
     }
     let url = format!(
-        "https://github.com/{REPO}/releases/download/rust-v{v}/{}",
+        "https://github.com/{REPO}/releases/download/tmtx-v{v}/{}",
         filename(&target, &v)
     );
     let sig = fetch(&client, format!("{url}.sig"), 8192).await?;
@@ -281,7 +281,7 @@ mod tests {
     fn only_matching_packages() {
         let release = |v: &str, t: &str| {
             let n = filename(t, v);
-            json!({"draft":false,"tag_name":format!("rust-v{v}"),"assets":[{"state":"uploaded","size":100,"name":n},{"state":"uploaded","size":120,"name":format!("{n}.sig")}]})
+            json!({"draft":false,"tag_name":format!("tmtx-v{v}"),"assets":[{"state":"uploaded","size":100,"name":n},{"state":"uploaded","size":120,"name":format!("{n}.sig")}]})
         };
         let mut list = json!([
             release("0.1.0-10", "arch"),
@@ -303,6 +303,12 @@ mod tests {
         ] {
             assert_eq!(latest(&list, t, "0.1.0-1"), Ok(Some((v.into(), 100))));
             assert_eq!(latest(&list, t, v), Ok(None));
+        }
+        // The separate Qt distribution also has a signed tmtx Arch package.
+        for other_tag in ["v1.0.0-11", "rust-v1.0.0-11"] {
+            let mut other = release("1.0.0-11", "arch");
+            other["tag_name"] = json!(other_tag);
+            assert_eq!(latest(&json!([other]), "arch", "0.1.0-29"), Ok(None));
         }
         list[0]["assets"][1]["size"] = json!(0);
         list[1]["draft"] = json!(true);

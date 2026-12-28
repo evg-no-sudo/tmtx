@@ -10,7 +10,7 @@ export CARGO_PROFILE_DEV_DEBUG=0
 cargo test --manifest-path rust-ui/Cargo.toml --locked
 cargo build --manifest-path rust-ui/Cargo.toml --locked
 mkdir -p release/rust
-strip --strip-unneeded -o release/rust/tmtx-rust-preview "$CARGO_TARGET_DIR/debug/tmtx-ui-preview"
+strip --strip-unneeded -o release/rust/tmtx "$CARGO_TARGET_DIR/debug/tmtx"
 strip --strip-unneeded -o release/rust/tmtx-install "$CARGO_TARGET_DIR/debug/tmtx-install"
-if readelf -d release/rust/tmtx-rust-preview | grep -Eq 'libQt|libtelematrix'; then exit 1; fi
-python3 packaging/rust/remap.py release/rust/tmtx-rust-preview release/rust/tmtx-install
+if readelf -d release/rust/tmtx | grep -Eq 'libQt|libtelematrix'; then exit 1; fi
+python3 packaging/rust/remap.py release/rust/tmtx release/rust/tmtx-install

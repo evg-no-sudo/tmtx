@@ -2,6 +2,8 @@
 
 # Install TMTX on Qt for Arch Linux and CachyOS
 
+> On Arch and CachyOS the Qt package also uses the name `tmtx`. Version 0.1.0-29 replaces it. Install only one of these clients. See [switching to the current version](../../INSTALL.md).
+
 For current packages see [TMTX](../../README.md#download). This page covers the [previous Qt version](QT.md) for KDE Plasma 6 on x86_64 Wayland. Use a test account. Qt shares its profile with TeleMatrix. Do not start both on the same profile.
 
 ## Install or upgrade from 1.0.0-4

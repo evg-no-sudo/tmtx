@@ -9,7 +9,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, Gtk
 
-name = "tmtx-rust-preview"
+name = "tmtx"
 for package in sys.argv[1:]:
     with tempfile.TemporaryDirectory() as work:
         subprocess.run(["dpkg-deb", "-x", package, work], check=True)

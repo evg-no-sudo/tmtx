@@ -2744,7 +2744,7 @@ fn main() -> eframe::Result {
             eframe::NativeOptions {
                 viewport: geometry
                     .builder()
-                    .with_app_id("tmtx-rust-preview")
+                    .with_app_id("tmtx")
                     .with_min_inner_size([720., 480.])
                     .with_icon(
                         eframe::icon_data::from_png_bytes(include_bytes!("../icon.png"))

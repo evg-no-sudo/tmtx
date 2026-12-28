@@ -3,7 +3,7 @@
 set -euo pipefail
 binaries=${1:?directory with the two ELF binaries}
 root=${2:?package staging directory}
-name=tmtx-rust-preview
+name=tmtx
 install -Dm755 "$binaries/$name" "$root/usr/bin/$name"
 install -Dm644 rust-ui/README.md "$root/usr/share/doc/$name/README.md"
 install -Dm644 rust-ui/README.ru.md "$root/usr/share/doc/$name/README.ru.md"
@@ -14,7 +14,7 @@ install -Dm644 "packaging/mint/$name.desktop" "$root/usr/share/applications/$nam
 bash packaging/rust/icons.sh "$root/usr/share/icons/hicolor"
 install -Dm644 rust-ui/icon.png "$root/usr/share/pixmaps/$name.png"
 install -Dm755 "$binaries/tmtx-install" "$root/usr/lib/$name/install"
-install -Dm644 packaging/rust/dev.tmtx.rustpreview.update.policy "$root/usr/share/polkit-1/actions/dev.tmtx.rustpreview.update.policy"
+install -Dm644 packaging/rust/dev.tmtx.update.policy "$root/usr/share/polkit-1/actions/dev.tmtx.update.policy"
 gpg --batch --dearmor <packaging/arch/tmtx.asc >"$root/usr/lib/$name/release.gpg"
 mkdir "$root/DEBIAN"
 chmod -R go-w "$root"

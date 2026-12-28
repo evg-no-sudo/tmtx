@@ -22,7 +22,7 @@ bwrap --unshare-all --uid 0 --gid 0 --die-with-parent --new-session --ro-bind /u
  --ro-bind "$PWD/release/rust" /packages --ro-bind "$PWD/packaging" /tests --chdir /tmp /bin/bash -eu -s -- "$target" "$rev" <<'GUEST'
 target=$1
 rev=$2
-name=tmtx-rust-preview
+name=tmtx
 old=0.1.0-$((rev-1))
 v=0.1.0-$rev
 dir=/usr/lib/$name

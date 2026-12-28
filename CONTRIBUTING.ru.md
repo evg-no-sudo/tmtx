@@ -37,7 +37,7 @@ cargo fmt --manifest-path rust-ui/Cargo.toml -- --check
 cargo test --manifest-path rust-ui/Cargo.toml --locked
 ```
 
-Отдельные проверки запускают локальные сетевые службы. Для них выполните `cargo test --manifest-path rust-ui/Cargo.toml --locked -- --ignored`. Для проверки русского ввода после сборки выполните `bash rust-ui/tests/ibus-x11.sh release/rust/tmtx-rust-preview`. Нужны Xvfb, xauth, D-Bus, IBus с XIM, setxkbmap, xdotool, xclip, libXtst и локаль ru_RU.UTF-8.
+Отдельные проверки запускают локальные сетевые службы. Для них выполните `cargo test --manifest-path rust-ui/Cargo.toml --locked -- --ignored`. Для проверки русского ввода после сборки выполните `bash rust-ui/tests/ibus-x11.sh release/rust/tmtx`. Нужны Xvfb, xauth, D-Bus, IBus с XIM, setxkbmap, xdotool, xclip, libXtst и локаль ru_RU.UTF-8.
 
 В описании изменения укажите, какую проблему оно решает, как её воспроизвести и где проверено исправление. Для изменений интерфейса приложите снимки светлой и тёмной тем с демонстрационными данными.
 
@@ -51,12 +51,12 @@ bash scripts/rust/build-rust.sh
 
 | Цель | Пример команды | Что потребуется |
 | --- | --- | --- |
-| Mint 22.x и 27 | `bash scripts/rust/package-rust-mint.sh 28` | dpkg-deb, desktop-file-validate, сборка с совместимой glibc для обеих систем |
-| Arch Linux и CachyOS | `bash scripts/rust/package-rust-arch.sh 28` | makepkg, pacman, bsdtar |
-| Debian 12 | `bash scripts/rust/package-rust-debian.sh 28 12` | dpkg-deb, desktop-file-validate, окружение целевого Debian или `DEBIAN_SYSROOT` |
+| Mint 22.x и 27 | `bash scripts/rust/package-rust-mint.sh 29` | dpkg-deb, desktop-file-validate, сборка с совместимой glibc для обеих систем |
+| Arch Linux и CachyOS | `bash scripts/rust/package-rust-arch.sh 29` | makepkg, pacman, bsdtar |
+| Debian 12 | `bash scripts/rust/package-rust-debian.sh 29 12` | dpkg-deb, desktop-file-validate, окружение целевого Debian или `DEBIAN_SYSROOT` |
 
 Первый аргумент — ревизия пакета. Для нового выпуска задайте новый номер. Второй аргумент для Debian — версия системы от 10 до 13. Сценарий Debian сам пересобирает исполняемые файлы под выбранную систему. [Параметры сборки Debian](rust-ui/README.ru.md#пакеты-debian-для-amd64).
 
-При переименовании приложения сохраняйте идентификаторы `tmtx-rust-preview`, префикс тегов `rust-v` и атрибуты Secret Service. Проверьте обновление с предыдущего пакета.
+При переименовании приложения сохраняйте идентификаторы `tmtx`, префикс тегов `tmtx-v` и атрибуты Secret Service. Проверьте обновление с предыдущего пакета.
 
 При подготовке выпуска обновите ссылки и примеры в README и инструкции по установке, приложите отчёт о проверке и отметьте завершённые задачи в дорожной карте. Разделяйте проверки на целевой ОС, симуляцию установки и тесты исполняемого файла на другом дистрибутиве.

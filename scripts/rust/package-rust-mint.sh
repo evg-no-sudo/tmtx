@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.."
 rev=${1:?Specify a positive build number}
 [[ $rev =~ ^[1-9][0-9]*$ && $(dpkg --print-architecture) == amd64 ]]
 out="${RUST_PKG_DIR:-$PWD/release/rust}"
-name=tmtx-rust-preview
+name=tmtx
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 root="$work/root"
@@ -21,6 +21,8 @@ Package: $name
 Version: $version
 Architecture: amd64
 Section: net
+Conflicts: tmtx-rust-preview
+Replaces: tmtx-rust-preview
 Priority: optional
 Maintainer: TMTX local builds <build@tmtx.invalid>
 Homepage: https://github.com/evg-no-sudo/tmtx

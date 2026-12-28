@@ -10,6 +10,7 @@
 
 | Release | Result | Scope |
 | --- | --- | --- |
+| [0.1.0-29](docs/qa/QA-0.1.0-29.md) | Package and executable renamed to `tmtx`. The new profile leaves the previous one intact. | One-time [manual installation](INSTALL.md). Separate profiles tested, Mint packages launched on virtual X11 and Wayland displays. |
 | [0.1.0-28](docs/qa/QA-0.1.0-28.md) | The desktop app is now TMTX. An existing session kept its device ID and private read receipt preference. | Isolated X11 sessions with a local Matrix server and keyring. |
 | [0.1.0-27](docs/qa/QA-0.1.0-27.md) | Fixed Cyrillic input with IBus and scrollbar overlap on avatars. 150 tests passed. | Mint 22.3 X11, including binaries from four Debian packages. |
 | [0.1.0-26](docs/qa/QA-0.1.0-26.md) | Messages survived disconnection and a saved session restart. Checked private and public receipts and group read status. | Local Synapse and test accounts. |

@@ -2,6 +2,8 @@
 
 # TMTX on Qt · 1.0.0-11
 
+> On Arch and CachyOS the Qt package also uses the name `tmtx`. Version 0.1.0-29 replaces it. Install only one of these clients. See [switching to the current version](../../INSTALL.md).
+
 This is the previous client. For new installations see [TMTX](../../README.md). The two clients use separate profiles. [Transfer room keys](../../rust-ui/README.md#import-keys-from-qt-or-element-desktop) through an encrypted export.
 
 [Qt release](https://github.com/evg-no-sudo/tmtx/releases/tag/v1.0.0-11) · [Arch installation](ARCH.md) · [KDE notes](KDE.md)

@@ -116,7 +116,7 @@ fn badge_counts_and_caps() {
 }
 impl ksni::Tray for Tray {
     fn id(&self) -> String {
-        "tmtx-rust-preview".into()
+        "tmtx".into()
     }
     fn title(&self) -> String {
         if self.0 == 0 {
@@ -201,7 +201,7 @@ async fn notify() -> zbus::Result<()> {
             &(
                 "TMTX",
                 0u32,
-                "tmtx-rust-preview",
+                "tmtx",
                 "TMTX",
                 "Новое сообщение",
                 Vec::<String>::new(),

@@ -1,9 +1,9 @@
 [package]
-name = "tmtx-ui-preview"
+name = "tmtx"
 version = "0.1.0"
 edition = "2024"
 publish = false
-default-run = "tmtx-ui-preview"
+default-run = "tmtx"
 license = "GPL-3.0-or-later"
 
 [features]

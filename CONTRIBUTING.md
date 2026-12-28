@@ -35,7 +35,7 @@ cargo fmt --manifest-path rust-ui/Cargo.toml -- --check
 cargo test --manifest-path rust-ui/Cargo.toml --locked
 ```
 
-Run local networking tests with `cargo test --manifest-path rust-ui/Cargo.toml --locked -- --ignored`. After building, run `bash rust-ui/tests/ibus-x11.sh release/rust/tmtx-rust-preview` to check Cyrillic input. It requires Xvfb, xauth, D-Bus, IBus with XIM, setxkbmap, xdotool, xclip, libXtst and the ru_RU.UTF-8 locale.
+Run local networking tests with `cargo test --manifest-path rust-ui/Cargo.toml --locked -- --ignored`. After building, run `bash rust-ui/tests/ibus-x11.sh release/rust/tmtx` to check Cyrillic input. It requires Xvfb, xauth, D-Bus, IBus with XIM, setxkbmap, xdotool, xclip, libXtst and the ru_RU.UTF-8 locale.
 
 Explain what changed and how you verified it. For UI work, include light and dark screenshots with sample data.
 
@@ -49,10 +49,10 @@ The script runs tests and builds the client and installer in the `dev` profile u
 
 | Target | Example | Requirements |
 | --- | --- | --- |
-| Mint 22.x and 27 | `bash scripts/rust/package-rust-mint.sh 28` | dpkg-deb, desktop-file-validate and a compatible glibc baseline |
-| Arch Linux and CachyOS | `bash scripts/rust/package-rust-arch.sh 28` | makepkg, pacman, bsdtar |
-| Debian 12 | `bash scripts/rust/package-rust-debian.sh 28 12` | dpkg-deb, desktop-file-validate, matching Debian or `DEBIAN_SYSROOT` |
+| Mint 22.x and 27 | `bash scripts/rust/package-rust-mint.sh 29` | dpkg-deb, desktop-file-validate and a compatible glibc baseline |
+| Arch Linux and CachyOS | `bash scripts/rust/package-rust-arch.sh 29` | makepkg, pacman, bsdtar |
+| Debian 12 | `bash scripts/rust/package-rust-debian.sh 29 12` | dpkg-deb, desktop-file-validate, matching Debian or `DEBIAN_SYSROOT` |
 
 The first argument is the package revision. Use a new number for each release. Debian also takes the major version from 10 to 13 and rebuilds the binaries for it. See [Debian packages](rust-ui/README.md#debian-packages-for-amd64).
 
-Keep `tmtx-rust-preview` identifiers, the `rust-v` tag prefix and the Secret Service attributes stable across display name changes. Test upgrades from an earlier package. Update both language versions of the release links, install examples and roadmap. Document which checks ran on target systems, which used APT simulation and which ran binaries on another distribution.
+Keep `tmtx` identifiers, the `tmtx-v` tag prefix and the Secret Service attributes stable across display name changes. Test upgrades from an earlier package. Update both language versions of the release links, install examples and roadmap. Document which checks ran on target systems, which used APT simulation and which ran binaries on another distribution.

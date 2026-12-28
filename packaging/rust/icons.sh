@@ -2,7 +2,7 @@
 # Build the same set of launcher assets for both package formats.
 set -euo pipefail
 out=${1:?destination directory}
-name=tmtx-rust-preview
+name=tmtx
 svg=src/resources/icons/tmtx.svg
 install -Dm644 "$svg" "$out/scalable/apps/$name.svg"
 for size in 16 22 24 32 48 64 96 128 256; do
