@@ -27,7 +27,7 @@ Homepage: https://github.com/evg-no-sudo/tmtx
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: $deps
 Suggests: wl-clipboard, xdg-utils
-Description: Experimental Matrix client for test accounts
+Description: Matrix desktop client for encrypted chats and file sharing (beta)
  For Linux Mint $mint and Ubuntu $base ($suite).
 CONTROL
     dpkg-deb --root-owner-group -Zzstd -z3 --build "$root" "$work/${name}_0.1.0-${rev}-ubuntu${base}_amd64.deb"
