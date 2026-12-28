@@ -10,7 +10,7 @@
 Зашифрованные чаты, локальный поиск и отправка сообщений при обрыве связи.</p>
 
 <p align="center">
-  <a href="#скачать"><strong>Скачать 0.1.0-29</strong></a> ·
+  <a href="#скачать"><strong>Скачать 0.1.0-30</strong></a> ·
   <a href="INSTALL.ru.md">Установка</a> ·
   <a href="rust-ui/README.ru.md">Руководство</a> ·
   <a href="ROADMAP.ru.md">Дорожная карта</a> ·
@@ -18,17 +18,19 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/chat-dark.png">
-  <img src="docs/chat-light.png" alt="TMTX в Linux. Слева список чатов, справа зашифрованная переписка о походе к озеру.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/chat-dark.ru.png">
+  <img src="docs/chat-light.ru.png" alt="TMTX в Linux. Слева список чатов, справа зашифрованная переписка о походе к озеру.">
 </picture>
 
-[Светлая тема](docs/chat-light.png) · [Тёмная тема](docs/chat-dark.png) · Снимки версии 0.1.0-27 с тестовыми аккаунтами
+[Светлая тема](docs/chat-light.ru.png) · [Тёмная тема](docs/chat-dark.ru.png)
+
+TMTX выбирает язык системы. На экране входа или в настройках можно выбрать русский, английский, немецкий, испанский или французский.
 
 ## Скачать
 
-**TMTX — публичная бета для Linux x86_64.** С версии 0.1.0-29 пакет и команда запуска называются `tmtx`. При переходе со старых версий нужна [ручная установка](INSTALL.ru.md) и новый вход. Профиль и настройки не переносятся. Подготовьте ключ восстановления или доверенное устройство.
+**TMTX — публичная бета для Linux x86_64.** С версии 0.1.0-29 обновляйтесь через «Настройки → Обновления». Профиль сохранится. Для версии 0.1.0-28 и более ранних нужна [ручная установка](INSTALL.ru.md) и новый вход. Заранее подготовьте ключ восстановления или доверенное устройство.
 
-| Система | Пакет 0.1.0-29 |
+| Система | Пакет 0.1.0-30 |
 | --- | --- |
 | Linux Mint 22.x, включая 22.3 | [DEB · Ubuntu 24.04][mint22] |
 | Linux Mint 27 | [DEB · Ubuntu 26.04][mint27] |
@@ -36,7 +38,7 @@
 | Arch Linux и CachyOS | [pkg.tar.zst][arch] |
 | Debian 10 и 11 · для проверки совместимости | [Debian 10][deb10] · [Debian 11][deb11] |
 
-[Проверить подпись и установить](INSTALL.ru.md) · [Выпуск и подписи](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-29) · [Отчёт о проверке](docs/qa/QA-0.1.0-29.ru.md)
+[Проверить подпись и установить](INSTALL.ru.md) · [Выпуск и подписи](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-30) · [Отчёт о проверке](docs/qa/QA-0.1.0-30.ru.md)
 
 ## Первые шаги
 
@@ -48,8 +50,9 @@
 
 - **Чаты и пространства.** Список показывает зашифрованные комнаты, в которые вы вступили. Можно закрепить избранные чаты и отфильтровать непрочитанные.
 - **Отправка без сети.** После первой синхронизации можно продолжать писать при обрыве связи. Часы означают ожидание сервера, ✓ — сервер принял сообщение, ✓✓ — хотя бы один собеседник публично отметил его прочитанным. В сохранённом профиле очередь переживает перезапуск.
-- **Поиск и история.** `Ctrl+F` ищет в чате, `Ctrl+Shift+F` — в выбранных чатах. Поиск работает локально по загруженной переписке. Кнопка «Вся история» загружает доступные страницы открытого чата.
-- **Текст и медиа.** Ответы, пересылка, правки, реакции, Markdown и спойлеры. Файлы и снимки экрана можно вставлять через `Ctrl+V`. Аудио и видео воспроизводятся прямо в чате.
+- **Поиск и история.** `Ctrl+F` ищет в чате, `Ctrl+Shift+F` — в выбранных чатах. Поиск работает локально по загруженной переписке. Кнопка «Вся история» загружает доступные страницы открытого чата. Чтобы вернуться к последнему сообщению из истории, нажмите стрелку вниз над полем ввода. Черновик сохранится.
+- **Текст и медиа.** Отвечайте, пересылайте и редактируйте сообщения, ставьте реакции, используйте Markdown и спойлеры. Нажмите «+» для выбора файла или вставьте его через `Ctrl+V`. Аудио и видео воспроизводятся прямо в чате.
+- **[Голосовые сообщения](rust-ui/README.ru.md#голосовые-сообщения).** Удерживайте микрофон для записи. Чтобы прочитать голосовое, нажмите значок с волной и буквой A. После однократной загрузки модели Whisper распознавание работает на компьютере без сети.
 - **Рабочий стол.** Шесть цветовых схем в светлом и тёмном вариантах, уведомления без текста переписки и счётчик в системном трее.
 
 ## Что важно знать
@@ -61,13 +64,12 @@
 ## Проект
 
 - [Руководство пользователя](rust-ui/README.ru.md) · [План развития и известные проблемы](ROADMAP.ru.md) · [Сборка и участие](CONTRIBUTING.ru.md)
-- [Предыдущая версия на Qt](docs/qt/QT.ru.md) основана на [TeleMatrix](https://github.com/gecka/TeleMatrix). На Arch и CachyOS установка заменяет одноимённый пакет Qt. Профили раздельные. Для переноса истории см. [импорт ключей из Qt и Element Desktop](rust-ui/README.ru.md#перенос-истории-из-tmtx-qt-и-element-desktop).
-- Клиент на Rust использует eframe и Matrix Rust SDK. Лицензия [GPL-3.0-or-later](rust-ui/LICENSE). [Сторонние компоненты](rust-ui/README.ru.md#сторонние-компоненты) · [Уведомления для Qt](src/THIRD_PARTY_NOTICES.md).
+- Клиент на Rust использует eframe и Matrix Rust SDK. Лицензия [GPL-3.0-or-later](rust-ui/LICENSE). [Сторонние компоненты](rust-ui/README.ru.md#сторонние-компоненты).
 
-[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx_0.1.0-29-ubuntu24.04_amd64.deb
-[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx_0.1.0-29-ubuntu26.04_amd64.deb
-[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx_0.1.0-29-debian12_amd64.deb
-[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx_0.1.0-29-debian13_amd64.deb
-[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx_0.1.0-29-debian10_amd64.deb
-[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx_0.1.0-29-debian11_amd64.deb
-[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/tmtx-0.1.0-29-x86_64.pkg.tar.zst
+[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-30/tmtx_0.1.0-30-ubuntu24.04_amd64.deb
+[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-30/tmtx_0.1.0-30-ubuntu26.04_amd64.deb
+[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-30/tmtx_0.1.0-30-debian12_amd64.deb
+[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-30/tmtx_0.1.0-30-debian13_amd64.deb
+[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-30/tmtx_0.1.0-30-debian10_amd64.deb
+[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-30/tmtx_0.1.0-30-debian11_amd64.deb
+[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-30/tmtx-0.1.0-30-x86_64.pkg.tar.zst

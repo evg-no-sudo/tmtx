@@ -222,47 +222,48 @@ impl Updater {
     }
     pub fn settings(&mut self, ui: &mut egui::Ui) {
         let Some((target, current)) = self.info.as_ref().and_then(Option::as_ref) else {
-            ui.label("Проверка обновлений доступна в установленном пакете TMTX.");
+            ui.label(gettext!(
+                "Проверка обновлений доступна в установленном пакете TMTX."
+            ));
             return;
         };
-        ui.label(format!("Версия {current} · {target}"));
+        ui.label(gettext!("Версия {0} · {1}", current, target));
         let mut action = None;
         ui.vertical(|ui| match &self.state {
             State::Checking => {
-                ui.label("Проверяем GitHub…");
+                ui.label(gettext!("Проверяем GitHub…"));
             }
             State::Installing => {
-                ui.label("Загрузка и проверка подписи. Подтвердите установку в системном окне.");
+                ui.label(gettext!("Загрузка и проверка подписи. Подтвердите установку в системном окне."));
             }
             State::Updated => {
-                ui.label("Установлено. Перезапустите TMTX.");
+                ui.label(gettext!("Установлено. Перезапустите TMTX."));
             }
             State::Available((v, size)) => {
                 if target != "arch" {
-                    ui.small("APT автоматически установит необходимые зависимости из системных репозиториев.");
+                    ui.small(gettext!("APT автоматически установит необходимые зависимости из системных репозиториев."));
                 }
                 if ui
-                    .button(format!(
-                        "Скачать и установить {v} ({:.1} МБ)",
-                        *size as f64 / 1048576.
+                    .button(gettext!("Скачать и установить {0} ({1} МБ)", v,
+                        format_args!("{:.1}", *size as f64 / 1048576.)
                     ))
                     .clicked()
                 {
                     action = Some(Some((v.clone(), *size)));
                 }
-                if ui.button("Позже").clicked() {
+                if ui.button(gettext!("Позже")).clicked() {
                     self.state = State::Idle;
                 }
             }
             state => {
-                if ui.button("Проверить обновления").clicked() {
+                if ui.button(gettext!("Проверить обновления")).clicked() {
                     action = Some(None);
                 }
                 ui.label(match state {
-                    State::Current => "Новых выпусков нет",
-                    State::Invalid => "Подпись недействительна. Установка заблокирована.",
-                    State::Cancelled => "Установка отменена или завершилась ошибкой.",
-                    State::Error => "Ошибка загрузки. Проверьте сеть и повторите попытку.",
+                    State::Current => gettext!("Новых выпусков нет"),
+                    State::Invalid => gettext!("Подпись недействительна. Установка заблокирована."),
+                    State::Cancelled => gettext!("Установка отменена или завершилась ошибкой."),
+                    State::Error => gettext!("Ошибка загрузки. Проверьте сеть и повторите попытку."),
                     _ => "",
                 });
             }
@@ -304,9 +305,9 @@ mod tests {
             assert_eq!(latest(&list, t, "0.1.0-1"), Ok(Some((v.into(), 100))));
             assert_eq!(latest(&list, t, v), Ok(None));
         }
-        // The separate Qt distribution also has a signed tmtx Arch package.
-        for other_tag in ["v1.0.0-11", "rust-v1.0.0-11"] {
-            let mut other = release("1.0.0-11", "arch");
+        // Ignore packages from unrelated release channels.
+        for other_tag in ["v2.1.0-1", "rust-v2.1.0-1"] {
+            let mut other = release("2.1.0-1", "arch");
             other["tag_name"] = json!(other_tag);
             assert_eq!(latest(&json!([other]), "arch", "0.1.0-29"), Ok(None));
         }

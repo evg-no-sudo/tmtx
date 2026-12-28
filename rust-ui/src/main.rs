@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #![recursion_limit = "256"]
+#[macro_use]
+mod i18n;
 mod actions;
 mod appearance;
 mod avatars;
@@ -24,6 +26,7 @@ mod search;
 mod settings;
 mod signin;
 mod verification;
+mod voice;
 use network::{Command, Page, ReadMode};
 use profile::Mode;
 mod release;
@@ -53,22 +56,22 @@ impl EventBudget {
 }
 
 const REACTIONS: [(&str, &str); 16] = [
-    ("👍", "Нравится"),
-    ("❤️", "Сердце"),
-    ("🔥", "Огонь"),
-    ("😂", "Смешно"),
-    ("👎", "Не нравится"),
-    ("🎉", "Ура"),
-    ("👏", "Браво"),
-    ("🙏", "Спасибо"),
-    ("😍", "Восторг"),
-    ("😢", "Грустно"),
-    ("🤔", "Думаю"),
-    ("😮", "Ого"),
-    ("💯", "Сто"),
-    ("✅", "Готово"),
-    ("🚀", "Ракета"),
-    ("🤝", "Согласен"),
+    ("👍", gettext_noop!("Нравится")),
+    ("❤️", gettext_noop!("Сердце")),
+    ("🔥", gettext_noop!("Огонь")),
+    ("😂", gettext_noop!("Смешно")),
+    ("👎", gettext_noop!("Не нравится")),
+    ("🎉", gettext_noop!("Ура")),
+    ("👏", gettext_noop!("Браво")),
+    ("🙏", gettext_noop!("Спасибо")),
+    ("😍", gettext_noop!("Восторг")),
+    ("😢", gettext_noop!("Грустно")),
+    ("🤔", gettext_noop!("Думаю")),
+    ("😮", gettext_noop!("Ого")),
+    ("💯", gettext_noop!("Сто")),
+    ("✅", gettext_noop!("Готово")),
+    ("🚀", gettext_noop!("Ракета")),
+    ("🤝", gettext_noop!("Согласен")),
 ];
 
 // Position = number of visible texts before a missing event. Equal positions
@@ -162,7 +165,7 @@ struct Room {
     // Local transaction IDs never enter the server timeline, search, or receipts.
     outbox: Vec<Message>,
     upload_progress: BTreeMap<String, u8>,
-    reveal_outgoing: bool,
+    reveal_tail: bool,
     reacting: bool,
     reply: Option<String>,
     failed: BTreeSet<String>,
@@ -192,6 +195,7 @@ struct Preview {
     working: bool,
     progress: (usize, usize),
     paste: paste::Paste,
+    voice: Option<voice::Draft>,
     appearance: appearance::Appearance,
     config: Option<std::path::PathBuf>,
     settings: bool,
@@ -245,12 +249,30 @@ fn date_label(day: &str) -> String {
     };
     let today = chrono::Local::now().date_naive();
     let prefix = match (today - d).num_days() {
-        0 => "Сегодня · ",
-        1 => "Вчера · ",
+        0 => gettext!("Сегодня · "),
+        1 => gettext!("Вчера · "),
         _ => "",
     };
     format!("{prefix}{}", d.format("%d.%m.%Y"))
 }
+fn send_arrow(p: &egui::Painter, center: egui::Pos2, ink: egui::Color32) {
+    let stroke = egui::Stroke::new(2., ink);
+    p.line_segment(
+        [center + egui::vec2(0., 7.), center - egui::vec2(0., 7.)],
+        stroke,
+    );
+    p.line(
+        [
+            egui::vec2(-6., -1.),
+            egui::vec2(0., -7.),
+            egui::vec2(6., -1.),
+        ]
+        .map(|v| center + v)
+        .to_vec(),
+        stroke,
+    );
+}
+
 // Paint read marks independently of the bundled font's glyph coverage.
 fn timestamp(
     ui: &mut egui::Ui,
@@ -295,20 +317,12 @@ fn timestamp(
             "{} {} · {}",
             date_label(date_parts(time).0),
             date_parts(time).1,
-            delivery.map_or("Прочтения и реакции", Delivery::label)
+            delivery.map_or(gettext!("Прочтения и реакции"), Delivery::label)
         ))
 }
 
 fn reaction_index(key: &str) -> Option<usize> {
     REACTIONS.iter().position(|(emoji, _)| *emoji == key)
-}
-
-fn reaction_count(key: &str, count: usize) -> String {
-    if reaction_index(key).is_some() {
-        count.to_string()
-    } else {
-        format!("{key}  {count}")
-    }
 }
 
 impl Room {
@@ -347,17 +361,21 @@ impl Room {
     }
     fn key_hint(&self, ready: bool) -> &'static str {
         if self.loading {
-            "Загружаем историю…"
+            gettext!("Загружаем историю…")
         } else if !ready {
-            "Ключ резервной копии ещё не получен. Откройте «Восстановить»."
+            gettext!("Ключ резервной копии ещё не получен. Откройте «Восстановить».")
         } else {
             match self.keys_checked {
-                None => "Получаем ключи комнаты…",
+                None => gettext!("Получаем ключи комнаты…"),
                 Some(false) => {
-                    "Не удалось получить ключи комнаты. Для ручного повтора нажмите «История»."
+                    gettext!(
+                        "Не удалось получить ключи комнаты. Для ручного повтора нажмите «История»."
+                    )
                 }
                 Some(true) => {
-                    "Для части событий пока нет подходящих ключей. При получении ключей сообщения откроются автоматически."
+                    gettext!(
+                        "Для части событий пока нет подходящих ключей. При получении ключей сообщения откроются автоматически."
+                    )
                 }
             }
         }
@@ -615,13 +633,18 @@ impl Room {
                     .take(64)
                     .collect();
                 let name = if m.sender == me {
-                    "Вы"
+                    gettext!("Вы")
                 } else {
                     self.display(&m.sender)
                 };
                 (name.into(), text)
             })
-            .unwrap_or_else(|| ("Ответ".into(), "Исходное сообщение недоступно".into()))
+            .unwrap_or_else(|| {
+                (
+                    gettext!("Ответ").into(),
+                    gettext!("Исходное сообщение недоступно").into(),
+                )
+            })
     }
     fn quote(&self, event: &str) -> String {
         let (name, text) = self.quoted(event, "");
@@ -667,12 +690,12 @@ impl Room {
 impl Preview {
     fn demo() -> Self {
         let mut app = Self {
-            me: "Вы".into(),
+            me: gettext!("Вы").into(),
             query: String::new(),
             global: true,
             rooms: vec![
                 Room {
-                    title: "Анна".into(),
+                    title: gettext!("Анна").into(),
                     direct: true,
                     messages: vec![
                         Message {
@@ -680,42 +703,42 @@ impl Preview {
                             media: None,
                             time: "10:38".into(),
                             id: "$demo0".into(),
-                            sender: "Собеседник".into(),
+                            sender: gettext!("Собеседник").into(),
                             reply: None,
-                            body: "Какой значок лучше видно в трее?".into(),
+                            body: gettext!("Какой значок лучше видно в трее?").into(),
                         },
                         Message {
                             mentions: vec![],
                             media: None,
                             time: "10:39".into(),
                             id: "$demo1".into(),
-                            sender: "Вы".into(),
+                            sender: gettext!("Вы").into(),
                             reply: None,
-                            body: "Мне нравится бирюзовый. А тебе?".into(),
+                            body: gettext!("Мне нравится бирюзовый. А тебе?").into(),
                         },
                         Message {
                             mentions: vec![],
                             media: None,
                             time: "10:46".into(),
                             id: "$demo2".into(),
-                            sender: "Собеседник".into(),
+                            sender: gettext!("Собеседник").into(),
                             reply: None,
-                            body: "Давай сравним на светлой панели.".into(),
+                            body: gettext!("Давай сравним на светлой панели.").into(),
                         },
                     ],
                     ..Default::default()
                 },
                 Room {
-                    title: "Дизайн TMTX".into(),
+                    title: gettext!("Дизайн TMTX").into(),
                     unread: 2,
                     messages: vec![Message {
                         mentions: vec![],
                         media: None,
                         time: "10:37".into(),
                         id: "$demo3".into(),
-                        sender: "Собеседник".into(),
+                        sender: gettext!("Собеседник").into(),
                         reply: None,
-                        body: "Готовы четыре варианта для панели.".into(),
+                        body: gettext!("Готовы четыре варианта для панели.").into(),
                     }],
                     ..Default::default()
                 },
@@ -723,11 +746,16 @@ impl Preview {
             ..Default::default()
         };
         for (title, direct, unread, text) in [
-            ("Михаил", true, 0, "Скину вечером"),
-            ("Походы", false, 6, "Прогноз отличный!"),
-            ("Дарья", true, 0, "Спасибо за фото!"),
-            ("Команда TMTX", false, 0, "Новая сборка готова"),
-            ("Иван", true, 0, "Созвонимся завтра"),
+            (gettext!("Михаил"), true, 0, gettext!("Скину вечером")),
+            (gettext!("Походы"), false, 6, gettext!("Прогноз отличный!")),
+            (gettext!("Дарья"), true, 0, gettext!("Спасибо за фото!")),
+            (
+                gettext!("Команда TMTX"),
+                false,
+                0,
+                gettext!("Новая сборка готова"),
+            ),
+            (gettext!("Иван"), true, 0, gettext!("Созвонимся завтра")),
         ] {
             app.rooms.push(Room {
                 title: title.into(),
@@ -750,12 +778,14 @@ impl Preview {
             r.at_start = true;
             r.id = Some(id(i));
         }
-        app.nav
-            .spaces
-            .insert(id(8), ("Работа".into(), vec![id(1), id(2), id(5)]));
-        app.nav
-            .spaces
-            .insert(id(9), ("Друзья".into(), vec![id(0), id(3), id(4), id(6)]));
+        app.nav.spaces.insert(
+            id(8),
+            (gettext!("Работа").into(), vec![id(1), id(2), id(5)]),
+        );
+        app.nav.spaces.insert(
+            id(9),
+            (gettext!("Друзья").into(), vec![id(0), id(3), id(4), id(6)]),
+        );
         app
     }
 }
@@ -781,7 +811,8 @@ impl Preview {
     }
 
     fn send(&mut self) {
-        const SEND_FAILED: &str = "Сообщение не отправлено. Черновик сохранён, повторите попытку.";
+        const SEND_FAILED: &str =
+            gettext_noop!("Сообщение не отправлено. Черновик сохранён, повторите попытку.");
         let Some(room) = self.current.and_then(|i| self.rooms.get_mut(i)) else {
             return;
         };
@@ -800,7 +831,7 @@ impl Preview {
         if let Some(session) = &self.session {
             let Some(id) = &room.id else { return };
             if !session.request(Command::Send(id.clone(), Box::new(msg.clone()))) {
-                self.notice.error(SEND_FAILED);
+                self.notice.error(crate::i18n::gettext(SEND_FAILED));
                 return;
             }
             room.outbox.push(msg);
@@ -815,7 +846,7 @@ impl Preview {
         if room.archive.is_some() {
             room.close_history();
         }
-        room.reveal_outgoing = true;
+        room.reveal_tail = true;
     }
 
     fn apply(&mut self, update: Update) {
@@ -844,10 +875,10 @@ impl Preview {
                             }
                         }
                         self.notice
-                            .info(format!("Импортировано ключей — {n} из {total}"));
+                            .info(gettext!("Импортировано ключей — {0} из {1}", n, total));
                     }
                     Ok(key_file::Done::Exported(n)) => {
-                        self.notice.info(format!("Экспортировано ключей — {n}"))
+                        self.notice.info(gettext!("Экспортировано ключей — {0}", n))
                     }
                     Err(reason) => self.notice.error(reason),
                 }
@@ -862,14 +893,14 @@ impl Preview {
                             room.keys_checked = None;
                             room.sweep = true;
                         }
-                        self.notice.info("Ключ резервной копии получен.");
+                        self.notice.info(gettext!("Ключ резервной копии получен."));
                     }
-                    Some(false) => self
-                        .notice
-                        .error("Хранилище открыто, но ключ активной резервной копии недоступен."),
-                    None => self.notice.error(
-                        "Не удалось открыть хранилище. Проверьте соединение и ключ или фразу.",
-                    ),
+                    Some(false) => self.notice.error(gettext!(
+                        "Хранилище открыто, но ключ активной резервной копии недоступен."
+                    )),
+                    None => self.notice.error(gettext!(
+                        "Не удалось открыть хранилище. Проверьте соединение и ключ или фразу."
+                    )),
                 }
             }
             Update::BackupReady(ready) => {
@@ -938,7 +969,7 @@ impl Preview {
                 self.auto_index = false;
                 self.index_status.clear();
                 self.search.failed();
-                self.notice.error("Ошибка поискового индекса");
+                self.notice.error(gettext!("Ошибка поискового индекса"));
             }
             Update::Access(id, rights, pins) => {
                 if let Some(room) = self.by_id(&id) {
@@ -966,8 +997,9 @@ impl Preview {
                 match result {
                     Ok(Some(text)) => self.notice.info(text),
                     Ok(None) => (),
-                    Err(n) => self.notice.error(format!(
-                        "Операция остановлена. Подтверждено: {n}. Проверьте чат и права."
+                    Err(n) => self.notice.error(gettext!(
+                        "Операция остановлена. Подтверждено: {0}. Проверьте чат и права.",
+                        n
                     )),
                 }
             }
@@ -1059,7 +1091,7 @@ impl Preview {
                         .is_some_and(|e| !room.visible().iter().any(|m| &m.id == e))
                     {
                         self.notice
-                            .error("Сообщение удалено или ключ ещё недоступен.");
+                            .error(gettext!("Сообщение удалено или ключ ещё недоступен."));
                     }
                 }
             }
@@ -1071,9 +1103,9 @@ impl Preview {
                     room.reacting = false;
                 }
                 if ok {
-                    self.notice.info("Реакция обновлена");
+                    self.notice.info(gettext!("Реакция обновлена"));
                 } else {
-                    self.notice.error("Не удалось обновить реакцию");
+                    self.notice.error(gettext!("Не удалось обновить реакцию"));
                 }
             }
             Update::ShareReads(enabled) => self.share_reads = enabled,
@@ -1113,7 +1145,7 @@ impl Preview {
                 if ok {
                     self.status.clear();
                 } else {
-                    self.status = "Нет связи. Повторяем подключение…".into();
+                    self.status = gettext!("Нет связи. Повторяем подключение…").into();
                 }
             }
             Update::Space(id, title, kids) => {
@@ -1161,9 +1193,9 @@ impl Preview {
                         room.marked_unread = false;
                     }
                     if !ok && !automatic {
-                        self.notice.error("Ошибка отправки отметки");
+                        self.notice.error(gettext!("Ошибка отправки отметки"));
                     } else if ok && mode == ReadMode::Public {
-                        self.notice.info("Публичная отметка отправлена");
+                        self.notice.info(gettext!("Публичная отметка отправлена"));
                     }
                 }
             }
@@ -1245,7 +1277,7 @@ impl Preview {
                     if failed {
                         room.failed.insert(msg.id.clone());
                     }
-                    room.reveal_outgoing |= msg.media.is_some();
+                    room.reveal_tail |= msg.media.is_some();
                     room.outbox.push(msg);
                 }
             }
@@ -1345,7 +1377,9 @@ impl Preview {
         if let Some(dialog) = &mut self.verification {
             if let verification::Stage::Finished(status) = dialog.stage {
                 match status {
-                    verification::SUCCESS | verification::CANCELLED => self.notice.info(status),
+                    verification::SUCCESS | verification::CANCELLED => {
+                        self.notice.info(i18n::gettext(status))
+                    }
                     _ => self.notice.error(status),
                 }
                 self.verification = None;
@@ -1362,10 +1396,10 @@ impl Preview {
         if self.confirm_logout {
             let dialog = dialogs::sheet(ctx,"logout",c).show(ctx, |ui| {
                 ui.set_width(410.);
-                dialogs::header(ui,2,"Выйти из аккаунта?",c);
-                ui.label("Выход завершит сеанс и удалит его локальные ключи. Чтобы сохранить постоянный сеанс, просто закройте окно приложения.");
-                if self.logout_blocked {ui.colored_label(c.warning,"Очередь запросов занята. Повторите выход.");}
-                if dialogs::actions(ui,"Выйти из аккаунта",true,appearance::Colors{button:c.warning,button_text:c.base,..c}){
+                dialogs::header(ui,2,gettext!("Выйти из аккаунта?"),c);
+                ui.label(gettext!("Выход завершит сеанс и удалит его локальные ключи. Чтобы сохранить постоянный сеанс, просто закройте окно приложения."));
+                if self.logout_blocked {ui.colored_label(c.warning,gettext!("Очередь запросов занята. Повторите выход."));}
+                if dialogs::actions(ui,gettext!("Выйти из аккаунта"),true,appearance::Colors{button:c.warning,button_text:c.base,..c}){
                     self.stopping=self.session.as_ref().is_some_and(|s|s.request(Command::Logout));
                     self.confirm_logout=!self.stopping;
                     self.logout_blocked = !self.stopping;
@@ -1586,12 +1620,15 @@ impl Preview {
         if live {
             let waiting = self.stopping || (!self.synced && !self.online) || self.rooms.is_empty();
             if waiting {
+                self.voice = None;
+                self.media.stop_preview();
                 self.session_screen(ctx);
                 return;
             }
         }
         let accent = c.accent;
         self.sidebar(ctx);
+        self.check_voice();
         let Some(current) = self.current else {
             // Sync order is not a user selection. Continue recovery without
             // displaying a conversation or creating a hidden composer.
@@ -1619,11 +1656,14 @@ impl Preview {
         egui::TopBottomPanel::bottom("composer")
             .frame(Frame::new().fill(c.base).inner_margin(14))
             .show(ctx, |ui| {
+                if self.voice_bar(ui, c) {
+                    return;
+                }
                 let room = &mut self.rooms[current];
                 if let Some(target) = &room.reply {
                     let quote = room.quote(target);
                     ui.horizontal(|ui| {
-                        if ui.button("Отменить ответ").clicked() {
+                        if ui.button(gettext!("Отменить ответ")).clicked() {
                             room.reply = None;
                         }
                         emoji::label(ui, &quote, 14., accent, emoji::Kind::Preview);
@@ -1633,7 +1673,7 @@ impl Preview {
                     let room = &mut self.rooms[current];
                     let available = !self.stopping;
                     let draft_id = ui.make_persistent_id(("draft", current, &room.id));
-                    let paste_button = room
+                    let attachment_button = room
                         .id
                         .as_ref()
                         .filter(|_| {
@@ -1646,23 +1686,21 @@ impl Preview {
                         .map(|id| {
                             self.paste.input(ui, id, draft_id, &mut self.notice);
                             // Reserve the column first so we can centre the button on tall drafts.
-                            (id, ui.allocate_space(egui::Vec2::splat(30.)).1)
+                            (id, ui.allocate_space(egui::Vec2::splat(34.)).1)
                         });
                     if available {
                         formatting::shortcuts(ui, draft_id, &mut room.draft);
                     }
                     let field = emoji::composer(ui, draft_id, &mut room.draft, c, available);
-                    if let Some((id, mut rect)) = paste_button {
+                    if let Some((id, mut rect)) = attachment_button {
                         rect.set_center(egui::pos2(rect.center().x, ui.min_rect().center().y));
                         let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(
                             egui::Layout::centered_and_justified(egui::Direction::TopDown),
                         ));
-                        if slot
-                            .add_enabled(!self.paste.busy(), egui::Button::new("+"))
-                            .on_hover_text("Вставить из буфера обмена")
-                            .clicked()
+                        if let Some(source) =
+                            message_menu::attachments(&mut slot, draft_id, !self.paste.busy(), c)
                         {
-                            self.paste.start(ui.ctx(), id.clone(), None, None);
+                            self.paste.start(ui.ctx(), id.clone(), source);
                             ui.memory_mut(|m| m.request_focus(draft_id));
                         }
                     }
@@ -1676,9 +1714,9 @@ impl Preview {
                         field.context_menu(|ui| {
                             formatting::menu(ui, field.id, &mut room.draft);
                             for (label, cmd) in [
-                                ("Вырезать", egui::ViewportCommand::RequestCut),
-                                ("Копировать", egui::ViewportCommand::RequestCopy),
-                                ("Вставить", egui::ViewportCommand::RequestPaste),
+                                (gettext!("Вырезать"), egui::ViewportCommand::RequestCut),
+                                (gettext!("Копировать"), egui::ViewportCommand::RequestCopy),
+                                (gettext!("Вставить"), egui::ViewportCommand::RequestPaste),
                             ] {
                                 if ui.button(label).clicked() {
                                     ui.close();
@@ -1686,13 +1724,17 @@ impl Preview {
                                     if let Some(id) = room.id.as_ref().filter(|_| {
                                         live && matches!(cmd, egui::ViewportCommand::RequestPaste)
                                     }) {
-                                        self.paste.start(ui.ctx(), id.clone(), None, None);
+                                        self.paste.start(
+                                            ui.ctx(),
+                                            id.clone(),
+                                            paste::Source::Clipboard(None),
+                                        );
                                     } else {
                                         ui.ctx().send_viewport_cmd(cmd);
                                     }
                                 }
                             }
-                            if ui.button("Выделить всё").clicked() {
+                            if ui.button(gettext!("Выделить всё")).clicked() {
                                 ui.close();
                                 field.request_focus();
                                 if let Some(mut state) =
@@ -1709,6 +1751,18 @@ impl Preview {
                             }
                         });
                     }
+                    if let Some((id, _)) = attachment_button
+                        && room.draft.is_empty()
+                        && room.reply.is_none()
+                        && !self.paste.busy()
+                        && !self.paste.confirming()
+                    {
+                        if let Some(draft) = voice::Draft::microphone(ui, id, c) {
+                            self.media.stop_playback();
+                            self.voice = Some(draft);
+                        }
+                        return;
+                    }
                     let (rect, send) =
                         ui.allocate_exact_size(egui::Vec2::splat(35.), egui::Sense::click());
                     let center = rect.center();
@@ -1718,21 +1772,7 @@ impl Preview {
                         c.button,
                     );
                     if available {
-                        let stroke = egui::Stroke::new(2., c.button_text);
-                        ui.painter().line_segment(
-                            [center + egui::vec2(0., 7.), center - egui::vec2(0., 7.)],
-                            stroke,
-                        );
-                        ui.painter().line(
-                            [
-                                egui::vec2(-6., -1.),
-                                egui::vec2(0., -7.),
-                                egui::vec2(6., -1.),
-                            ]
-                            .map(|v| center + v)
-                            .to_vec(),
-                            stroke,
-                        );
+                        send_arrow(ui.painter(), center, c.button_text);
                     } else {
                         egui::Spinner::new()
                             .color(c.button_text)
@@ -1743,34 +1783,20 @@ impl Preview {
                             egui::WidgetType::Button,
                             available,
                             if live {
-                                "Отправить"
+                                gettext!("Отправить")
                             } else {
-                                "Добавить"
+                                gettext!("Добавить")
                             },
                         )
                     });
                     let send = send
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .on_hover_text(if live {
-                            "Отправить  Enter"
+                            gettext!("Отправить  Enter")
                         } else {
-                            "Добавить"
+                            gettext!("Добавить")
                         });
-                    let enter = field.has_focus()
-                        && ui.input(|i| {
-                            !i.events.iter().any(|e| matches!(e, egui::Event::Ime(_)))
-                                && i.events.iter().any(|e| {
-                                    matches!(e,
-                                        egui::Event::Key {
-                                            key: egui::Key::Enter,
-                                            pressed: true,
-                                            repeat: false,
-                                            modifiers,
-                                            ..
-                                        } if modifiers.is_none()
-                                    )
-                                })
-                        });
+                    let enter = emoji::send_on_enter(ui, &field);
                     if available && (send.clicked() || enter) {
                         self.send();
                         field.request_focus();
@@ -1793,15 +1819,15 @@ impl Preview {
                     let mut page = None;
                     let mut close = false;
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(format!(
-                            "История · стр. {} · сообщений {}",
+                        ui.label(gettext!(
+                            "История · стр. {0} · сообщений {1}",
                             a.previous.len() + 1,
                             a.messages.len()
                         ));
                         if ui
                             .add_enabled(
                                 !room.loading && a.next.is_some(),
-                                egui::Button::new("Раньше"),
+                                egui::Button::new(gettext!("Раньше")),
                             )
                             .clicked()
                         {
@@ -1810,7 +1836,7 @@ impl Preview {
                         if ui
                             .add_enabled(
                                 !room.loading && !a.previous.is_empty(),
-                                egui::Button::new("Позже"),
+                                egui::Button::new(gettext!("Позже")),
                             )
                             .clicked()
                         {
@@ -1822,26 +1848,29 @@ impl Preview {
                             });
                         }
                         all = ui
-                            .add_enabled(!room.loading, egui::Button::new("Загрузить всю историю"))
+                            .add_enabled(
+                                !room.loading,
+                                egui::Button::new(gettext!("Загрузить всю историю")),
+                            )
                             .clicked();
                         close = ui
-                            .add_enabled(!room.loading, egui::Button::new("К чату"))
+                            .add_enabled(!room.loading, egui::Button::new(gettext!("К чату")))
                             .clicked();
                     });
                     if !a.missing.0.is_empty() {
                         ui.colored_label(
                             c.warning,
-                            format!(
-                                "Не удалось расшифровать событий: {}. {}",
+                            gettext!(
+                                "Не удалось расшифровать событий: {0}. {1}",
                                 a.missing.0.len(),
                                 room.key_hint(self.backup_ready)
                             ),
                         );
                     } else if a.messages.is_empty() {
-                        ui.label("На этой странице нет текстовых сообщений.");
+                        ui.label(gettext!("На этой странице нет текстовых сообщений."));
                     }
                     if a.next.is_none() {
-                        ui.label("Начало доступной истории");
+                        ui.label(gettext!("Начало доступной истории"));
                     }
                     if let Some(page) = page {
                         room.loading = session.request(Command::History(id.clone(), page));
@@ -1856,8 +1885,8 @@ impl Preview {
                 if room.archive.is_none() && !room.missing.0.is_empty() {
                     ui.colored_label(
                         c.warning,
-                        format!(
-                            "Не удалось расшифровать событий: {}. {}",
+                        gettext!(
+                            "Не удалось расшифровать событий: {0}. {1}",
                             room.missing.0.len(),
                             room.key_hint(self.backup_ready)
                         ),
@@ -1868,7 +1897,7 @@ impl Preview {
                     && room.download.is_none()
                     && (room.visible().is_empty() || room.archive.is_some())
                 {
-                    ui.label("Загрузка истории…");
+                    ui.label(gettext!("Загрузка истории…"));
                 }
                 let room = &self.rooms[current];
                 let header = egui::Rect::from_min_size(
@@ -1899,7 +1928,7 @@ impl Preview {
                 );
                 let res = ui
                     .interact(search, ui.id().with("find-room"), egui::Sense::click())
-                    .on_hover_text("Поиск в чате  Ctrl+F");
+                    .on_hover_text(gettext!("Поиск в чате  Ctrl+F"));
                 ui.painter().rect_filled(
                     search,
                     17,
@@ -1935,13 +1964,13 @@ impl Preview {
                             ui.put(
                                 full_rect,
                                 egui::Button::new(if compact {
-                                    "Вся"
+                                    gettext!("Вся")
                                 } else {
-                                    "Вся история"
+                                    gettext!("Вся история")
                                 })
                                 .corner_radius(16),
                             )
-                            .on_hover_text("Загрузить всю историю в этот чат")
+                            .on_hover_text(gettext!("Загрузить всю историю в этот чат"))
                         })
                         .inner
                         .clicked();
@@ -1963,9 +1992,9 @@ impl Preview {
                         .truncate(),
                     );
                     let label = if live {
-                        "Сквозное шифрование"
+                        gettext!("Сквозное шифрование")
                     } else {
-                        "Демонстрация · без подключения к Matrix"
+                        gettext!("Демонстрация · без подключения к Matrix")
                     };
                     let response = ui.add(
                         egui::Label::new(RichText::new(label).size(12.).color(if live {
@@ -1985,7 +2014,10 @@ impl Preview {
                     && room.id.is_some()
                     && ui
                         .add_enabled_ui(!room.loading && !room.downloading(), |ui| {
-                            ui.put(history, egui::Button::new("История").corner_radius(16))
+                            ui.put(
+                                history,
+                                egui::Button::new(gettext!("История")).corner_radius(16),
+                            )
                         })
                         .inner
                         .clicked()
@@ -2011,7 +2043,7 @@ impl Preview {
                         r.loading = s.request(Command::History(id.clone(), Page::Context(target)));
                     }
                 }
-                let reveal = std::mem::take(&mut r.reveal_outgoing);
+                let reveal = std::mem::take(&mut r.reveal_tail);
                 let focus = r.focus_event.take();
                 let room = &self.rooms[current];
                 ui.add_space(12.);
@@ -2022,6 +2054,7 @@ impl Preview {
                 let mut rows = room.rows.borrow_mut();
                 // Let the floating scrollbar expand into the panel's right margin.
                 // Keep the same line width for layout, cached heights and hover.
+                let timeline_bounds = ui.available_rect_before_wrap();
                 let message_width = ui.available_width();
                 let bar = ui.spacing().scroll;
                 ui.set_max_width(message_width + bar.bar_width + bar.bar_inner_margin);
@@ -2034,7 +2067,7 @@ impl Preview {
                         room.archive.as_ref().map(|a| a.previous.len()),
                     ))
                     .stick_to_bottom(jump.is_none() && focus.is_none())
-                    .animated(!virtualized);
+                    .animated(!virtualized && jump.is_none() && focus.is_none());
                 if virtualized && let Some(y) = rows.prepare(room.visible(), message_width, jump) {
                     scroll = scroll.vertical_scroll_offset(y);
                 }
@@ -2051,12 +2084,12 @@ impl Preview {
                     {
                         ui.vertical_centered(|ui| {
                             if room.at_start {
-                                ui.weak("Начало переписки");
+                                ui.weak(gettext!("Начало переписки"));
                             } else {
                                 manual = ui
                                     .add_enabled(
                                         !room.loading,
-                                        egui::Button::new("Загрузить раньше"),
+                                        egui::Button::new(gettext!("Загрузить раньше")),
                                     )
                                     .clicked();
                             }
@@ -2125,7 +2158,7 @@ impl Preview {
                             if room.archive.as_ref().is_some_and(|a| {
                                 a.previous.is_empty() && a.anchor.as_ref() == Some(&msg.id)
                             }) {
-                                ui.colored_label(c.accent, "Найденное сообщение");
+                                ui.colored_label(c.accent, gettext!("Найденное сообщение"));
                             }
                             let (layout, fill) = if msg.sender == self.me {
                                 (Layout::right_to_left(Align::Center), c.sent)
@@ -2190,20 +2223,22 @@ impl Preview {
                                             let rich =
                                                 formatting::Display::new(ui, formatted, body, c);
                                             let forwarded = source.map(|id| {
-                                                format!("Переслано · {}", room.display(id))
+                                                gettext!("Переслано · {0}", room.display(id))
                                             });
                                             let sender = if msg.sender == self.me {
-                                                "Вы"
+                                                gettext!("Вы")
                                             } else {
                                                 room.display(&msg.sender)
                                             };
                                             let hide_name = !local
                                                 && msg.media.as_ref().is_some_and(|m| {
-                                                    (thumb.is_some() || m.kind.playable())
-                                                        && body
-                                                            .strip_prefix(m.kind.label())
-                                                            .and_then(|s| s.strip_prefix(" · "))
-                                                            == Some(m.name.as_str())
+                                                    (m.kind == network::MediaKind::Voice
+                                                        && body == m.kind.label())
+                                                        || (thumb.is_some() || m.kind.playable())
+                                                            && body
+                                                                .strip_prefix(m.kind.label())
+                                                                .and_then(|s| s.strip_prefix(" · "))
+                                                                == Some(m.name.as_str())
                                                 });
                                             let quote = msg
                                                 .reply
@@ -2220,7 +2255,6 @@ impl Preview {
                                                     .x
                                                     .ceil()
                                             };
-                                            let font = egui::TextStyle::Body.resolve(ui.style());
                                             let stamp =
                                                 measure(
                                                     date_parts(&msg.time).1,
@@ -2241,7 +2275,7 @@ impl Preview {
                                             if let Some(id) = recipient {
                                                 width = width.max(
                                                     measure(
-                                                        &format!("Кому · {}", room.display(id)),
+                                                        &gettext!("Кому · {0}", room.display(id)),
                                                         appearance::semibold(13.),
                                                     ) + 18.,
                                                 );
@@ -2266,27 +2300,18 @@ impl Preview {
                                                     match m.kind {
                                                         network::MediaKind::Image => 76.,
                                                         network::MediaKind::Video => 364.,
-                                                        network::MediaKind::Audio => 310.,
+                                                        network::MediaKind::Audio
+                                                        | network::MediaKind::Voice => 310.,
                                                         network::MediaKind::File => {
                                                             (body_width + 42.).max(96.)
                                                         }
                                                     },
                                                 );
                                             }
-                                            let mut rx = 0.;
-                                            for (key, users) in &reactions {
-                                                if reaction_index(key).is_some() {
-                                                    rx += 21. + ui.spacing().item_spacing.x;
-                                                }
-                                                rx += measure(
-                                                    &reaction_count(key, users.len()),
-                                                    font.clone(),
-                                                ) + ui.spacing().item_spacing.x;
-                                                if rx >= limit {
-                                                    break;
-                                                }
-                                            }
-                                            width = width.max(rx);
+                                            let chips = emoji::ReactionRow::new(
+                                                ui, &reactions, &self.me, stamp, c,
+                                            );
+                                            width = width.max(chips.width());
                                             if room.edited(msg).is_some() {
                                                 width = width.max(78.);
                                             }
@@ -2330,8 +2355,9 @@ impl Preview {
                                                         )
                                                         .truncate(),
                                                     )
-                                                    .on_hover_text(format!(
-                                                        "Автор по данным отправителя · {id}"
+                                                    .on_hover_text(gettext!(
+                                                        "Автор по данным отправителя · {0}",
+                                                        id
                                                     ));
                                                 }
                                                 if let (Some(target), Some((name, q))) =
@@ -2409,8 +2435,8 @@ impl Preview {
                                                         .show(ui, |ui| {
                                                             ui.add(
                                                                 egui::Label::new(
-                                                                    RichText::new(format!(
-                                                                        "Кому · {}",
+                                                                    RichText::new(gettext!(
+                                                                        "Кому · {0}",
                                                                         room.display(id)
                                                                     ))
                                                                     .font(appearance::semibold(13.))
@@ -2453,49 +2479,29 @@ impl Preview {
                                                     self.media.inline(ui, id, msg, &mut chosen, c);
                                                 }
                                                 if room.edited(msg).is_some() {
-                                                    ui.small("изменено");
+                                                    ui.small(gettext!("изменено"));
                                                 }
-                                                if !reactions.is_empty() {
-                                                    ui.horizontal_wrapped(|ui| {
-                                                        for (key, users) in &reactions {
-                                                            if let Some(i) = reaction_index(key) {
-                                                                ui.add(actions::reaction_icon(
-                                                                    ui.ctx(),
-                                                                    i,
-                                                                ));
-                                                            }
-                                                            ui.strong(reaction_count(
-                                                                key,
-                                                                users.len(),
-                                                            ))
-                                                            .on_hover_text(
-                                                                users
-                                                                    .iter()
-                                                                    .copied()
-                                                                    .collect::<Vec<_>>()
-                                                                    .join("\n"),
-                                                            );
-                                                        }
-                                                    });
-                                                }
-                                                let band = text_rect
-                                                    .filter(|_| msg.media.is_none())
-                                                    .filter(|r| {
-                                                        r.right() + stamp + 8.
-                                                            <= ui.max_rect().right()
-                                                            && r.height() <= 23.
-                                                            && room.edited(msg).is_none()
-                                                            && reactions.is_empty()
-                                                    })
-                                                    .map(|r| {
-                                                        egui::Rect::from_min_max(
-                                                            r.min,
-                                                            egui::pos2(
-                                                                ui.max_rect().right(),
-                                                                r.bottom(),
-                                                            ),
-                                                        )
-                                                    });
+                                                let band = if !reactions.is_empty() {
+                                                    chips.show(ui, fill, c)
+                                                } else {
+                                                    text_rect
+                                                        .filter(|_| msg.media.is_none())
+                                                        .filter(|r| {
+                                                            r.right() + stamp + 8.
+                                                                <= ui.max_rect().right()
+                                                                && r.height() <= 23.
+                                                                && room.edited(msg).is_none()
+                                                        })
+                                                        .map(|r| {
+                                                            egui::Rect::from_min_max(
+                                                                r.min,
+                                                                egui::pos2(
+                                                                    ui.max_rect().right(),
+                                                                    r.bottom(),
+                                                                ),
+                                                            )
+                                                        })
+                                                };
                                                 timestamp(
                                                     ui,
                                                     band,
@@ -2537,7 +2543,8 @@ impl Preview {
                             }
                             if local {
                                 row.response.context_menu(|ui| {
-                                    if ui.button("Копировать текст").clicked() {
+                                    if ui.button(gettext!("Копировать текст")).clicked()
+                                    {
                                         ui.ctx().copy_text(msg.body.to_string());
                                         ui.close();
                                     }
@@ -2624,6 +2631,25 @@ impl Preview {
                 let capacity = self.rooms.iter().filter(|r| r.loading).count() < 3;
                 let room = &mut self.rooms[current];
                 room.previous_offset = offset;
+                let below = timeline.content_size.y - timeline.inner_rect.height() - offset;
+                if !reveal
+                    && (room.archive.is_some() || below > 8.)
+                    && history::jump_button(
+                        ui,
+                        timeline_bounds,
+                        c,
+                        room.archive.is_none() || !room.loading,
+                    )
+                {
+                    if room.archive.is_some() {
+                        room.close_history();
+                    }
+                    room.want_older = false;
+                    room.focus_event = None;
+                    room.reveal_tail = true;
+                    ctx.request_repaint();
+                    return;
+                }
                 if !self.recovery_open && self.online && !self.stopping && !self.unlocking {
                     if manual {
                         room.paused = false;
@@ -2684,7 +2710,7 @@ impl Preview {
                         self.media.begin(id, msg, goal, session);
                     } else if !matches!(goal, media::Goal::Inline | media::Goal::Poster) {
                         self.notice
-                            .info("Дождитесь окончания передачи или остановите её.");
+                            .info(gettext!("Дождитесь окончания передачи или остановите её."));
                     }
                 }
             }
@@ -2697,9 +2723,9 @@ impl Preview {
             if let (Some(session), Some(id)) = (&self.session, &room.id) {
                 room.reacting = session.react(id.clone(), target, key, remove);
                 if room.reacting {
-                    self.notice.info("Обновляем реакцию…");
+                    self.notice.info(gettext!("Обновляем реакцию…"));
                 } else {
-                    self.notice.error("Очередь отправки занята");
+                    self.notice.error(gettext!("Очередь отправки занята"));
                 }
             } else if !live {
                 if let Some(event) = remove {
@@ -2729,6 +2755,7 @@ fn main() -> eframe::Result {
     use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
     let mut event_loop =
         winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event().build()?;
+    i18n::initialize();
     desktop::start(event_loop.create_proxy());
     let mut previous: Option<std::rc::Rc<std::cell::RefCell<Preview>>> = None;
     loop {

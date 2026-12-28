@@ -92,6 +92,7 @@ pub struct Upload {
     pub data: std::sync::Arc<Vec<u8>>,
     pub mime: mime::Mime,
     pub dimensions: Option<(u32, u32)>,
+    pub voice: Option<(Duration, Vec<f32>)>,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ReadMode {
@@ -262,7 +263,7 @@ impl Session {
                     rt.shutdown_timeout(Duration::from_secs(2));
                     result
                 }
-                Err(_) => "Не удалось запустить сетевой модуль.",
+                Err(_) => gettext!("Не удалось запустить сетевой модуль."),
             };
             post(Update::End(status));
         });
@@ -453,7 +454,7 @@ async fn restore_visible(
                 let backups = client.encryption().backups();
                 if refill && backups.are_enabled().await {
                     // A large room backup can time out. Prioritize a few distinct recent
-                    // sessions first, as the Qt client does. Never hold a borrow across await.
+                    // sessions first. Never hold a borrow across await.
                     let sessions = queue.borrow().recent_sessions(&id);
                     for session in sessions {
                         if matches!(
@@ -514,7 +515,7 @@ async fn restore_visible(
     } else {
         post(Update::HistoryFailed(
             id,
-            "Не удалось обновить историю. Повторите попытку.",
+            gettext!("Не удалось обновить историю. Повторите попытку."),
         ));
     }
 }
@@ -726,9 +727,9 @@ async fn change_chat(client: &Client, cmd: Command, post: &impl Fn(Update)) {
         Some(())
     };
     if !matches!(timeout(Duration::from_secs(15), work).await, Ok(Some(()))) {
-        post(Update::Error(
-            "Не удалось сохранить настройки чата на сервере.",
-        ));
+        post(Update::Error(gettext!(
+            "Не удалось сохранить настройки чата на сервере."
+        )));
     }
 }
 
@@ -824,6 +825,14 @@ fn attachment_info(file: &Upload) -> matrix_sdk::attachment::AttachmentInfo {
     };
 
     let size = u32::try_from(file.data.len()).ok().map(Into::into);
+    if let Some((duration, waveform)) = &file.voice {
+        return AttachmentInfo::Voice(BaseAudioInfo {
+            duration: Some(*duration),
+            waveform: Some(waveform.clone()),
+            size,
+            ..Default::default()
+        });
+    }
     match file.dimensions {
         Some((w, h)) => AttachmentInfo::Image(BaseImageInfo {
             width: Some(w.into()),
@@ -906,7 +915,7 @@ async fn fetch_history(
         queue.borrow_mut().record_result(&id, false);
         post(Update::HistoryFailed(
             id,
-            "История недоступна. Повторите попытку.",
+            gettext!("История недоступна. Повторите попытку."),
         ));
     }
 }
@@ -959,11 +968,11 @@ async fn run(
     };
     let resuming = login.mode == Mode::Resume;
     let connected = tokio::select! {
-        _=&mut stop, if resuming=>return "Сеанс сохранён.",
+        _=&mut stop, if resuming=>return gettext!("Сеанс сохранён."),
         result=timeout(Duration::from_secs(60),connect(login,&mut profile))=>result,
     };
     let Ok(Some(client)) = connected else {
-        return "Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа.";
+        return gettext!("Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа.");
     };
     // Drop in-flight sync, pagination and backfill before waiting for backup.
     // A close must not queue behind a slow network call. Keep explicit logout distinct.
@@ -1076,7 +1085,7 @@ async fn run(
                             Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>{
                                 outbox.restore(&client,&me,post).await;
                             }
-                            Err(_)=>return Err("Очередь отправки недоступна."),
+                            Err(_)=>return Err(gettext!("Очередь отправки недоступна.")),
                         },
                         _=retry_sends.tick(), if outbox.paused()=>outbox.resume(&client),
                         ()=async {if let Some(task)=watching.as_mut(){task.await}}, if online && watching.is_some()=>{
@@ -1111,7 +1120,7 @@ async fn run(
                         }
                         Some(h)=found.recv()=>{if matches!(h,Update::IndexFailed){scan=None;auto=false;}post(h)},
                         ()=async {if let Some(task)=scan.as_mut(){task.await}}, if scan.is_some() && online=>{scan=None;},
-                        _=&mut verification=>return Err("Служба верификации остановлена."),
+                        _=&mut verification=>return Err(gettext!("Служба верификации остановлена.")),
                         signal=async {keys.as_mut().unwrap().next().await}, if keys.is_some()=>{
                             match signal {
                                 Some(Ok(batch))=>for key in batch{
@@ -1155,7 +1164,7 @@ async fn run(
                                     if creating.is_none(){
                                         let client=&client;
                                         creating=Some(Box::pin(async move {
-                                            let outcome=timeout(Duration::from_secs(35),create::start(client,request)).await.unwrap_or(Err("Нет ответа сервера. Проверьте список чатов перед повтором."));
+                                            let outcome=timeout(Duration::from_secs(35),create::start(client,request)).await.unwrap_or(Err(gettext!("Нет ответа сервера. Проверьте список чатов перед повтором.")));
                                             post(Update::Started(outcome));
                                         }));
                                     }
@@ -1183,7 +1192,7 @@ async fn run(
                                 }
                                 Some(Command::ShareReads(enabled))=>{
                                     if client.state_store().set_custom_value_no_read(SHARE_READS,vec![u8::from(enabled)]).await.is_err(){
-                                        post(Update::Error("Не удалось сохранить настройку прочтений. Она действует только в этом сеансе."));
+                                        post(Update::Error(gettext!("Не удалось сохранить настройку прочтений. Она действует только в этом сеансе.")));
                                     }
                                 }
                                 Some(Command::Read(id,event,mode))=>{
@@ -1193,19 +1202,19 @@ async fn run(
                                 }
                                 Some(cmd @ (Command::Favourite(..)|Command::MarkUnread(..)|Command::Mute(..)))=>{
                                     if changes.len()<8{changes.push(change_chat(&client,cmd,post));}
-                                    else{post(Update::Notice("Дождитесь сохранения изменений"));}
+                                    else{post(Update::Notice(gettext!("Дождитесь сохранения изменений")));}
                                     continue;
                                 }
                                 Some(Command::Verify)=>{
                                     if verification_tx.try_send(verification::Start::Outgoing).is_err(){
-                                        post(Update::Error("Очередь проверок занята. Повторите попытку."));
+                                        post(Update::Error(gettext!("Очередь проверок занята. Повторите попытку.")));
                                     }
                                     continue;
                                 }
                                 None => return Ok(false),
                                 Some(Command::Logout) => break 'session,
                                 Some(Command::History(id,_)|Command::RoomKeys(id,..)) if retrieval.len() >= 3=>{
-                                    post(Update::HistoryFailed(id,"Дождитесь загрузки предыдущей страницы."));
+                                    post(Update::HistoryFailed(id,gettext!("Дождитесь загрузки предыдущей страницы.")));
                                     continue;
                                 }
                                 Some(Command::RoomKeys(id,refill,missing,backup))=>{
@@ -1218,7 +1227,7 @@ async fn run(
                                 }
                                 Some(Command::KeyFile(job))=>{
                                     if key_file.is_none(){key_file=Some(Box::pin(crate::key_file::run(&client,job)));}
-                                    else{post(Update::KeyFile(Err("Дождитесь окончания операции с ключами.")));}
+                                    else{post(Update::KeyFile(Err(gettext!("Дождитесь окончания операции с ключами."))));}
                                     continue;
                                 }
                                 Some(Command::Recover(key))=>{
@@ -1246,7 +1255,7 @@ async fn run(
                                 Some(Command::Send(id,msg)) => post(outbox::enqueue(&client,id,*msg).await),
                                 Some(Command::ResolveSend(id,txn,discard)) => {
                                     if outbox::resolve(&client,&id,&txn,discard).await.is_none(){
-                                        post(Update::Error("Не удалось изменить очередь отправки."));
+                                        post(Update::Error(gettext!("Не удалось изменить очередь отправки.")));
                                     }
                                 }
                             }
@@ -1452,7 +1461,10 @@ async fn run(
                     }
                 }
                 if snapshot && auto {
-                    post(Update::Backfill(true, "Подготовка индекса".into()));
+                    post(Update::Backfill(
+                        true,
+                        gettext!("Подготовка индекса").into(),
+                    ));
                     // On restore the UI starts one scan after the room sweep.
                     if !ready {
                         scan = Some(start_scan());
@@ -1493,7 +1505,7 @@ async fn run(
     if !logout && profile.is_some() {
         // Persistent stores retain pending uploads across restarts.
         let _ = timeout(Duration::from_secs(2), finish_backup(&client)).await;
-        return "Сеанс сохранён.";
+        return gettext!("Сеанс сохранён.");
     }
     finish_backup(&client).await;
     match timeout(Duration::from_secs(12), client.logout()).await {
@@ -1501,12 +1513,12 @@ async fn run(
             drop(client);
             if let Some(p) = profile {
                 if p.clear().is_none() {
-                    return "Сеанс закрыт, но не удалось удалить локальные данные.";
+                    return gettext!("Сеанс закрыт, но не удалось удалить локальные данные.");
                 }
             }
-            "Сеанс завершён."
+            gettext!("Сеанс завершён.")
         }
-        _ => "Сервер не подтвердил выход. Завершите сеанс TMTX на другом устройстве.",
+        _ => gettext!("Сервер не подтвердил выход. Завершите сеанс TMTX на другом устройстве."),
     }
 }
 
@@ -1565,7 +1577,11 @@ fn attachment(
     size: Option<u64>,
 ) -> (Body, Option<Box<Media>>) {
     let name = filename.unwrap_or_else(|| body.clone());
-    let prefix = format!("{} · {name}", kind.label());
+    let prefix = if kind == MediaKind::Voice {
+        kind.label().to_owned()
+    } else {
+        format!("{} · {name}", kind.label())
+    };
     let label = if body == name || body.is_empty() {
         prefix
     } else if forwarded(&body).0.is_some() || body.starts_with(&prefix) {
@@ -1576,6 +1592,7 @@ fn attachment(
     (
         label.into(),
         Some(Box::new(Media {
+            waveform: Vec::new(),
             name,
             source,
             size,
@@ -1603,13 +1620,14 @@ fn message_parts(kind: MessageType, reply: bool) -> Option<(Body, Option<Box<Med
         MessageType::Image(t) => {
             let name = t.filename.unwrap_or_else(|| t.body.clone());
             let label = if t.body == name || t.body.is_empty() {
-                format!("Изображение · {name}")
+                gettext!("Изображение · {0}", name)
             } else {
                 t.body
             };
             (
                 label.into(),
                 Some(Box::new(Media {
+                    waveform: Vec::new(),
                     name,
                     source: t.source,
                     kind: MediaKind::Image,
@@ -1628,15 +1646,35 @@ fn message_parts(kind: MessageType, reply: bool) -> Option<(Body, Option<Box<Med
             t.source,
             t.info.and_then(|i| i.size).map(u64::from),
         ),
-        MessageType::Audio(t) => attachment(
-            MediaKind::Audio,
-            t.info.as_ref().and_then(|i| i.duration),
-            None,
-            t.filename,
-            t.body,
-            t.source,
-            t.info.and_then(|i| i.size).map(u64::from),
-        ),
+        MessageType::Audio(t) => {
+            let (body, mut file) = attachment(
+                if t.voice.is_some() {
+                    MediaKind::Voice
+                } else {
+                    MediaKind::Audio
+                },
+                t.info
+                    .as_ref()
+                    .and_then(|i| i.duration)
+                    .or_else(|| t.audio.as_ref().map(|a| a.duration)),
+                None,
+                t.filename,
+                t.body,
+                t.source,
+                t.info.and_then(|i| i.size).map(u64::from),
+            );
+            if let (Some(file), Some(details)) = (file.as_mut(), t.audio)
+                && file.kind == MediaKind::Voice
+            {
+                file.waveform = details
+                    .waveform
+                    .iter()
+                    .take(1024)
+                    .map(|a| u64::from(a.get()) as f32 / 1024.)
+                    .collect();
+            }
+            (body, file)
+        }
         MessageType::Video(t) => attachment(
             MediaKind::Video,
             t.info.as_ref().and_then(|i| i.duration),
@@ -1747,6 +1785,40 @@ mod tests {
     use super::*;
     use matrix_sdk::ruma::exports::serde_json::from_str;
     use std::cell::RefCell;
+
+    #[test]
+    fn voice_metadata_distinguishes_recordings_from_music() {
+        use matrix_sdk::attachment::AttachmentInfo;
+        use matrix_sdk::ruma::exports::serde_json::{from_value, json};
+        let duration = Duration::from_millis(1500);
+        let mut upload = Upload {
+            name: "voice.ogg".into(),
+            data: Default::default(),
+            mime: "audio/ogg".parse().unwrap(),
+            dimensions: None,
+            voice: Some((duration, vec![0., 0.5, 1.])),
+        };
+        let AttachmentInfo::Voice(info) = attachment_info(&upload) else {
+            panic!()
+        };
+        assert_eq!(info.duration, Some(duration));
+        assert_eq!(info.waveform.unwrap(), [0., 0.5, 1.]);
+        upload.voice = None;
+        assert!(matches!(attachment_info(&upload), AttachmentInfo::Audio(_)));
+
+        let mut value = json!({"body":"voice.ogg","msgtype":"m.audio","url":"mxc://example.org/a","org.matrix.msc3245.voice":{},"org.matrix.msc1767.audio":{"duration":1500,"waveform":[0,512,1024]}});
+        let (_, file) = message_parts(from_value(value.clone()).unwrap(), false).unwrap();
+        let file = file.unwrap();
+        assert_eq!(file.kind, MediaKind::Voice);
+        assert_eq!(file.duration, Some(duration));
+        assert_eq!(file.waveform, [0., 0.5, 1.]);
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("org.matrix.msc3245.voice");
+        let (_, file) = message_parts(from_value(value).unwrap(), false).unwrap();
+        assert_eq!(file.unwrap().kind, MediaKind::Audio);
+    }
 
     #[test]
     fn reply_round_trip() {

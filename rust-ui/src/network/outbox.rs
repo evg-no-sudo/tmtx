@@ -80,7 +80,9 @@ impl Outbox {
 
     pub async fn restore(&mut self, client: &Client, me: &str, post: &impl Fn(Update)) {
         let Ok(rooms) = client.send_queue().local_echoes().await else {
-            post(Update::Error("Не удалось загрузить очередь отправки."));
+            post(Update::Error(gettext!(
+                "Не удалось загрузить очередь отправки."
+            )));
             return;
         };
         for (id, items) in rooms {

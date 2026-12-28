@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+pub(crate) mod input;
 mod player;
+mod transcript;
 mod viewer;
 use super::*;
 use network::{Job, MediaKind};
@@ -17,6 +19,7 @@ pub enum Goal {
     Save,
     Copy,
     Play(bool),
+    Transcribe,
     Discard,
 }
 
@@ -42,9 +45,10 @@ fn download_button(ui: &egui::Ui, rect: egui::Rect, c: appearance::Colors, overl
     let button = ui
         .interact(rect, ui.id().with("download"), egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text("Скачать файл");
-    button
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Скачать файл"));
+        .on_hover_text(gettext!("Скачать файл"));
+    button.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, gettext!("Скачать файл"))
+    });
     let p = ui.painter();
     let save = rect.center();
     let hover = button.hovered() || button.has_focus();
@@ -100,6 +104,7 @@ struct Prepared {
 type Decoded = (Load, Vec<u8>, Option<Prepared>);
 #[derive(Default)]
 pub struct Gallery {
+    transcript: transcript::Transcript,
     player: Option<player::Player>,
     loaded: BTreeMap<Key, Picture>,
     skipped: BTreeSet<Key>,
@@ -176,9 +181,9 @@ fn save_path(name: &str) -> String {
 
 fn copy_status(ok: bool) -> &'static str {
     if ok {
-        "Изображение скопировано"
+        gettext!("Изображение скопировано")
     } else {
-        "Не удалось скопировать изображение"
+        gettext!("Не удалось скопировать изображение")
     }
 }
 
@@ -205,13 +210,19 @@ fn wayland_copy(pixels: &image::RgbaImage) -> std::io::Result<()> {
 }
 
 impl Gallery {
-    pub fn release_graphics(&mut self) {
+    pub fn speech_settings(&mut self, ui: &mut egui::Ui, notice: &mut dialogs::Notices) {
+        self.transcript.settings(ui, notice);
+    }
+    pub fn stop_playback(&mut self) {
         self.player = None;
         if let Some(load) = &mut self.request
             && matches!(load.goal, Goal::Play(_))
         {
             load.goal = Goal::Discard;
         }
+    }
+    pub fn release_graphics(&mut self) {
+        self.stop_playback();
         self.loaded.clear();
         self.skipped.clear();
         self.viewer = None;
@@ -234,6 +245,7 @@ impl Gallery {
         if self.player.as_ref().is_some_and(|p| matches(&p.key)) {
             self.player = None;
         }
+        self.transcript.clear(matches);
         self.loaded.retain(|k, _| !matches(k));
         self.skipped.retain(|k| !matches(k));
         if self.request.as_ref().is_some_and(|l| matches(&l.key)) {
@@ -257,6 +269,9 @@ impl Gallery {
             return;
         }
         let key = (id.clone(), msg.id.clone());
+        if goal == Goal::Transcribe && self.transcript.toggle(&key) {
+            return;
+        }
         let mut file = *media.clone();
         if goal == Goal::Poster {
             let Some(source) = file.poster.take() else {
@@ -297,6 +312,9 @@ impl Gallery {
         let key = (id.clone(), msg.id.clone());
         if media.kind.playable() {
             self.playback_controls(ui, &key, media, chosen, colors);
+            if media.kind == MediaKind::Voice {
+                self.transcript.inline(ui, &key, colors);
+            }
             return;
         }
         if media.kind != MediaKind::Image {
@@ -343,9 +361,13 @@ impl Gallery {
             let (r, view) = ui.allocate_exact_size(egui::Vec2::splat(32.), egui::Sense::click());
             let view = view
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("Просмотреть изображение");
+                .on_hover_text(gettext!("Просмотреть изображение"));
             view.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Просмотреть изображение")
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::Button,
+                    true,
+                    gettext!("Просмотреть изображение"),
+                )
             });
             appearance::icon(
                 ui,
@@ -371,6 +393,10 @@ impl Gallery {
         let Some(load) = self.request.take_if(|l| l.key.0 == id && l.key.1 == event) else {
             return;
         };
+        if load.goal == Goal::Transcribe {
+            self.transcript.receive(load.key, bytes);
+            return;
+        }
         if load.goal == Goal::Discard {
             return;
         }
@@ -416,7 +442,9 @@ impl Gallery {
             if silent {
                 return;
             }
-            notice.error("Загрузка остановлена. Поддерживаются зашифрованные файлы до 24 МиБ.");
+            notice.error(gettext!(
+                "Загрузка остановлена. Поддерживаются зашифрованные файлы до 24 МиБ."
+            ));
         }
     }
     fn copy(&mut self, img: &Arc<image::RgbaImage>, notice: &mut crate::dialogs::Notices) {
@@ -427,7 +455,7 @@ impl Gallery {
         let pixels = img.clone();
         let (tx, rx) = mpsc::channel();
         self.copying = Some(rx);
-        notice.info("Копирование…");
+        notice.info(gettext!("Копирование…"));
         std::thread::spawn(move || {
             if clipboard.is_none() {
                 clipboard = arboard::Clipboard::new().ok();
@@ -452,6 +480,7 @@ impl Gallery {
         session: Option<&Session>,
         c: appearance::Colors,
     ) {
+        self.transcript.poll(ctx, notice, c);
         self.texture_limit = ctx.input(|i| i.max_texture_side) as u32;
         if let Some(rx) = &self.copying {
             match rx.try_recv() {
@@ -513,7 +542,7 @@ impl Gallery {
                             self.copy(&Arc::new(pixels), notice);
                         }
                     } else if load.goal != Goal::Poster {
-                        notice.error("Не удалось показать изображение.");
+                        notice.error(gettext!("Не удалось показать изображение."));
                     }
                     ctx.request_repaint();
                 }
@@ -526,15 +555,16 @@ impl Gallery {
             let mut close = false;
             let m = dialogs::sheet(ctx, "save", c).show(ctx, |ui| {
                 ui.set_width(420.);
-                dialogs::header(ui, 13, "Сохранить файл", c);
-                ui.label("Полный путь · существующие файлы не заменяются");
-                signin::input(ui, path, "Полный путь", 3, None, c);
-                if dialogs::actions(ui, "Сохранить как", !path.is_empty(), c) {
+                dialogs::header(ui, 13, gettext!("Сохранить файл"), c);
+                ui.label(gettext!("Полный путь · существующие файлы не заменяются"));
+                signin::input(ui, path, gettext!("Полный путь"), 3, None, c);
+                if dialogs::actions(ui, gettext!("Сохранить как"), !path.is_empty(), c)
+                {
                     close = save_to(Path::new(path), data).is_ok();
                     if close {
-                        notice.info("Файл сохранён");
+                        notice.info(gettext!("Файл сохранён"));
                     } else {
-                        notice.error("Проверьте путь, права и наличие файла.");
+                        notice.error(gettext!("Проверьте путь, права и наличие файла."));
                     }
                 }
             });
@@ -612,7 +642,7 @@ fn large_inline_decode_leaves_ui_free() {
                 appearance::Appearance::default().colors(),
             );
             egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("Открытый чат");
+                ui.label(gettext!("Открытый чат"));
             });
         });
         frames += 1;
@@ -663,6 +693,7 @@ fn photo_download_does_not_open_preview() {
     let id = room.id.as_ref().unwrap();
     let msg = &mut room.messages[0];
     msg.media = Some(Box::new(network::Media {
+        waveform: Vec::new(),
         poster: None,
         name: "test.png".into(),
         kind: MediaKind::Image,

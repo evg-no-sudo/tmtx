@@ -4,12 +4,13 @@
 
 [Download](README.md#download) · [User guide](rust-ui/README.md) · [Report an issue](https://github.com/evg-no-sudo/tmtx/issues)
 
-**Current stage — public beta for Linux.** Development focuses on the [Rust client](rust-ui/). The [Qt client](docs/qt/QT.md) remains available for migration and comparison. The priority is reliable everyday messaging across restarts, connection changes and session recovery.
+**Current stage — public beta for Linux.** The priority is reliable everyday messaging across restarts, connection changes and session recovery.
 
 ## Release checks
 
 | Release | Result | Scope |
 | --- | --- | --- |
+| [0.1.0-30](docs/qa/QA-0.1.0-30.md) | Jump to the latest message, record voice messages, transcribe locally and choose from five interface languages. | Checked scrolling, draft retention, voice exchange with Element Desktop and Whisper Base transcription. |
 | [0.1.0-29](docs/qa/QA-0.1.0-29.md) | Package and executable renamed to `tmtx`. The new profile leaves the previous one intact. | One-time [manual installation](INSTALL.md). Separate profiles tested, Mint packages launched on virtual X11 and Wayland displays. |
 | [0.1.0-28](docs/qa/QA-0.1.0-28.md) | The desktop app is now TMTX. An existing session kept its device ID and private read receipt preference. | Isolated X11 sessions with a local Matrix server and keyring. |
 | [0.1.0-27](docs/qa/QA-0.1.0-27.md) | Fixed Cyrillic input with IBus and scrollbar overlap on avatars. 150 tests passed. | Mint 22.3 X11, including binaries from four Debian packages. |
@@ -18,6 +19,7 @@
 
 ## Next update · windows, input and notifications
 
+- [ ] Check built-in microphones, Bluetooth headsets, input switching and denied microphone access. Compare Whisper Base and Small on speech in all five interface languages.
 - [ ] Fix the 29-pixel downward shift when restoring a window from the tray on Plasma 5.14 and 5.27 under X11. Plasma 5.14 also shifted it right by four pixels.
 - [ ] Check typing immediately after Enter, layout switching, multiline paste and search in Cinnamon and Plasma on X11 and Wayland.
 - [ ] Test panel restarts, missing tray support, notification counts at the end of a conversation and when browsing older history.

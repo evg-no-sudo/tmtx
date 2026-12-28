@@ -61,9 +61,9 @@ pub(super) fn input(
                     }
                     b.on_hover_cursor(egui::CursorIcon::PointingHand)
                         .on_hover_text(if *visible {
-                            "Скрыть"
+                            gettext!("Скрыть")
                         } else {
-                            "Показать"
+                            gettext!("Показать")
                         });
                     if let Some(mut state) =
                         egui::text_edit::TextEditState::load(ui.ctx(), response.id)
@@ -109,7 +109,13 @@ impl Preview {
             ui.max_rect().right_top() + vec2(-122., 14.),
             vec2(108., 32.),
         );
-        let button = egui::Button::new("Настройки")
+        let picker =
+            egui::Rect::from_min_size(ui.max_rect().left_top() + vec2(14., 14.), vec2(128., 32.));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(picker), |ui| {
+            ui.spacing_mut().interact_size.y = 32.;
+            self.language_picker(ui, true);
+        });
+        let button = egui::Button::new(gettext!("Настройки"))
             .fill(self.appearance.colors().base)
             .corner_radius(10);
         if ui.put(rect, button).clicked() {
@@ -132,17 +138,17 @@ impl Preview {
                 }
                 // Room events can arrive over many frames before the first sync completes.
                 let (message, loading) = if self.stopping {
-                    ("Завершаем сеанс…", true)
+                    (gettext!("Завершаем сеанс…"), true)
                 } else if self.online {
-                    ("Нет доступных зашифрованных комнат", false)
+                    (gettext!("Нет доступных зашифрованных комнат"), false)
                 } else if !self.status.is_empty() {
                     (self.status.as_str(), false)
                 } else if !self.me.is_empty() {
-                    ("Синхронизируем чаты…", true)
+                    (gettext!("Синхронизируем чаты…"), true)
                 } else if self.resume_pending {
-                    ("Открываем сохранённый сеанс…", true)
+                    (gettext!("Открываем сохранённый сеанс…"), true)
                 } else {
-                    ("Подключаемся к Matrix…", true)
+                    (gettext!("Подключаемся к Matrix…"), true)
                 };
 
                 let center = ui.max_rect().center();
@@ -174,9 +180,11 @@ impl Preview {
                     if ui
                         .put(
                             r,
-                            egui::Button::new(RichText::new("Новый чат").color(c.button_text))
-                                .fill(c.button)
-                                .corner_radius(20),
+                            egui::Button::new(
+                                RichText::new(gettext!("Новый чат")).color(c.button_text),
+                            )
+                            .fill(c.button)
+                            .corner_radius(20),
                         )
                         .clicked()
                     {
@@ -224,31 +232,31 @@ impl Preview {
                         ui.set_width(w-56.);
                         ui.spacing_mut().item_spacing.y=if short{6.}else{10.};
                         ui.vertical_centered(|ui|{
-                            ui.label(RichText::new("Вход в TMTX").font(appearance::semibold(23.)));
-                            ui.label(RichText::new("Используйте свою учётную запись Matrix").color(c.dim).size(13.));
+                            ui.label(RichText::new(gettext!("Вход в TMTX")).font(appearance::semibold(23.)));
+                            ui.label(RichText::new(gettext!("Используйте свою учётную запись Matrix")).color(c.dim).size(13.));
                             input(ui,&mut self.server,"https://matrix.example.org",8,None,c);
-                            input(ui,&mut self.user,"Имя пользователя",2,None,c);
-                            let field=input(ui,&mut self.password,"Пароль",9,Some(&mut self.login_reveal),c);
+                            input(ui,&mut self.user,gettext!("Имя пользователя"),2,None,c);
+                            let field=input(ui,&mut self.password,gettext!("Пароль"),9,Some(&mut self.login_reveal),c);
                             let ready=network::server(&self.server).is_some()&&!self.user.trim().is_empty()&&!self.password.is_empty();
-                            let clicked=ui.add_enabled_ui(ready,|ui|ui.add_sized([w-56.,39.],egui::Button::new(RichText::new(if self.temporary {"Войти временно"}else{"Войти"}).strong().size(16.).color(c.button_text)).fill(c.button).corner_radius(10))).inner.clicked();
+                            let clicked=ui.add_enabled_ui(ready,|ui|ui.add_sized([w-56.,39.],egui::Button::new(RichText::new(if self.temporary {gettext!("Войти временно")}else{gettext!("Войти")}).strong().size(16.).color(c.button_text)).fill(c.button).corner_radius(10))).inner.clicked();
                             if ready && (clicked||(field.lost_focus()&&ui.input(|i|i.key_pressed(egui::Key::Enter)))){
                                 self.login_reveal=false;
                                 self.session=Some(Session::start(Login{mode:self.login_mode(),server:self.server.clone(),user:self.user.clone(),password:std::mem::take(&mut self.password)},ctx.clone()));
                                 self.status.clear();
                             }
                             if !self.status.is_empty(){ui.colored_label(c.warning,&self.status);}
-                            if self.resume_pending && self.session.is_none() && ui.link("Продолжить сохранённый сеанс").clicked(){
+                            if self.resume_pending && self.session.is_none() && ui.link(gettext!("Продолжить сохранённый сеанс")).clicked(){
                                 self.resume(ctx);
                             }
-                            let options=ui.link("Дополнительные параметры");
+                            let options=ui.link(gettext!("Дополнительные параметры"));
                             let at = options.rect.right_center()+vec2(12.,0.);
                             let arrow=ui.interact(egui::Rect::from_center_size(at,vec2(22.,20.)),options.id.with("arrow"),Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                             let dy=if self.login_options {-2.}else{2.};
                             ui.painter().line(vec![at+vec2(-4.,-dy),at+vec2(0.,dy),at+vec2(4.,-dy)],Stroke::new(1.3,c.accent));
                             if options.clicked() || arrow.clicked(){self.login_options=!self.login_options;}
                             if self.login_options {
-                                ui.checkbox(&mut self.temporary,"Временный сеанс");
-                                ui.label(RichText::new("После закрытия приложения потребуется новый вход.").color(c.dim).size(12.));
+                                ui.checkbox(&mut self.temporary,gettext!("Временный сеанс"));
+                                ui.label(RichText::new(gettext!("После закрытия приложения потребуется новый вход.")).color(c.dim).size(12.));
                             }
                         });
                     });

@@ -67,7 +67,7 @@ impl Manager {
             || self.active.as_ref().is_some_and(|a| &a.room == room)
         {
             *self = Self::default();
-            return Some(Status::Done("Звонок завершён."));
+            return Some(Status::Done(gettext!("Звонок завершён.")));
         }
         None
     }
@@ -84,7 +84,7 @@ impl Manager {
                 && matches!(ty, "m.call.answer" | "m.call.reject" | "m.call.hangup")
             {
                 self.pending = None;
-                return Some(Status::Done("Ответ с другого устройства."));
+                return Some(Status::Done(gettext!("Ответ с другого устройства.")));
             }
             return None;
         }
@@ -134,7 +134,7 @@ impl Manager {
                     }
                     "m.call.hangup" => {
                         self.pending = None;
-                        return Some(Status::Done("Вызов завершён."));
+                        return Some(Status::Done(gettext!("Вызов завершён.")));
                     }
                     _ => {}
                 }
@@ -157,7 +157,7 @@ impl Manager {
             if matches!(action, Action::End) {
                 if a.signals.take().is_none() {
                     self.active = None;
-                    return Some(Status::Done("Звонок завершён."));
+                    return Some(Status::Done(gettext!("Звонок завершён.")));
                 }
             }
             return None;
@@ -170,7 +170,7 @@ impl Manager {
             | Action::Reject(id, ..) => id.clone(),
             Action::End => return None,
         };
-        let invalid = Some(Status::Failed("Звонок недоступен в этом чате."));
+        let invalid = Some(Status::Failed(gettext!("Звонок недоступен в этом чате.")));
         let Some(room) = client
             .get_room(&id)
             .filter(|r| r.state() == RoomState::Joined && r.encryption_state().is_encrypted())
@@ -195,7 +195,7 @@ impl Manager {
                     .ok()
                     .and_then(|r| r.ok())
                     .map(|_| ())
-                    .ok_or("Не удалось отклонить звонок.")
+                    .ok_or(gettext!("Не удалось отклонить звонок."))
                 }),
             });
             return None;
@@ -226,7 +226,7 @@ impl Manager {
                         }
                         let invite = self.pending.take().unwrap().invite;
                         if Instant::now() >= invite.expires {
-                            return Some(Status::Done("Время вызова истекло."));
+                            return Some(Status::Done(gettext!("Время вызова истекло.")));
                         }
                         if let Action::Answer(_, _, video) = action {
                             (video && invite.video, invite.id.clone(), Some(invite))
@@ -237,7 +237,7 @@ impl Manager {
                                 classic: true,
                                 task: Box::pin(classic::reject(room, invite)),
                             });
-                            return Some(Status::Done("Вызов отклонён."));
+                            return Some(Status::Done(gettext!("Вызов отклонён.")));
                         }
                     }
                     _ => return None,
@@ -269,13 +269,13 @@ impl Manager {
             let result = (&mut a.task).await;
             self.active = None;
             match result {
-                Ok(()) => Status::Done("Звонок завершён."),
+                Ok(()) => Status::Done(gettext!("Звонок завершён.")),
                 Err(reason) => Status::Failed(reason),
             }
         } else if let Some(p) = &self.pending {
             sleep_until(p.invite.expires).await;
             self.pending = None;
-            Status::Done("Пропущенный звонок.")
+            Status::Done(gettext!("Пропущенный звонок."))
         } else {
             std::future::pending().await
         }

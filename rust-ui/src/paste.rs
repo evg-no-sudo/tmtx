@@ -9,9 +9,9 @@ use std::{
 };
 const LIMIT: usize = 24 * 1024 * 1024;
 const MAX_FILES: usize = 8;
-const LARGE: &str = "До 8 файлов и 24 МиБ за одну отправку.";
-const INVALID: &str = "Нужен обычный локальный файл без символических ссылок.";
-const IMAGE: &str = "Не удалось прочитать изображение. Максимум 24 млн пикселей.";
+const LARGE: &str = gettext_noop!("До 8 файлов и 24 МиБ за одну отправку.");
+const INVALID: &str = gettext_noop!("Нужен обычный локальный файл без символических ссылок.");
+const IMAGE: &str = gettext_noop!("Не удалось прочитать изображение. Максимум 24 млн пикселей.");
 type Result<T> = std::result::Result<T, &'static str>;
 
 struct Item {
@@ -48,7 +48,7 @@ fn media_mime(name: &str, data: &[u8]) -> mime::Mime {
 
 fn item(name: String, bytes: Vec<u8>, path: Option<PathBuf>) -> Result<Item> {
     if bytes.len() > LIMIT {
-        return Err(LARGE);
+        return Err(crate::i18n::gettext(LARGE));
     }
     let mut mime = media_mime(&name, &bytes);
     let mut dimensions = None;
@@ -58,11 +58,12 @@ fn item(name: String, bytes: Vec<u8>, path: Option<PathBuf>) -> Result<Item> {
     {
         let size = image::ImageReader::with_format(Cursor::new(&bytes), format)
             .into_dimensions()
-            .map_err(|_| IMAGE)?;
+            .map_err(|_| crate::i18n::gettext(IMAGE))?;
         if !valid_size(size.0, size.1) {
-            return Err(IMAGE);
+            return Err(crate::i18n::gettext(IMAGE));
         }
-        let img = image::load_from_memory_with_format(&bytes, format).map_err(|_| IMAGE)?;
+        let img = image::load_from_memory_with_format(&bytes, format)
+            .map_err(|_| crate::i18n::gettext(IMAGE))?;
         let img = img.thumbnail(300, 160).to_rgba8();
         preview = Some(egui::ColorImage::from_rgba_unmultiplied(
             [img.width() as usize, img.height() as usize],
@@ -81,6 +82,7 @@ fn item(name: String, bytes: Vec<u8>, path: Option<PathBuf>) -> Result<Item> {
             data: bytes.into(),
             mime,
             dimensions,
+            voice: None,
         },
         preview,
         texture: None,
@@ -90,7 +92,7 @@ fn item(name: String, bytes: Vec<u8>, path: Option<PathBuf>) -> Result<Item> {
 
 fn files(paths: Vec<PathBuf>) -> Result<Vec<Item>> {
     if paths.is_empty() || paths.len() > MAX_FILES {
-        return Err(LARGE);
+        return Err(crate::i18n::gettext(LARGE));
     }
     let mut left = LIMIT;
     let mut items = Vec::new();
@@ -98,7 +100,7 @@ fn files(paths: Vec<PathBuf>) -> Result<Vec<Item>> {
         let name = path
             .file_name()
             .and_then(|n| n.to_str())
-            .ok_or(INVALID)?
+            .ok_or(crate::i18n::gettext(INVALID))?
             .to_string();
         if !path.is_absolute()
             || path
@@ -107,35 +109,93 @@ fn files(paths: Vec<PathBuf>) -> Result<Vec<Item>> {
             || path.to_string_lossy().chars().any(|c| {
                 c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
             })
-            || !path.symlink_metadata().map_err(|_| INVALID)?.is_file()
+            || !path
+                .symlink_metadata()
+                .map_err(|_| crate::i18n::gettext(INVALID))?
+                .is_file()
         {
-            return Err(INVALID);
+            return Err(crate::i18n::gettext(INVALID));
         }
         let f = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(&path)
-            .map_err(|_| INVALID)?;
-        let meta = f.metadata().map_err(|_| INVALID)?;
+            .map_err(|_| crate::i18n::gettext(INVALID))?;
+        let meta = f.metadata().map_err(|_| crate::i18n::gettext(INVALID))?;
         if !meta.is_file() || meta.len() == 0 {
-            return Err(INVALID);
+            return Err(crate::i18n::gettext(INVALID));
         }
         if meta.len() > left as u64 {
-            return Err(LARGE);
+            return Err(crate::i18n::gettext(LARGE));
         }
         let mut bytes = Vec::new();
         f.take(left as u64 + 1)
             .read_to_end(&mut bytes)
-            .map_err(|_| INVALID)?;
+            .map_err(|_| crate::i18n::gettext(INVALID))?;
         if bytes.len() as u64 != meta.len() {
-            return Err(INVALID);
+            return Err(crate::i18n::gettext(INVALID));
         }
         left -= bytes.len();
         items.push(item(name, bytes, Some(path))?);
     }
     Ok(items)
 }
+pub enum Source {
+    Clipboard(Option<String>),
+    Dropped(Vec<PathBuf>),
+    Media,
+    File,
+}
+
+const PICKER_ERROR: &str =
+    gettext_noop!("Не удалось открыть окно выбора файлов. Перетащите файлы в чат.");
+const MEDIA_FILTER: &str =
+    "*.png *.PNG *.jpg *.JPG *.jpeg *.JPEG *.mp4 *.MP4 *.m4v *.M4V *.webm *.WEBM *.mov *.MOV";
+
+fn pick(media: bool) -> Result<Contents> {
+    let title = if media {
+        gettext!("Фото или видео")
+    } else {
+        gettext!("Файл")
+    };
+    let mut picker = std::process::Command::new("/usr/bin/zenity");
+    picker
+        .args([
+            "--file-selection",
+            "--multiple",
+            "--separator=//",
+            "--title",
+            title,
+        ])
+        .env("LANGUAGE", crate::i18n::code());
+    if media {
+        picker.arg(format!("--file-filter={title} | {MEDIA_FILTER}"));
+    }
+    let out = picker
+        .output()
+        .map_err(|_| crate::i18n::gettext(PICKER_ERROR))?;
+    match out.status.code() {
+        Some(0) => selected_files(&out.stdout),
+        Some(1) => Ok(Contents::Cancelled),
+        _ => Err(crate::i18n::gettext(PICKER_ERROR)),
+    }
+}
+
+fn selected_files(output: &[u8]) -> Result<Contents> {
+    let s = std::str::from_utf8(output).map_err(|_| crate::i18n::gettext(INVALID))?;
+    // Two slashes cannot occur inside a local filename. Leave spaces and
+    // other filename characters intact for the same checks as a drop.
+    let paths = s
+        .strip_suffix('\n')
+        .unwrap_or(s)
+        .split("//")
+        .map(PathBuf::from)
+        .collect();
+    files(paths).map(Contents::Items)
+}
+
 enum Contents {
+    Cancelled,
     Text(String),
     Items(Vec<Item>),
 }
@@ -173,11 +233,12 @@ fn uri_files(list: &str) -> Result<Contents> {
         .lines()
         .filter(|s| !s.is_empty() && !s.starts_with('#'))
         .map(|s| {
-            let url = url::Url::parse(s).map_err(|_| INVALID)?;
+            let url = url::Url::parse(s).map_err(|_| crate::i18n::gettext(INVALID))?;
             if url.scheme() != "file" || url.query().is_some() || url.fragment().is_some() {
-                return Err(INVALID);
+                return Err(crate::i18n::gettext(INVALID));
             }
-            url.to_file_path().map_err(|_| INVALID)
+            url.to_file_path()
+                .map_err(|_| crate::i18n::gettext(INVALID))
         })
         .collect::<Result<Vec<_>>>()?;
     files(paths).map(Contents::Items)
@@ -186,27 +247,30 @@ fn uri_files(list: &str) -> Result<Contents> {
 fn wayland_clipboard(text: Option<String>) -> Result<Contents> {
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
         if let Some(data) = wayland_read("text/uri-list") {
-            return uri_files(std::str::from_utf8(&data).map_err(|_| INVALID)?);
+            return uri_files(
+                std::str::from_utf8(&data).map_err(|_| crate::i18n::gettext(INVALID))?,
+            );
         }
         if let Some(data) = wayland_read("image/png") {
-            let image = item("Снимок.png".into(), data, None)?;
+            let image = item(gettext!("Снимок.png").into(), data, None)?;
             if image.file.mime != mime::IMAGE_PNG {
-                return Err(IMAGE);
+                return Err(crate::i18n::gettext(IMAGE));
             }
             return Ok(Contents::Items(vec![image]));
         }
         if text.is_none() {
             if let Some(data) = wayland_read("text/plain") {
                 if data.len() > LIMIT {
-                    return Err(LARGE);
+                    return Err(crate::i18n::gettext(LARGE));
                 }
                 return String::from_utf8(data)
                     .map(Contents::Text)
-                    .map_err(|_| INVALID);
+                    .map_err(|_| crate::i18n::gettext(INVALID));
             }
         }
     }
-    text.map(Contents::Text).ok_or("Буфер обмена недоступен.")
+    text.map(Contents::Text)
+        .ok_or(gettext!("Буфер обмена недоступен."))
 }
 
 #[test]
@@ -238,17 +302,21 @@ fn clipboard(text: Option<String>) -> Result<Contents> {
         use image::ImageEncoder;
         let (w, h) = (img.width as u32, img.height as u32);
         if !valid_size(w, h) {
-            return Err(IMAGE);
+            return Err(crate::i18n::gettext(IMAGE));
         }
         let mut png = Vec::new();
         image::codecs::png::PngEncoder::new(&mut png)
             .write_image(&img.bytes, w, h, image::ExtendedColorType::Rgba8)
-            .map_err(|_| IMAGE)?;
-        return Ok(Contents::Items(vec![item("Снимок.png".into(), png, None)?]));
+            .map_err(|_| crate::i18n::gettext(IMAGE))?;
+        return Ok(Contents::Items(vec![item(
+            gettext!("Снимок.png").into(),
+            png,
+            None,
+        )?]));
     }
     text.or_else(|| cb.get_text().ok())
         .map(Contents::Text)
-        .ok_or("В буфере нет текста, PNG или локальных файлов.")
+        .ok_or(gettext!("В буфере нет текста, PNG или локальных файлов."))
 }
 
 #[derive(Default)]
@@ -258,6 +326,28 @@ pub struct Paste {
     sending: bool,
 }
 impl Paste {
+    pub fn confirming(&self) -> bool {
+        self.pending.is_some()
+    }
+    pub fn queue_voice(&mut self, session: &Session, id: Id, clip: Upload) -> bool {
+        if self.busy()
+            || self.pending.is_some()
+            || !session.request(Command::Upload(id.clone(), vec![clip.clone()]))
+        {
+            return false;
+        }
+        self.sending = true;
+        self.pending = Some((
+            id,
+            vec![Item {
+                file: clip,
+                preview: None,
+                texture: None,
+                path: None,
+            }],
+        ));
+        true
+    }
     pub fn release_graphics(&mut self) {
         if let Some((_, items)) = &mut self.pending {
             for item in items {
@@ -281,18 +371,13 @@ impl Paste {
         if items.is_empty() {
             self.pending = None;
         } else {
-            notice.error(format!(
-                "В очередь добавлено вложений — {n}. Повторите попытку для оставшихся."
+            notice.error(gettext!(
+                "В очередь добавлено вложений — {0}. Повторите попытку для оставшихся.",
+                n
             ));
         }
     }
-    pub fn start(
-        &mut self,
-        ctx: &egui::Context,
-        id: Id,
-        paths: Option<Vec<PathBuf>>,
-        text: Option<String>,
-    ) {
+    pub fn start(&mut self, ctx: &egui::Context, id: Id, source: Source) {
         if self.reading.is_some() || self.pending.is_some() {
             return;
         }
@@ -300,10 +385,11 @@ impl Paste {
         self.reading = Some((id, rx));
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let result = if let Some(paths) = paths {
-                files(paths).map(Contents::Items)
-            } else {
-                clipboard(text)
+            let result = match source {
+                Source::Clipboard(text) => clipboard(text),
+                Source::Dropped(paths) => files(paths).map(Contents::Items),
+                Source::Media => pick(true),
+                Source::File => pick(false),
             };
             let _ = tx.send(result);
             ctx.request_repaint();
@@ -368,8 +454,10 @@ impl Paste {
                 true
             });
         });
-        if paths.is_some() || paste {
-            self.start(ui.ctx(), id.clone(), paths, text)
+        if let Some(paths) = paths {
+            self.start(ui.ctx(), id.clone(), Source::Dropped(paths));
+        } else if paste {
+            self.start(ui.ctx(), id.clone(), Source::Clipboard(text));
         }
         if let Some((owner, rx)) = &self.reading {
             if owner != id {
@@ -379,14 +467,14 @@ impl Paste {
             let res = match rx.try_recv() {
                 Ok(v) => v,
                 Err(mpsc::TryRecvError::Empty) => return,
-                Err(_) => Err("Ошибка чтения буфера."),
+                Err(_) => Err(gettext!("Ошибка чтения буфера.")),
             };
             self.reading = None;
             match res {
                 Ok(Contents::Text(text)) if focus => {
                     ui.input_mut(|i| i.events.push(egui::Event::Paste(text)))
                 }
-                Ok(Contents::Text(_)) => (),
+                Ok(Contents::Text(_) | Contents::Cancelled) => (),
                 Ok(Contents::Items(items)) => self.pending = Some((id.clone(), items)),
                 Err(msg) => notice.error(msg),
             }
@@ -415,12 +503,12 @@ impl Paste {
         }
         let modal = crate::dialogs::sheet(ctx, "upload", c).show(ctx, |ui| {
             ui.set_width(420.);
-            crate::dialogs::header(ui, 14, "Отправить вложения?", c);
-            ui.add(egui::Label::new(format!("Чат «{title}»")).truncate())
+            crate::dialogs::header(ui, 14, gettext!("Отправить вложения?"), c);
+            ui.add(egui::Label::new(gettext!("Чат «{0}»", title)).truncate())
                 .on_hover_text(title);
             ui.add(egui::Label::new(id.as_str()).truncate())
                 .on_hover_text(id.as_str());
-            ui.label("Текст черновика останется в поле ввода.");
+            ui.label(gettext!("Текст черновика останется в поле ввода."));
             egui::ScrollArea::vertical()
                 .max_height((ctx.screen_rect().height() - 295.).max(95.))
                 .show(ui, |ui| {
@@ -436,16 +524,17 @@ impl Paste {
                         if let Some(path) = &it.path {
                             ui.add(egui::Label::new(path.display().to_string()).wrap());
                         }
-                        ui.small(format!("{} байт", it.file.data.len()));
+                        ui.small(gettext!("{0} байт", it.file.data.len()));
                     }
                 });
-            if crate::dialogs::actions(ui, "Отправить вложения", can_queue, c) {
+            if crate::dialogs::actions(ui, gettext!("Отправить вложения"), can_queue, c)
+            {
                 self.sending = session.request(Command::Upload(
                     id.clone(),
                     items.iter().map(|it| it.file.clone()).collect(),
                 ));
                 if !self.sending {
-                    notice.error("Очередь занята. Повторите попытку.");
+                    notice.error(gettext!("Очередь занята. Повторите попытку."));
                 }
             }
         });
@@ -478,6 +567,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn picker_keeps_spaces_pipes_and_non_ascii_names_in_multiple_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("отчёт | 1.txt");
+        let second = dir.path().join("image.png");
+        std::fs::write(&first, b"report").unwrap();
+        std::fs::write(&second, include_bytes!("../icon.png")).unwrap();
+        let output = format!("{}//{}\n", first.display(), second.display());
+        let Contents::Items(items) = selected_files(output.as_bytes()).unwrap() else {
+            panic!()
+        };
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].file.name, "отчёт | 1.txt");
+        assert!(items[1].preview.is_some());
+        assert!(selected_files(b"relative.txt\n").is_err());
+    }
     #[test]
     fn files_are_snapshots_and_paths_are_not_upload_names() {
         let d = tempfile::tempdir().unwrap();

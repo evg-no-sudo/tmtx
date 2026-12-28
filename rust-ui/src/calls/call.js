@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 "use strict";
+const gettext = key => translations[key] || key;
 const $ = id => document.getElementById(id);
+$("status").textContent = gettext("Подключение к приложению…");
+$("sound").textContent = gettext("Включить звук");
+$("mic").textContent = gettext("Выключить микрофон");
+$("camera").textContent = gettext("Выключить камеру");
+$("end").textContent = gettext("Завершить");
 const statusText = text => $("status").textContent = text;
 const socket = new WebSocket("ws://" + location.host + "/socket");
 let token = location.hash.slice(1);
@@ -22,17 +28,17 @@ function finish(text) {
     document.querySelectorAll("button").forEach(button => button.hidden = true);
     statusText(text);
 }
-socket.onclose = () => finish("Звонок завершён. Вкладку можно закрыть.");
-socket.onerror = () => finish("Нет связи с TMTX. Откройте звонок из чата.");
-addEventListener("pagehide", () => finish("Звонок завершён."));
+socket.onclose = () => finish(gettext("Звонок завершён. Вкладку можно закрыть."));
+socket.onerror = () => finish(gettext("Нет связи с TMTX. Откройте звонок из чата."));
+addEventListener("pagehide", () => finish(gettext("Звонок завершён.")));
 $("end").onclick = () => {
     if (frame) {
         frame.contentWindow.postMessage({api:"toWidget", action:"im.vector.hangup",
             widgetId:frame.name, requestId:crypto.randomUUID(), data:{}}, origin);
-        timer = setTimeout(() => finish("Звонок завершён."), 3000);
+        timer = setTimeout(() => finish(gettext("Звонок завершён.")), 3000);
     } else {
         if (socket.readyState === WebSocket.OPEN) send({type:"bye"});
-        finish("Звонок завершён.");
+        finish(gettext("Звонок завершён."));
     }
 };
 
@@ -51,29 +57,29 @@ function widget(config) {
         if (v.action === "content_loaded") clearTimeout(timer);
         send(v);
     });
-    timer = setTimeout(() => finish("Element Call не ответил. Проверьте адрес виджета и сеть."), 45000);
+    timer = setTimeout(() => finish(gettext("Element Call не ответил. Проверьте адрес виджета и сеть.")), 45000);
     frame.src = config.widget;
     document.querySelector("main").append(frame);
 }
 
-function toggle(id, track, title) {
+function toggle(id, track, off, on) {
     if (!track) return;
     const button = $(id);
     button.hidden = false;
     button.onclick = () => {
         track.enabled = !track.enabled;
-        button.textContent = (track.enabled ? "Выключить " : "Включить ") + title;
+        button.textContent = track.enabled ? off : on;
         button.setAttribute("aria-pressed", String(!track.enabled));
     };
 }
 
 async function classic(config) {
-    statusText("Разрешите доступ к микрофону" + (config.video ? " и камере" : ""));
+    statusText(config.video ? gettext("Разрешите доступ к микрофону и камере") : gettext("Разрешите доступ к микрофону"));
     const media = await navigator.mediaDevices.getUserMedia({audio:true, video:config.video});
     if (ended) {media.getTracks().forEach(t => t.stop()); return;}
     stream = media;
-    toggle("mic", stream.getAudioTracks()[0], "микрофон");
-    toggle("camera", stream.getVideoTracks()[0], "камеру");
+    toggle("mic", stream.getAudioTracks()[0], gettext("Выключить микрофон"), gettext("Включить микрофон"));
+    toggle("camera", stream.getVideoTracks()[0], gettext("Выключить камеру"), gettext("Включить камеру"));
     if (config.video) $("local").srcObject = stream;
     pc = new RTCPeerConnection({iceServers:config.ice});
     const remote = new MediaStream();
@@ -88,13 +94,13 @@ async function classic(config) {
         if (ended) return;
         if (pc.connectionState === "connected") {
             clearTimeout(timer);
-            statusText("Element Classic · Соединение установлено");
+            statusText(gettext("Element Classic · Соединение установлено"));
         } else if (pc.connectionState === "failed") {
-            finish("Нет соединения с собеседником. Проверьте TURN на сервере Matrix.");
+            finish(gettext("Нет соединения с собеседником. Проверьте TURN на сервере Matrix."));
         } else if (pc.connectionState === "disconnected") {
-            statusText("Восстанавливаем соединение…");
+            statusText(gettext("Восстанавливаем соединение…"));
             clearTimeout(timer);
-            timer = setTimeout(() => finish("Связь прервалась."), 25000);
+            timer = setTimeout(() => finish(gettext("Связь прервалась.")), 25000);
         }
     };
     let pending = [], ready = false;
@@ -112,8 +118,8 @@ async function classic(config) {
     send({type:description.type, sdp:pc.localDescription.sdp});
     ready = true;
     flush();
-    statusText(config.offer ? "Соединяем…" : "Ждём ответа…");
-    timer = setTimeout(() => finish("Время соединения истекло."), 90000);
+    statusText(config.offer ? gettext("Соединяем…") : gettext("Ждём ответа…"));
+    timer = setTimeout(() => finish(gettext("Время соединения истекло.")), 90000);
 }
 
 // Serialize SDP and ICE even when the browser is still asking for permission.
@@ -133,6 +139,6 @@ socket.onmessage = ({data}) => {
             }
         }
     }).catch(e => finish(["NotAllowedError","NotFoundError","NotReadableError"].includes(e.name)
-        ? "Проверьте доступ браузера к микрофону и камере."
-        : "Не удалось установить соединение."));
+        ? gettext("Проверьте доступ браузера к микрофону и камере.")
+        : gettext("Не удалось установить соединение.")));
 };

@@ -94,13 +94,13 @@ impl Gallery {
         let video = media.kind == MediaKind::Video;
         let idle = !status.ready || status.paused || status.ended;
         let hint = if loading {
-            "Загрузка…"
+            gettext!("Загрузка…")
         } else if status.ended {
-            "Повторить"
+            gettext!("Повторить")
         } else if idle {
-            "Воспроизвести"
+            gettext!("Воспроизвести")
         } else {
-            "Пауза"
+            gettext!("Пауза")
         };
         let toggle = |chosen: &mut Option<(String, Goal)>| {
             if let Some(p) = player {
@@ -180,16 +180,29 @@ impl Gallery {
             *chosen = Some((key.1.clone(), Goal::Save));
         }
         let left = r.left() + 53.;
-        let show_sound = player.is_some() && w >= 148.;
+        let voice = media.kind == MediaKind::Voice;
+        let show_sound = player.is_some() && w >= if voice { 184. } else { 148. };
+        let mut title_right = save.x - 16.;
+        if voice {
+            let waiting = self
+                .request
+                .as_ref()
+                .is_some_and(|l| &l.key == key && l.goal == Goal::Transcribe);
+            self.transcript
+                .icon(ui, key, save - vec2(30., 0.), waiting, chosen, c);
+            title_right -= 30.;
+        }
+
         if let Some(player) = player.filter(|_| show_sound) {
-            let volume = save - vec2(30., 0.);
+            let volume = pos2(title_right - 14., save.y);
+            title_right -= 30.;
             let mute = button(
                 ui,
                 Rect::from_center_size(volume, Vec2::splat(26.)),
                 if status.muted {
-                    "Включить звук"
+                    gettext!("Включить звук")
                 } else {
-                    "Выключить звук"
+                    gettext!("Выключить звук")
                 },
             );
             if mute.clicked() {
@@ -206,13 +219,14 @@ impl Gallery {
                 status.muted,
             );
         }
-        let title = Rect::from_min_max(
-            pos2(left, r.top() + 2.),
-            pos2(save.x - if show_sound { 46. } else { 16. }, r.top() + 26.),
-        );
+        let title = Rect::from_min_max(pos2(left, r.top() + 2.), pos2(title_right, r.top() + 26.));
         if title.is_positive() {
             let mut job = egui::text::LayoutJob::simple_singleline(
-                media.name.clone(),
+                if media.kind == MediaKind::Voice {
+                    media.kind.label().into()
+                } else {
+                    media.name.clone()
+                },
                 appearance::semibold(14.),
                 c.ink,
             );
@@ -260,13 +274,35 @@ impl Gallery {
             }
         }
         let knob = start.lerp(end, scrub);
-        p.line_segment([start, end], Stroke::new(3., c.dim.gamma_multiply(0.36)));
-        p.line_segment([start, knob], Stroke::new(3., c.accent));
+        if voice && !media.waveform.is_empty() {
+            let samples = &media.waveform;
+            let bars = ((track.width() / 4.) as usize).clamp(1, samples.len());
+            for i in 0..bars {
+                let level = samples[i * samples.len() / bars..(i + 1) * samples.len() / bars]
+                    .iter()
+                    .copied()
+                    .fold(0., f32::max);
+                let pos = (i as f32 + 0.5) / bars as f32;
+                let color = if pos < scrub {
+                    c.accent
+                } else {
+                    c.dim.gamma_multiply(0.7)
+                };
+                p.rect_filled(
+                    Rect::from_center_size(start.lerp(end, pos), vec2(2.5, 2. + 12. * level)),
+                    2,
+                    color,
+                );
+            }
+        } else {
+            p.line_segment([start, end], Stroke::new(3., c.dim.gamma_multiply(0.36)));
+            p.line_segment([start, knob], Stroke::new(3., c.accent));
+        }
         if player.is_some() {
             p.circle_filled(knob, if hovered { 5. } else { 3.5 }, c.accent);
         }
         let time = if loading {
-            "Загрузка…".to_owned()
+            gettext!("Загрузка…").to_owned()
         } else if duration > 0. && w > 161. {
             format!("{} / {}", clock(status.position), clock(duration))
         } else if player.is_some() {
@@ -284,9 +320,9 @@ impl Gallery {
         );
         if let Some(bytes) = media.size.filter(|_| w > 224.) {
             let label = if bytes < 1048576 {
-                format!("{} КБ", bytes.div_ceil(1024))
+                gettext!("{0} КБ", bytes.div_ceil(1024))
             } else {
-                format!("{:.1} МБ", bytes as f64 / 1048576.)
+                gettext!("{0} МБ", format_args!("{:.1}", bytes as f64 / 1048576.))
             };
             p.text(
                 pos2(r.right(), caption.y),

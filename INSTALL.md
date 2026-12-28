@@ -6,17 +6,21 @@
 
 The package, command and window identifier are all `tmtx`. Look for **TMTX** in the application menu. Packages target Linux x86_64.
 
-## Switching from an earlier version
+## Updating from 0.1.0-29
 
-Install 0.1.0-29 manually once. The previous updater does not offer the new package name. Wait for pending messages to send and check that you have a recovery key or trusted device. Quit from the tray without signing out or deleting your old profile.
+Check for updates in **Settings → Updates**. The package name remains `tmtx` and your profile stays in place.
 
-The package manager will propose removing the old `tmtx-rust-preview` package if installed. On Arch and CachyOS the previous Qt package 1.0.0-11 has the same name and will be replaced. Pacman may call this a downgrade. Review the transaction before confirming.
+## Switching from 0.1.0-28 or earlier
+
+Install 0.1.0-30 manually once. The previous updater does not offer the new package name. Wait for pending messages to send and check that you have a recovery key or trusted device. Quit from the tray without signing out or deleting your old profile.
+
+The package manager will propose removing the old `tmtx-rust-preview` package if installed. Review the transaction before confirming.
 
 TMTX uses `~/.local/share/tmtx`, `~/.config/tmtx` (or `$XDG_CONFIG_HOME/tmtx`) and a separate keyring entry. The app leaves previous data in place without migrating it. Sign in again, verify the device and review your privacy settings. A new profile shares read receipts by default.
 
 ## 1. Download your package
 
-Get the package and matching `.sig` file from [release 0.1.0-29](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-29). Check `cat /etc/os-release` if unsure of your distribution version.
+Get the package and matching `.sig` file from [release 0.1.0-30](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-30). Check `cat /etc/os-release` if unsure of your distribution version.
 
 - **Mint 22.x** uses `ubuntu24.04`. **Mint 27** uses `ubuntu26.04`.
 - **Debian** uses a separate build per major version. For example, choose `debian12` for Debian 12. Install the matching DEB manually after a distribution upgrade. Debian 10 and 11 packages are for compatibility testing. Use X11 on Plasma 5.14.
@@ -24,14 +28,14 @@ Get the package and matching `.sig` file from [release 0.1.0-29](https://github.
 
 ## 2. Verify the signature
 
-Save the [project public key](https://raw.githubusercontent.com/evg-no-sudo/tmtx/tmtx-v0.1.0-29/packaging/arch/tmtx.asc) as `tmtx.asc` in your download directory. Open a terminal there. Replace the filename below with the one you downloaded. The example uses Mint 22.3.
+Save the [project public key](https://raw.githubusercontent.com/evg-no-sudo/tmtx/tmtx-v0.1.0-30/packaging/arch/tmtx.asc) as `tmtx.asc` in your download directory. Open a terminal there. Replace the filename below with the one you downloaded. The example uses Mint 22.3.
 
 ```bash
-pkg=tmtx_0.1.0-29-ubuntu24.04_amd64.deb
+pkg=tmtx_0.1.0-30-ubuntu24.04_amd64.deb
 gpg --show-keys --fingerprint tmtx.asc
 ```
 
-Confirm the fingerprint independently. For 0.1.0-29 it is `B008 7791 464A F8BD 10BB  8F57 1BD4 9CAA D782 28ED`. Stop on a mismatch. In the same terminal, verify the signature with a temporary keyring.
+Confirm the fingerprint independently. For 0.1.0-30 it is `B008 7791 464A F8BD 10BB  8F57 1BD4 9CAA D782 28ED`. Stop on a mismatch. In the same terminal, verify the signature with a temporary keyring.
 
 ```bash
 (
@@ -43,7 +47,7 @@ Confirm the fingerprint independently. For 0.1.0-29 it is `B008 7791 464A F8BD 1
 )
 ```
 
-Continue only if verification succeeds. [SHA-256 checksums](https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-29/SHA256SUMS-0.1.0-29) are also available.
+Continue only if verification succeeds. [SHA-256 checksums](https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-30/SHA256SUMS-0.1.0-30) are also available.
 
 ## 3. Install and launch
 
@@ -67,10 +71,10 @@ sudo pacman -U "./$pkg"
 
 ### First launch
 
-Start **TMTX** from the menu or run `tmtx`. Unlock the system keyring to save a session. Choose «Дополнительные параметры → Временный сеанс» for a temporary one.
+Start **TMTX** from the menu or run `tmtx`. Unlock the system keyring to save a session. Choose **Advanced options → Temporary session** for a temporary one.
 
 Keep a trusted device available. [Verify the session or use your recovery key](rust-ui/README.md#verify-a-device-and-restore-keys).
 
 ## Future updates
 
-At startup, TMTX checks GitHub for releases. The updater selects the installed package variant and verifies its signature. Closing the window normally hides it in the tray. Use «Завершить работу» to exit completely.
+At startup, TMTX checks GitHub for releases. The updater selects the installed package variant and verifies its signature. Closing the window normally hides it in the tray. Use **Quit** to exit completely.

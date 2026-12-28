@@ -13,7 +13,7 @@ use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 
 pub fn random() -> Result<String> {
     let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|_| "Не удалось создать сеанс звонка.")?;
+    getrandom::fill(&mut bytes).map_err(|_| gettext!("Не удалось создать сеанс звонка."))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -30,7 +30,7 @@ pub async fn open(widget: Option<&url::Url>) -> Result<(WebSocket, String)> {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
-            .map_err(|_| "Не удалось запустить браузер через xdg-open.")?;
+            .map_err(|_| gettext!("Не удалось запустить браузер через xdg-open."))?;
         std::thread::spawn(move || {
             let _ = browser.wait();
         });
@@ -43,7 +43,7 @@ pub(super) async fn listen(
     widget: Option<&url::Url>,
     launch: impl FnOnce(String) -> Result<()>,
 ) -> Result<(WebSocket, String)> {
-    let err = "Не удалось открыть локальное окно звонка.";
+    let err = gettext!("Не удалось открыть локальное окно звонка.");
     let listener = TcpListener::bind("127.0.0.1:0").await.map_err(|_| err)?;
     let host = listener.local_addr().map_err(|_| err)?.to_string();
     let origin = format!("http://{host}");
@@ -67,7 +67,10 @@ pub(super) async fn listen(
                         ("referrer-policy", "no-referrer"),
                         ("cache-control", "no-store"),
                     ],
-                    Html(include_str!("index.html")),
+                    Html(
+                        include_str!("index.html")
+                            .replace("lang=\"ru\"", &format!("lang=\"{}\"", crate::i18n::code())),
+                    ),
                 )
                     .into_response()
             }),
@@ -80,7 +83,7 @@ pub(super) async fn listen(
                         ("content-type", "text/javascript"),
                         ("cache-control", "no-store"),
                     ],
-                    include_str!("call.js"),
+                    call_script(),
                 )
             }),
         )
@@ -107,7 +110,7 @@ pub(super) async fn listen(
     launch(link)?;
     tokio::select! {
         _=server=>Err(err),
-        res=timeout(Duration::from_secs(45),rx.recv())=>res.ok().flatten().map(|socket|(socket,origin)).ok_or("Браузер не открыл окно звонка."),
+        res=timeout(Duration::from_secs(45),rx.recv())=>res.ok().flatten().map(|socket|(socket,origin)).ok_or(gettext!("Браузер не открыл окно звонка.")),
     }
 }
 
@@ -119,7 +122,7 @@ pub async fn write(socket: &mut WebSocket, text: String) -> Result<()> {
     .await
     .ok()
     .and_then(|r| r.ok())
-    .ok_or("Окно звонка недоступно.")
+    .ok_or(gettext!("Окно звонка недоступно."))
 }
 
 #[test]
@@ -133,4 +136,40 @@ fn rejects_other_origins_and_hosts() {
     assert!(allowed(&headers, host, origin));
     assert!(!allowed(&headers, host, "https://other.invalid"));
     assert!(!allowed(&headers, "other.invalid", origin));
+}
+
+fn call_script() -> String {
+    let labels = [
+        gettext_noop!("Подключение к приложению…"),
+        gettext_noop!("Включить звук"),
+        gettext_noop!("Выключить микрофон"),
+        gettext_noop!("Выключить камеру"),
+        gettext_noop!("Завершить"),
+        gettext_noop!("Звонок завершён. Вкладку можно закрыть."),
+        gettext_noop!("Нет связи с TMTX. Откройте звонок из чата."),
+        gettext_noop!("Звонок завершён."),
+        gettext_noop!("Element Call не ответил. Проверьте адрес виджета и сеть."),
+        gettext_noop!("Разрешите доступ к микрофону и камере"),
+        gettext_noop!("Разрешите доступ к микрофону"),
+        gettext_noop!("Включить микрофон"),
+        gettext_noop!("Включить камеру"),
+        gettext_noop!("Element Classic · Соединение установлено"),
+        gettext_noop!("Нет соединения с собеседником. Проверьте TURN на сервере Matrix."),
+        gettext_noop!("Восстанавливаем соединение…"),
+        gettext_noop!("Связь прервалась."),
+        gettext_noop!("Соединяем…"),
+        gettext_noop!("Ждём ответа…"),
+        gettext_noop!("Время соединения истекло."),
+        gettext_noop!("Проверьте доступ браузера к микрофону и камере."),
+        gettext_noop!("Не удалось установить соединение."),
+    ];
+    let translations: std::collections::BTreeMap<_, _> = labels
+        .into_iter()
+        .map(|key| (key, crate::i18n::gettext(key)))
+        .collect();
+    format!(
+        "\"use strict\";\nconst translations = {};\n{}",
+        matrix_sdk::ruma::exports::serde_json::to_string(&translations).unwrap(),
+        include_str!("call.js")
+    )
 }

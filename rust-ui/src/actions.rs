@@ -80,8 +80,8 @@ pub fn bar(ui: &mut egui::Ui, room: &mut Room, me: &str, prompt: &mut Option<Pro
     }
     if !messages.is_empty() {
         ui.horizontal_wrapped(|ui| {
-            ui.strong(format!("Выбрано: {}", messages.len()));
-            if ui.button("Копировать").clicked() {
+            ui.strong(gettext!("Выбрано: {0}", messages.len()));
+            if ui.button(gettext!("Копировать")).clicked() {
                 ui.ctx().copy_text(
                     messages
                         .iter()
@@ -90,19 +90,20 @@ pub fn bar(ui: &mut egui::Ui, room: &mut Room, me: &str, prompt: &mut Option<Pro
                         .join("\n"),
                 );
             }
-            if ui.button("Переслать").clicked() {
+            if ui.button(gettext!("Переслать")).clicked() {
                 *prompt = Some(Prompt::Forward(room.selected.clone(), None, true));
             }
-            if messages.iter().all(|m| room.can_delete(m, me)) && ui.button("Удалить").clicked()
+            if messages.iter().all(|m| room.can_delete(m, me))
+                && ui.button(gettext!("Удалить")).clicked()
             {
                 *prompt = Some(Prompt::Delete(room.selected.clone()));
             }
-            if ui.button("Отмена").clicked() {
+            if ui.button(gettext!("Отмена")).clicked() {
                 room.selected.clear();
             }
         });
     } else if !room.pins.is_empty() {
-        egui::CollapsingHeader::new(format!("Закреплено · {}", room.pins.len()))
+        egui::CollapsingHeader::new(gettext!("Закреплено · {0}", room.pins.len()))
             .id_salt(&room.id)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
@@ -126,14 +127,15 @@ pub fn bar(ui: &mut egui::Ui, room: &mut Room, me: &str, prompt: &mut Option<Pro
                                     if ui
                                         .add_enabled(
                                             !room.loading,
-                                            egui::Button::new("Показать в истории"),
+                                            egui::Button::new(gettext!("Показать в истории")),
                                         )
                                         .clicked()
                                     {
                                         open = Some(pin.clone());
                                     }
                                 }
-                                if room.rights.pin && ui.small_button("Открепить").clicked()
+                                if room.rights.pin
+                                    && ui.small_button(gettext!("Открепить")).clicked()
                                 {
                                     *prompt = Some(Prompt::Pin(pin.clone(), false));
                                 }
@@ -161,10 +163,10 @@ impl Preview {
         let modal = dialogs::sheet(ctx,"operation",c).show(ctx, |ui| {
             ui.set_width(420.);
             let title=match &prompt {
-                Prompt::Edit(..)=>"Изменить сообщение".into(),
-                Prompt::Delete(ids)=>format!("Удалить для всех · {}?",ids.len()),
-                Prompt::Forward(ids,..)=>format!("Переслать · {}",ids.len()),
-                Prompt::Pin(_,pin)=>if *pin{"Закрепить сообщение"}else{"Открепить сообщение"}.into(),
+                Prompt::Edit(..)=>gettext!("Изменить сообщение").into(),
+                Prompt::Delete(ids)=>gettext!("Удалить для всех · {0}?",ids.len()),
+                Prompt::Forward(ids,..)=>gettext!("Переслать · {0}",ids.len()),
+                Prompt::Pin(_,pin)=>if *pin{gettext!("Закрепить сообщение")}else{gettext!("Открепить сообщение")}.into(),
             };
             dialogs::header(ui,1,&title,c);
             ui.add(egui::Label::new(RichText::new(&room.title).color(c.dim)).truncate()).on_hover_text(&room.title);
@@ -178,20 +180,20 @@ impl Preview {
                             .context_menu(|ui|formatting::menu(ui,id,text));
                     });
                     let allowed=room.visible().iter().any(|m|&m.id==target&&m.sender==self.me&&m.media.is_none());
-                    if dialogs::actions(ui,"Сохранить",ready&&allowed&&!text.trim().is_empty(),c){
+                    if dialogs::actions(ui,gettext!("Сохранить"),ready&&allowed&&!text.trim().is_empty(),c){
                         action=Some(Action::Edit(target.clone(),text.clone()));
                     }
                 }
                 Prompt::Delete(ids)=>{
                     let items=room.selected_messages(ids);
-                    ui.label("Отменить удаление нельзя.");
+                    ui.label(gettext!("Отменить удаление нельзя."));
                     let allowed=items.len()==ids.len()&&!items.is_empty()&&items.iter().all(|m|room.can_delete(m,&self.me));
-                    if dialogs::actions(ui,"Удалить для всех",ready&&allowed,appearance::Colors{button:c.warning,button_text:c.base,..c}){
+                    if dialogs::actions(ui,gettext!("Удалить для всех"),ready&&allowed,appearance::Colors{button:c.warning,button_text:c.base,..c}){
                         action=Some(Action::Delete(items));
                     }
                 }
                 Prompt::Forward(ids,to,credit)=>{
-                    settings::switch(ui,credit,"Указать Matrix ID автора",c);
+                    settings::switch(ui,credit,gettext!("Указать Matrix ID автора"),c);
                     egui::ScrollArea::vertical().max_height(150.).show(ui,|ui|{
                         for r in &self.rooms{
                             if let Some(other)=r.id.as_ref().filter(|o|**o!=id){
@@ -203,14 +205,14 @@ impl Preview {
                     let dest=to.as_ref().filter(|d|self.rooms.iter().any(|r|r.id.as_ref()==Some(d)));
                     if let Some(d)=dest{ui.add(egui::Label::new(d.as_str()).truncate()).on_hover_text(d.as_str());}
                     let items=room.selected_messages(ids);
-                    if dialogs::actions(ui,"Переслать сюда",ready&&items.len()==ids.len()&&!items.is_empty()&&dest.is_some(),c)
+                    if dialogs::actions(ui,gettext!("Переслать сюда"),ready&&items.len()==ids.len()&&!items.is_empty()&&dest.is_some(),c)
                         && let Some(dest)=dest {
                         action=Some(Action::Forward(dest.clone(),items,*credit));
                     }
                 }
                 Prompt::Pin(event,pin)=>{
-                    ui.label("Закрепления видны участникам комнаты. Сервер видит идентификатор сообщения.");
-                    if dialogs::actions(ui,if *pin{"Закрепить"}else{"Открепить"},ready&&room.rights.pin&&(!*pin||room.has_target(event)),c){
+                    ui.label(gettext!("Закрепления видны участникам комнаты. Сервер видит идентификатор сообщения."));
+                    if dialogs::actions(ui,if *pin{gettext!("Закрепить")}else{gettext!("Открепить")},ready&&room.rights.pin&&(!*pin||room.has_target(event)),c){
                         action=Some(Action::Pin(event.clone(),*pin));
                     }
                 }

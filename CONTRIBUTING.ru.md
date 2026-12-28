@@ -18,11 +18,10 @@
 | [scripts/rust](scripts/rust/) | Сценарии сборки и упаковки |
 | [packaging](packaging/) | Описание пакетов, значки, подписи и проверки обновления |
 | [docs/qa](docs/qa/) | Отчёты о проверке выпусков |
-| [src](src/) и [scripts/qt](scripts/qt/) | Предыдущий клиент на Qt и его инструменты |
 
 ## Запустить из исходников
 
-Основной клиент находится в [rust-ui](rust-ui/), предыдущий — в [src](src/). Для разработки на Linux x86_64 нужны актуальный стабильный Rust с Cargo, компилятор нативных зависимостей, Python 3 и binutils. Запускайте команды из корня проекта.
+Для разработки на Linux x86_64 нужны актуальный стабильный Rust с Cargo, CMake, компиляторы C и C++, Python 3, GNU gettext (msgfmt) и binutils. Запускайте команды из корня проекта.
 
 ```bash
 cargo run --manifest-path rust-ui/Cargo.toml --locked -- --demo
@@ -36,6 +35,8 @@ cargo run --manifest-path rust-ui/Cargo.toml --locked -- --demo
 cargo fmt --manifest-path rust-ui/Cargo.toml -- --check
 cargo test --manifest-path rust-ui/Cargo.toml --locked
 ```
+
+Для проверки голосовых сообщений установите FFmpeg или задайте путь к исполняемому файлу через `TMTX_TEST_FFMPEG`. Без него тест форматов пропускается.
 
 Отдельные проверки запускают локальные сетевые службы. Для них выполните `cargo test --manifest-path rust-ui/Cargo.toml --locked -- --ignored`. Для проверки русского ввода после сборки выполните `bash rust-ui/tests/ibus-x11.sh release/rust/tmtx`. Нужны Xvfb, xauth, D-Bus, IBus с XIM, setxkbmap, xdotool, xclip, libXtst и локаль ru_RU.UTF-8.
 
@@ -51,12 +52,21 @@ bash scripts/rust/build-rust.sh
 
 | Цель | Пример команды | Что потребуется |
 | --- | --- | --- |
-| Mint 22.x и 27 | `bash scripts/rust/package-rust-mint.sh 29` | dpkg-deb, desktop-file-validate, сборка с совместимой glibc для обеих систем |
-| Arch Linux и CachyOS | `bash scripts/rust/package-rust-arch.sh 29` | makepkg, pacman, bsdtar |
-| Debian 12 | `bash scripts/rust/package-rust-debian.sh 29 12` | dpkg-deb, desktop-file-validate, окружение целевого Debian или `DEBIAN_SYSROOT` |
+| Mint 22.x и 27 | `bash scripts/rust/package-rust-mint.sh 30` | dpkg-deb, desktop-file-validate, сборка с совместимой glibc для обеих систем |
+| Arch Linux и CachyOS | `bash scripts/rust/package-rust-arch.sh 30` | makepkg, pacman, bsdtar |
+| Debian 12 | `bash scripts/rust/package-rust-debian.sh 30 12` | dpkg-deb, desktop-file-validate, окружение целевого Debian или `DEBIAN_SYSROOT` |
+
+Собирайте каждый пакет в окружении целевой версии. При использовании `DEBIAN_SYSROOT` отдельно настройте CMake для сборки Whisper с совместимыми заголовками C и C++. Разделяйте каталоги сборки для разных систем. Проверяйте версии символов glibc и libstdc++ с загрузчиком целевой системы.
 
 Первый аргумент — ревизия пакета. Для нового выпуска задайте новый номер. Второй аргумент для Debian — версия системы от 10 до 13. Сценарий Debian сам пересобирает исполняемые файлы под выбранную систему. [Параметры сборки Debian](rust-ui/README.ru.md#пакеты-debian-для-amd64).
 
 При переименовании приложения сохраняйте идентификаторы `tmtx`, префикс тегов `tmtx-v` и атрибуты Secret Service. Проверьте обновление с предыдущего пакета.
 
 При подготовке выпуска обновите ссылки и примеры в README и инструкции по установке, приложите отчёт о проверке и отметьте завершённые задачи в дорожной карте. Разделяйте проверки на целевой ОС, симуляцию установки и тесты исполняемого файла на другом дистрибутиве.
+
+
+## Переводы
+
+Исходный язык TMTX — русский. Строки интерфейса служат идентификаторами GNU gettext. Переводы для четырёх других языков находятся в [rust-ui/po](rust-ui/po/). Перед сборкой установите GNU gettext. Cargo запускает `msgfmt --check` и встраивает файлы MO в клиент. На компьютере пользователя языковые пакеты не нужны.
+
+Для текста интерфейса используйте `gettext!("…")`, для подписей в статических таблицах — `gettext_noop!("…")`. Сохраняйте номера подстановок `{0}` и `{1}`. Текст сообщений и имена пользователей не переводите. После изменения подписей запустите `python3 rust-ui/po/update.py`, переведите новые строки в файлах PO и проверьте окно входа и раздел «Настройки → Язык».

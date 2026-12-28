@@ -2,7 +2,7 @@
 <html lang="ru">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Звонок · TMTX</title>
+<title>TMTX</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;color:#f5fbff;font:16px system-ui,sans-serif;background:radial-gradient(ellipse at 40% -50%,#254e5c,#101e2a 66%);height:100dvh;display:grid;grid-template-rows:auto 1fr auto}
@@ -18,13 +18,13 @@ button:hover{filter:brightness(1.2)}
 button[aria-pressed=true]{background:#e2edef;color:#172734}
 #end{background:#cc3948}
 </style>
-<header><b>TMTX</b><span role="status" id="status">Подключение к приложению…</span></header>
+<header><b>TMTX</b><span role="status" id="status"></span></header>
 <main><div id="avatar">TM</div><video id="remote" autoplay playsinline></video><video id="local" autoplay muted playsinline></video></main>
 <footer>
-<button id="sound" hidden>Включить звук</button>
-<button id="mic" hidden>Выключить микрофон</button>
-<button id="camera" hidden>Выключить камеру</button>
-<button id="end">Завершить</button>
+<button id="sound" hidden></button>
+<button id="mic" hidden></button>
+<button id="camera" hidden></button>
+<button id="end"></button>
 </footer>
 <script src="/call.js"></script>
 </html>

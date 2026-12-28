@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Telegram Desktop sheets shared with the Qt client. Matrix receives the original Unicode.
+//! Emoji sheets from Telegram Desktop. Matrix receives the original Unicode.
 use crate::formatting::Display;
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Response, Sense, Ui, vec2};
 use std::{
@@ -211,6 +211,125 @@ impl Line {
     }
 }
 
+struct Chip<'a> {
+    symbol: Line,
+    count: Arc<egui::Galley>,
+    users: &'a std::collections::BTreeSet<&'a str>,
+    own: bool,
+    width: f32,
+}
+
+pub(super) struct ReactionRow<'a> {
+    chips: Vec<Chip<'a>>,
+    stamp_space: f32,
+}
+
+impl<'a> ReactionRow<'a> {
+    const GAP: f32 = 5.;
+    const HEIGHT: f32 = 26.;
+
+    pub fn new(
+        ui: &Ui,
+        reactions: &'a std::collections::BTreeMap<&str, std::collections::BTreeSet<&'a str>>,
+        me: &str,
+        stamp: f32,
+        c: crate::appearance::Colors,
+    ) -> Self {
+        let chips = reactions
+            .iter()
+            .map(|(key, users)| {
+                let own = users.contains(me);
+                let ink = if own { c.base } else { c.ink };
+                // Matrix reaction keys can also be text. Keep the count readable even then.
+                let symbol = Line::new(ui, key, 15., ink, 72., true);
+                let count = ui.painter().layout_no_wrap(
+                    users.len().to_string(),
+                    crate::appearance::semibold(13.),
+                    ink,
+                );
+                let width = (symbol.galley.size().x + count.size().x).ceil() + 21.;
+                Chip {
+                    symbol,
+                    count,
+                    users,
+                    own,
+                    width,
+                }
+            })
+            .collect();
+        Self {
+            chips,
+            stamp_space: stamp + 10.,
+        }
+    }
+
+    pub fn width(&self) -> f32 {
+        if self.chips.is_empty() {
+            return 0.;
+        }
+        self.chips
+            .iter()
+            .map(|chip| chip.width + Self::GAP)
+            .sum::<f32>()
+            - Self::GAP
+            + self.stamp_space
+    }
+
+    // Wrap whole chips, keeping the timestamp and delivery marks with the last one.
+    pub fn show(self, ui: &mut Ui, fill: Color32, c: crate::appearance::Colors) -> Option<Rect> {
+        let width = ui.available_width();
+        let len = self.chips.len();
+        let layout = egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true);
+        ui.allocate_ui_with_layout(vec2(width, Self::HEIGHT), layout, |ui| {
+            ui.spacing_mut().item_spacing = vec2(Self::GAP, 4.);
+            let mut band = None;
+            for (i, chip) in self.chips.into_iter().enumerate() {
+                let inline = i + 1 == len && chip.width + self.stamp_space <= width;
+                let space = if inline { self.stamp_space } else { 0. };
+                let (id, mut rect) = ui.allocate_space(vec2(chip.width + space, Self::HEIGHT));
+                if inline {
+                    band = Some(Rect::from_min_size(
+                        egui::pos2(ui.max_rect().right() - self.stamp_space, rect.top()),
+                        vec2(self.stamp_space, Self::HEIGHT),
+                    ));
+                    rect.set_width(chip.width);
+                }
+                let response = ui.interact(rect, id, Sense::hover());
+                let bg = if chip.own {
+                    c.accent
+                } else {
+                    fill.lerp_to_gamma(c.ink, 0.12)
+                };
+                let border = if chip.own {
+                    c.accent
+                } else {
+                    fill.lerp_to_gamma(c.ink, 0.24)
+                };
+                ui.painter().rect(
+                    rect,
+                    13,
+                    bg,
+                    egui::Stroke::new(1., border),
+                    egui::StrokeKind::Inside,
+                );
+                let origin = rect.left_center() + vec2(7., -chip.symbol.galley.size().y / 2.);
+                ui.painter()
+                    .galley(origin, chip.symbol.galley.clone(), c.ink);
+                chip.symbol
+                    .overlay(ui, origin, ui.clip_rect().intersect(rect));
+                let at =
+                    rect.right_center() - vec2(chip.count.size().x + 9., chip.count.size().y / 2.);
+                ui.painter().galley(at, chip.count, c.ink);
+                response.on_hover_ui(|ui| {
+                    ui.label(chip.users.iter().copied().collect::<Vec<_>>().join("\n"));
+                });
+            }
+            band
+        })
+        .inner
+    }
+}
+
 pub fn body_width(ui: &Ui, text: &str, rich: Option<&Display<'_>>, limit: f32) -> f32 {
     let text = rich.map_or(text, |r| r.text.as_str());
     Line::build(ui, text, 16., Color32::WHITE, limit, false, rich)
@@ -319,7 +438,7 @@ fn draft_editor(ui: &mut Ui, id: egui::Id, draft: &mut String, ink: Color32) -> 
             egui::Modifiers::SHIFT,
             egui::Key::Enter,
         ))
-        .hint_text("Сообщение")
+        .hint_text(gettext!("Сообщение"))
         .layouter(&mut layout)
         .show(ui);
     if let Some(line) = &last {
@@ -424,7 +543,7 @@ pub fn composer(
     );
     let button = button
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text("Эмодзи");
+        .on_hover_text(gettext!("Эмодзи"));
     if enabled {
         egui::Popup::menu(&button)
             .id(id.with("emojis"))
@@ -452,14 +571,14 @@ fn picker(ui: &mut Ui, c: super::appearance::Colors) -> Option<usize> {
     ui.spacing_mut().item_spacing = vec2(0., 0.);
     let mut pick = None;
     let names = [
-        "Смайлы и люди",
-        "Природа",
-        "Еда",
-        "Спорт",
-        "Путешествия",
-        "Предметы",
-        "Символы",
-        "Все варианты",
+        gettext!("Смайлы и люди"),
+        gettext!("Природа"),
+        gettext!("Еда"),
+        gettext!("Спорт"),
+        gettext!("Путешествия"),
+        gettext!("Предметы"),
+        gettext!("Символы"),
+        gettext!("Все варианты"),
     ];
     let (tabs, _) = ui.allocate_exact_size(vec2(320., 42.), Sense::hover());
     for (g, label) in names.iter().enumerate() {
@@ -529,4 +648,43 @@ fn atlas_and_graphemes() {
     insert(&mut draft, &mut state, "✌🏻");
     insert(&mut draft, &mut state, "🤣");
     assert_eq!(draft, "А✌🏻🤣В");
+}
+
+// On Wayland a text-input "done" may clear an already empty preedit in
+// the same frame as Return. Only an actual composition owns that key.
+pub fn send_on_enter(ui: &Ui, field: &Response) -> bool {
+    use egui::{Event, ImeEvent};
+    let id = field.id.with("composing");
+    if !field.has_focus() {
+        ui.data_mut(|d| d.remove::<bool>(id));
+        return false;
+    }
+    let mut composing = ui.data(|d| d.get_temp::<bool>(id).unwrap_or_default());
+    let mut consumed = composing;
+    let mut enter = false;
+    ui.input(|input| {
+        for event in &input.events {
+            match event {
+                Event::Ime(ImeEvent::Preedit(text)) => {
+                    composing = !text.is_empty();
+                    consumed |= composing;
+                }
+                Event::Ime(ImeEvent::Commit(text)) => {
+                    consumed |= !text.is_empty();
+                    composing = false;
+                }
+                Event::Ime(ImeEvent::Disabled) => composing = false,
+                Event::Key {
+                    key: egui::Key::Enter,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } if modifiers.is_none() => enter = true,
+                _ => {}
+            }
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, composing));
+    enter && !consumed
 }

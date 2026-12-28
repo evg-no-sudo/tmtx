@@ -1,5 +1,0 @@
-<RCC>
-    <qresource prefix="/sounds">
-        <file alias="notification.wav">notification.wav</file>
-    </qresource>
-</RCC>

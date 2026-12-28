@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.."
 rev=${1:?revision}
 [[ $rev =~ ^[1-9][0-9]*$ ]]
 key=B0087791464AF8BD10BB8F571BD49CAAD78228ED
-export GNUPGHOME="${TMTX_SIGN_HOME:-$PWD/.env.telematrix/sign}"
+export GNUPGHOME="${TMTX_SIGN_HOME:-$PWD/.env.tmtx/sign}"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 gpg --batch --dearmor <packaging/arch/tmtx.asc >"$tmp/key.gpg"

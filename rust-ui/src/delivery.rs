@@ -11,9 +11,9 @@ pub(super) enum Delivery {
 impl Delivery {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Waiting => "Ожидает отправки",
-            Self::Sent => "Доставлено на сервер",
-            Self::Read => "Прочитано",
+            Self::Waiting => gettext!("Ожидает отправки"),
+            Self::Sent => gettext!("Доставлено на сервер"),
+            Self::Read => gettext!("Прочитано"),
         }
     }
 
@@ -118,10 +118,10 @@ impl Room {
             if let Some(percent) = self.upload_progress.get(txn) {
                 ui.small(format!("{percent} %"));
             }
-            if ui.small_button("Отменить").clicked()
+            if ui.small_button(gettext!("Отменить")).clicked()
                 && !session.request(Command::ResolveSend(id.clone(), txn.to_owned(), true))
             {
-                notice.error("Очередь занята. Повторите попытку.");
+                notice.error(gettext!("Очередь занята. Повторите попытку."));
             }
         });
     }
@@ -148,10 +148,10 @@ impl Room {
                     .chars()
                     .take(32)
                     .collect::<String>();
-                ui.colored_label(c.warning, format!("Не отправлено «{preview}»"));
-                if ui.button("Повторить").clicked() {
+                ui.colored_label(c.warning, gettext!("Не отправлено «{0}»", preview));
+                if ui.button(gettext!("Повторить")).clicked() {
                     Some(true)
-                } else if ui.button("Убрать из очереди").clicked() {
+                } else if ui.button(gettext!("Убрать из очереди")).clicked() {
                     Some(false)
                 } else {
                     None
@@ -166,10 +166,10 @@ impl Room {
                 } else if session.request(Command::Send(id.clone(), Box::new(msg.clone()))) {
                     self.failed.remove(&txn);
                 } else {
-                    notice.error("Очередь занята. Повторите попытку.");
+                    notice.error(gettext!("Очередь занята. Повторите попытку."));
                 }
             } else if !session.request(Command::ResolveSend(id.clone(), txn, !retry)) {
-                notice.error("Очередь занята. Повторите попытку.");
+                notice.error(gettext!("Очередь занята. Повторите попытку."));
             }
         }
     }

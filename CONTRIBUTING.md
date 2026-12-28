@@ -16,11 +16,10 @@ Use a test account. Remove personal data, IDs, server addresses and credentials 
 | [scripts/rust](scripts/rust/) | Build and package entry points |
 | [packaging](packaging/) | Package metadata, icons, signature tooling and integration tests |
 | [docs/qa](docs/qa/) | Release test reports |
-| [src](src/) and [scripts/qt](scripts/qt/) | Previous Qt client and its build and test tools |
 
 ## Run from source
 
-Use current stable Rust and Cargo, a native compiler, Python 3 and binutils on x86_64 Linux. Run commands from the repository root.
+Use current stable Rust and Cargo, CMake, C and C++ compilers, Python 3, GNU gettext (msgfmt) and binutils on x86_64 Linux. Run commands from the repository root.
 
 ```bash
 cargo run --manifest-path rust-ui/Cargo.toml --locked -- --demo
@@ -34,6 +33,8 @@ Demo mode works offline. Replace `--demo` with `--matrix` to connect to a server
 cargo fmt --manifest-path rust-ui/Cargo.toml -- --check
 cargo test --manifest-path rust-ui/Cargo.toml --locked
 ```
+
+Install FFmpeg or set `TMTX_TEST_FFMPEG` to its executable path. The voice container test skips codec checks when FFmpeg is unavailable.
 
 Run local networking tests with `cargo test --manifest-path rust-ui/Cargo.toml --locked -- --ignored`. After building, run `bash rust-ui/tests/ibus-x11.sh release/rust/tmtx` to check Cyrillic input. It requires Xvfb, xauth, D-Bus, IBus with XIM, setxkbmap, xdotool, xclip, libXtst and the ru_RU.UTF-8 locale.
 
@@ -49,10 +50,19 @@ The script runs tests and builds the client and installer in the `dev` profile u
 
 | Target | Example | Requirements |
 | --- | --- | --- |
-| Mint 22.x and 27 | `bash scripts/rust/package-rust-mint.sh 29` | dpkg-deb, desktop-file-validate and a compatible glibc baseline |
-| Arch Linux and CachyOS | `bash scripts/rust/package-rust-arch.sh 29` | makepkg, pacman, bsdtar |
-| Debian 12 | `bash scripts/rust/package-rust-debian.sh 29 12` | dpkg-deb, desktop-file-validate, matching Debian or `DEBIAN_SYSROOT` |
+| Mint 22.x and 27 | `bash scripts/rust/package-rust-mint.sh 30` | dpkg-deb, desktop-file-validate and a compatible glibc baseline |
+| Arch Linux and CachyOS | `bash scripts/rust/package-rust-arch.sh 30` | makepkg, pacman, bsdtar |
+| Debian 12 | `bash scripts/rust/package-rust-debian.sh 30 12` | dpkg-deb, desktop-file-validate, matching Debian or `DEBIAN_SYSROOT` |
+
+Prefer building on each target distribution. When using `DEBIAN_SYSROOT`, configure CMake separately to compile Whisper with compatible C and C++ headers. Use a separate build directory per target. Check glibc and libstdc++ symbol versions with the target loader.
 
 The first argument is the package revision. Use a new number for each release. Debian also takes the major version from 10 to 13 and rebuilds the binaries for it. See [Debian packages](rust-ui/README.md#debian-packages-for-amd64).
 
 Keep `tmtx` identifiers, the `tmtx-v` tag prefix and the Secret Service attributes stable across display name changes. Test upgrades from an earlier package. Update both language versions of the release links, install examples and roadmap. Document which checks ran on target systems, which used APT simulation and which ran binaries on another distribution.
+
+
+## Translations
+
+The Russian source strings are the GNU gettext message IDs. The other four languages live in [rust-ui/po](rust-ui/po/). Install GNU gettext before building. Cargo runs `msgfmt --check` and embeds the resulting MO files, so the installed client needs no locale packs.
+
+Use `gettext!("…")` for UI text and `gettext_noop!("…")` for labels stored in static tables. Preserve numbered fields such as `{0}` and `{1}`. Never translate message bodies or user-supplied names. Run `python3 rust-ui/po/update.py` after changing labels, then translate new entries in the PO files and check both the sign-in screen and Settings → Language.

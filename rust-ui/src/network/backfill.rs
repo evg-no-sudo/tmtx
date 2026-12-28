@@ -49,7 +49,7 @@ pub(super) async fn run(
         if temporary && pages >= 10 {
             post(Update::Backfill(
                 true,
-                "Лимит временного сеанса достигнут".into(),
+                gettext!("Лимит временного сеанса достигнут").into(),
             ));
             return;
         }
@@ -136,15 +136,15 @@ pub(super) async fn run(
         }
         post(Update::Backfill(
             true,
-            format!("Обработано страниц — {pages}"),
+            gettext!("Обработано страниц — {0}", pages),
         ));
     }
     post(Update::Backfill(
         true,
         if gaps {
-            "Часть истории недоступна. Повторите после восстановления ключей или сети."
+            gettext!("Часть истории недоступна. Повторите после восстановления ключей или сети.")
         } else {
-            "Индексация завершена"
+            gettext!("Индексация завершена")
         }
         .into(),
     ));

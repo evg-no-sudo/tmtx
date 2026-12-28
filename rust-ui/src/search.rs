@@ -277,7 +277,7 @@ impl Index {
                 self.db.execute_batch(
                     "BEGIN; DELETE FROM progress; DELETE FROM docs; COMMIT; VACUUM;",
                 )?;
-                return Ok(Some(Update::Notice("Поисковый индекс очищен")));
+                return Ok(Some(Update::Notice(gettext!("Поисковый индекс очищен"))));
             }
             Work::Forget(r) => {
                 let room = self.tag("room", r.as_str());
@@ -532,11 +532,11 @@ impl Preview {
         let s = &mut self.search;
         if self.session.is_none() || s.failed {
             if s.failed {
-                ui.label("Индекс недоступен. Поиск по открытым сообщениям.");
+                ui.label(gettext!("Индекс недоступен. Поиск по открытым сообщениям."));
             }
             let hits = self.matches();
             if hits.is_empty() {
-                ui.label("Совпадений нет");
+                ui.label(gettext!("Совпадений нет"));
             }
             for (i, j) in hits {
                 ui.colored_label(color, &self.rooms[i].title);
@@ -590,14 +590,14 @@ impl Preview {
         }
         if s.hits.is_empty() {
             ui.label(if s.ready {
-                "Совпадений нет"
+                gettext!("Совпадений нет")
             } else {
-                "Поиск…"
+                gettext!("Поиск…")
             });
             return;
         }
         if s.hits.len() == 100 {
-            ui.label("Первые 100 результатов");
+            ui.label(gettext!("Первые 100 результатов"));
         }
         for h in &s.hits {
             let Some(i) = self
@@ -630,7 +630,7 @@ impl Preview {
                         self.online
                             && !self.rooms[i].loading
                             && self.rooms.iter().filter(|r| r.loading).count() < 2,
-                        egui::Button::new("Показать в истории"),
+                        egui::Button::new(gettext!("Показать в истории")),
                     )
                     .clicked()
                 {

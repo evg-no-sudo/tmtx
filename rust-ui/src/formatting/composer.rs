@@ -7,22 +7,40 @@ use eframe::egui::{
 
 struct Command(&'static str, &'static str, Key, bool, &'static str);
 const COMMANDS: &[Command] = &[
-    Command("Жирный", "Ctrl+B", Key::B, false, "**"),
-    Command("Курсив", "Ctrl+I", Key::I, false, "__"),
-    Command("Подчёркнутый", "Ctrl+U", Key::U, false, "++"),
-    Command("Зачёркнутый", "Ctrl+Shift+S", Key::S, true, "~~"),
-    Command("Моноширинный", "Ctrl+Shift+M", Key::M, true, "`"),
-    Command("Блок кода", "Ctrl+Shift+D", Key::D, true, "```"),
-    Command("Спойлер", "Ctrl+Shift+P", Key::P, true, "||"),
-    Command("Цитата", "Ctrl+Shift+Q", Key::Q, true, "> "),
-    Command("Ссылка", "Ctrl+K", Key::K, false, "["),
+    Command(gettext_noop!("Жирный"), "Ctrl+B", Key::B, false, "**"),
+    Command(gettext_noop!("Курсив"), "Ctrl+I", Key::I, false, "__"),
+    Command(gettext_noop!("Подчёркнутый"), "Ctrl+U", Key::U, false, "++"),
+    Command(
+        gettext_noop!("Зачёркнутый"),
+        "Ctrl+Shift+S",
+        Key::S,
+        true,
+        "~~",
+    ),
+    Command(
+        gettext_noop!("Моноширинный"),
+        "Ctrl+Shift+M",
+        Key::M,
+        true,
+        "`",
+    ),
+    Command(
+        gettext_noop!("Блок кода"),
+        "Ctrl+Shift+D",
+        Key::D,
+        true,
+        "```",
+    ),
+    Command(gettext_noop!("Спойлер"), "Ctrl+Shift+P", Key::P, true, "||"),
+    Command(gettext_noop!("Цитата"), "Ctrl+Shift+Q", Key::Q, true, "> "),
+    Command(gettext_noop!("Ссылка"), "Ctrl+K", Key::K, false, "["),
 ];
 
 pub fn menu(ui: &mut Ui, id: Id, text: &mut String) {
-    ui.menu_button("Форматирование", |ui| {
+    ui.menu_button(gettext!("Форматирование"), |ui| {
         for Command(name, keys, _, _, marker) in COMMANDS {
             if ui
-                .add(egui::Button::new(*name).shortcut_text(*keys))
+                .add(egui::Button::new(crate::i18n::gettext(name)).shortcut_text(*keys))
                 .clicked()
             {
                 wrap(ui, id, text, marker);

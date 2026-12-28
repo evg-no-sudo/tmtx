@@ -213,7 +213,7 @@ fn render(nodes: &[Node], mode: Output, out: &mut String) {
             },
             Node::Mark(mark, children) => {
                 if mode == Output::Plain && *mark == Spoiler {
-                    out.push_str("[Спойлер]");
+                    out.push_str(gettext!("[Спойлер]"));
                     continue;
                 }
                 let (tag, marker) = match mark {

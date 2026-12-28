@@ -17,4 +17,4 @@
 - Tested the new signed updater on all seven targets in isolated package environments with test keys. It installed a valid update and rejected a version mismatch and a replay. These checks simulated an earlier `tmtx` package to exercise future updates within the new channel.
 - Checked the launcher and icon with Mint-Y for all six DEBs. Tested startup on virtual X11 and Wayland displays using the Ubuntu 24.04 and 26.04 bases.
 
-The tests did not cover replacing the older Qt client on a physical Arch system or approving an update through a live desktop Polkit prompt.
+The tests did not cover approving an update through a live desktop Polkit prompt.

@@ -26,10 +26,12 @@ pub struct Profile {
     root: PathBuf,
 }
 
-const UNAVAILABLE: &str = "Связка ключей недоступна. Проверьте Secret Service и secret-tool.";
-const NOT_FOUND: &str = "Сохранённый сеанс не найден.";
-const EXISTS: &str = "Профиль уже существует. Выберите «Продолжить сохранённый сеанс».";
-const DAMAGED: &str = "Не удалось открыть сохранённый профиль.";
+const UNAVAILABLE: &str =
+    gettext_noop!("Связка ключей недоступна. Проверьте Secret Service и secret-tool.");
+const NOT_FOUND: &str = gettext_noop!("Сохранённый сеанс не найден.");
+const EXISTS: &str =
+    gettext_noop!("Профиль уже существует. Выберите «Продолжить сохранённый сеанс».");
+const DAMAGED: &str = gettext_noop!("Не удалось открыть сохранённый профиль.");
 fn secrets(
     action: &str,
     input: Option<&str>,
@@ -47,50 +49,56 @@ fn secrets(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
-        .map_err(|_| UNAVAILABLE)?;
+        .map_err(|_| crate::i18n::gettext(UNAVAILABLE))?;
     if let Some(text) = input {
         if child
             .stdin
             .take()
-            .ok_or(UNAVAILABLE)?
+            .ok_or(crate::i18n::gettext(UNAVAILABLE))?
             .write_all(text.as_bytes())
             .is_err()
         {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(UNAVAILABLE);
+            return Err(crate::i18n::gettext(UNAVAILABLE));
         }
     }
     drop(child.stdin.take());
     let start = Instant::now();
-    while child.try_wait().map_err(|_| UNAVAILABLE)?.is_none() {
+    while child
+        .try_wait()
+        .map_err(|_| crate::i18n::gettext(UNAVAILABLE))?
+        .is_none()
+    {
         if cancelled() {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("Открытие профиля отменено.");
+            return Err(gettext!("Открытие профиля отменено."));
         }
         if start.elapsed() > Duration::from_secs(60) {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("Связка ключей не ответила за минуту.");
+            return Err(gettext!("Связка ключей не ответила за минуту."));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    let out = child.wait_with_output().map_err(|_| UNAVAILABLE)?;
+    let out = child
+        .wait_with_output()
+        .map_err(|_| crate::i18n::gettext(UNAVAILABLE))?;
     if !out.status.success() {
         if action == "lookup" && out.status.code() == Some(1) && out.stderr.is_empty() {
             return Ok(None);
         }
         let error = String::from_utf8_lossy(&out.stderr);
         if error.contains("libqca-ossl") || error.contains("createDLGroup") {
-            return Err(
-                "KWallet не смог открыть защищённый канал. Проверьте плагин OpenSSL для QCA Qt 6.",
-            );
+            return Err(gettext!(
+                "KWallet не смог открыть защищённый канал. Проверьте плагин OpenSSL для QCA."
+            ));
         }
-        return Err(UNAVAILABLE);
+        return Err(crate::i18n::gettext(UNAVAILABLE));
     }
     Ok(Some(Zeroizing::new(
-        String::from_utf8(out.stdout).map_err(|_| DAMAGED)?,
+        String::from_utf8(out.stdout).map_err(|_| crate::i18n::gettext(DAMAGED))?,
     )))
 }
 fn random_key() -> Option<Zeroizing<String>> {
@@ -116,49 +124,58 @@ pub fn has_store() -> bool {
 }
 impl Profile {
     pub fn open(mode: Mode, cancelled: impl FnMut() -> bool) -> Result<Self, &'static str> {
-        let root =
-            PathBuf::from(std::env::var_os("HOME").ok_or(DAMAGED)?).join(".local/share/tmtx");
+        let root = PathBuf::from(std::env::var_os("HOME").ok_or(crate::i18n::gettext(DAMAGED))?)
+            .join(".local/share/tmtx");
         if !root.is_absolute() {
-            return Err(DAMAGED);
+            return Err(crate::i18n::gettext(DAMAGED));
         }
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&root)
-            .map_err(|_| DAMAGED)?;
-        let meta = root.symlink_metadata().map_err(|_| DAMAGED)?;
+            .map_err(|_| crate::i18n::gettext(DAMAGED))?;
+        let meta = root
+            .symlink_metadata()
+            .map_err(|_| crate::i18n::gettext(DAMAGED))?;
         if !meta.is_dir()
             || meta.mode() & 0o077 != 0
-            || meta.uid() != fs::metadata("/proc/self").map_err(|_| DAMAGED)?.uid()
+            || meta.uid()
+                != fs::metadata("/proc/self")
+                    .map_err(|_| crate::i18n::gettext(DAMAGED))?
+                    .uid()
         {
-            return Err(DAMAGED);
+            return Err(crate::i18n::gettext(DAMAGED));
         }
-        let lock = File::open(&root).map_err(|_| DAMAGED)?;
+        let lock = File::open(&root).map_err(|_| crate::i18n::gettext(DAMAGED))?;
         lock.try_lock()
-            .map_err(|_| "Профиль используется другим процессом TMTX.")?;
+            .map_err(|_| gettext!("Профиль используется другим процессом TMTX."))?;
         let db = root.join("store");
         let (key, saved) = if mode == Mode::Resume {
-            if !db.symlink_metadata().map_err(|_| NOT_FOUND)?.is_dir() {
-                return Err(DAMAGED);
+            if !db
+                .symlink_metadata()
+                .map_err(|_| crate::i18n::gettext(NOT_FOUND))?
+                .is_dir()
+            {
+                return Err(crate::i18n::gettext(DAMAGED));
             }
-            let raw = secrets("lookup", None, cancelled)?.ok_or(NOT_FOUND)?;
+            let raw = secrets("lookup", None, cancelled)?.ok_or(crate::i18n::gettext(NOT_FOUND))?;
             let (key, url, session): (String, String, MatrixSession) =
-                serde_json::from_str(&raw).map_err(|_| DAMAGED)?;
+                serde_json::from_str(&raw).map_err(|_| crate::i18n::gettext(DAMAGED))?;
             if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(DAMAGED);
+                return Err(crate::i18n::gettext(DAMAGED));
             }
             (Zeroizing::new(key), Some((url, session)))
         } else {
-            if db.try_exists().map_err(|_| DAMAGED)?
+            if db.try_exists().map_err(|_| crate::i18n::gettext(DAMAGED))?
                 || secrets("lookup", None, cancelled)?.is_some()
             {
-                return Err(EXISTS);
+                return Err(crate::i18n::gettext(EXISTS));
             }
-            let key = random_key().ok_or(DAMAGED)?;
+            let key = random_key().ok_or(crate::i18n::gettext(DAMAGED))?;
             fs::DirBuilder::new()
                 .mode(0o700)
                 .create(&db)
-                .map_err(|_| DAMAGED)?;
+                .map_err(|_| crate::i18n::gettext(DAMAGED))?;
             (key, None)
         };
         Ok(Self {

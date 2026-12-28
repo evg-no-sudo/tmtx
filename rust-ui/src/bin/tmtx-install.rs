@@ -96,7 +96,7 @@ fn install(v: &str) -> Option<()> {
                 return None;
             }
         }
-        // The legacy Qt build shares the package name and signing key.
+        // A package name and signature alone do not identify the release channel.
         // Require the current client's platform marker before invoking pacman.
         if run(
             "/usr/bin/bsdtar",

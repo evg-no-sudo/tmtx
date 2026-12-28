@@ -1,0 +1,2027 @@
+# TMTX translations. SPDX-License-Identifier: GPL-3.0-or-later
+msgid ""
+msgstr ""
+"Project-Id-Version: TMTX 0.1.0\n"
+"PO-Revision-Date: 2026-12-28 17:00+0000\n"
+"Last-Translator: TMTX contributors\n"
+"Language-Team: TMTX contributors\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#, python-brace-format
+msgid "Выбрано: {0}"
+msgstr "Ausgewählt · {0}"
+
+msgid "Копировать"
+msgstr "Kopieren"
+
+msgid "Переслать"
+msgstr "Weiterleiten"
+
+msgid "Удалить"
+msgstr "Löschen"
+
+msgid "Отмена"
+msgstr "Abbrechen"
+
+#, python-brace-format
+msgid "Закреплено · {0}"
+msgstr "Angeheftet · {0}"
+
+msgid "Показать в истории"
+msgstr "Im Verlauf anzeigen"
+
+msgid "Открепить"
+msgstr "Loslösen"
+
+msgid "Изменить сообщение"
+msgstr "Nachricht bearbeiten"
+
+#, python-brace-format
+msgid "Удалить для всех · {0}?"
+msgstr "Für alle löschen · {0}?"
+
+#, python-brace-format
+msgid "Переслать · {0}"
+msgstr "Weiterleiten · {0}"
+
+msgid "Закрепить сообщение"
+msgstr "Nachricht anheften"
+
+msgid "Открепить сообщение"
+msgstr "Nachricht lösen"
+
+msgid "Сохранить"
+msgstr "Speichern"
+
+msgid "Отменить удаление нельзя."
+msgstr "Dies lässt sich nicht rückgängig machen."
+
+msgid "Удалить для всех"
+msgstr "Für alle löschen"
+
+msgid "Указать Matrix ID автора"
+msgstr "Matrix-ID des Autors angeben"
+
+msgid "Переслать сюда"
+msgstr "Hierher weiterleiten"
+
+msgid "Закрепления видны участникам комнаты. Сервер видит идентификатор сообщения."
+msgstr "Mitglieder sehen angeheftete Nachrichten. Der Server sieht die Nachrichten-ID."
+
+msgid "Закрепить"
+msgstr "Anheften"
+
+msgid "Не удалось создать сеанс звонка."
+msgstr "Anrufsitzung konnte nicht erstellt werden."
+
+msgid "Не удалось запустить браузер через xdg-open."
+msgstr "Browserstart mit xdg-open fehlgeschlagen."
+
+msgid "Не удалось открыть локальное окно звонка."
+msgstr "Lokales Anruffenster konnte nicht geöffnet werden."
+
+msgid "Браузер не открыл окно звонка."
+msgstr "Der Browser hat das Anruffenster nicht geöffnet."
+
+msgid "Окно звонка недоступно."
+msgstr "Anruffenster nicht verfügbar."
+
+msgid "Подключение к приложению…"
+msgstr "Verbindung mit der App…"
+
+msgid "Включить звук"
+msgstr "Ton an"
+
+msgid "Выключить микрофон"
+msgstr "Mikrofon aus"
+
+msgid "Выключить камеру"
+msgstr "Kamera aus"
+
+msgid "Завершить"
+msgstr "Auflegen"
+
+msgid "Звонок завершён. Вкладку можно закрыть."
+msgstr "Anruf beendet. Du kannst diesen Tab schließen."
+
+msgid "Нет связи с TMTX. Откройте звонок из чата."
+msgstr "Keine Verbindung zu TMTX. Anruf im Chat öffnen."
+
+msgid "Звонок завершён."
+msgstr "Anruf beendet."
+
+msgid "Element Call не ответил. Проверьте адрес виджета и сеть."
+msgstr "Element Call antwortet nicht. Widget-Adresse und Netzwerk prüfen."
+
+msgid "Разрешите доступ к микрофону и камере"
+msgstr "Mikrofon- und Kamerazugriff erlauben"
+
+msgid "Разрешите доступ к микрофону"
+msgstr "Mikrofonzugriff erlauben"
+
+msgid "Включить микрофон"
+msgstr "Mikrofon an"
+
+msgid "Включить камеру"
+msgstr "Kamera an"
+
+msgid "Element Classic · Соединение установлено"
+msgstr "Element Classic · Verbunden"
+
+msgid "Нет соединения с собеседником. Проверьте TURN на сервере Matrix."
+msgstr "Keine Verbindung zur Gegenseite. TURN auf dem Matrix-Server prüfen."
+
+msgid "Восстанавливаем соединение…"
+msgstr "Neue Verbindung…"
+
+msgid "Связь прервалась."
+msgstr "Verbindung verloren."
+
+msgid "Соединяем…"
+msgstr "Verbinden…"
+
+msgid "Ждём ответа…"
+msgstr "Warten auf Antwort…"
+
+msgid "Время соединения истекло."
+msgstr "Verbindungszeit überschritten."
+
+msgid "Проверьте доступ браузера к микрофону и камере."
+msgstr "Mikrofon- und Kamerazugriff des Browsers prüfen."
+
+msgid "Не удалось установить соединение."
+msgstr "Verbindung fehlgeschlagen."
+
+msgid "Не удалось отправить сигнал звонка."
+msgstr "Anrufsignal konnte nicht gesendet werden."
+
+msgid "Не удалось согласовать звонок Classic."
+msgstr "Classic-Anruf konnte nicht ausgehandelt werden."
+
+msgid "Время ожидания ответа истекло."
+msgstr "Zeitüberschreitung beim Warten auf Antwort."
+
+msgid "Звонок принят на другом устройстве."
+msgstr "Anruf auf anderem Gerät angenommen."
+
+msgid "Вызов отклонён."
+msgstr "Anruf abgelehnt."
+
+msgid "Ответ с другого устройства."
+msgstr "Auf anderem Gerät angenommen."
+
+msgid "Вызов завершён."
+msgstr "Anruf beendet."
+
+msgid "Звонок недоступен в этом чате."
+msgstr "Anrufe in diesem Chat nicht verfügbar."
+
+msgid "Не удалось отклонить звонок."
+msgstr "Anruf konnte nicht abgelehnt werden."
+
+msgid "Время вызова истекло."
+msgstr "Anruf abgelaufen."
+
+msgid "Пропущенный звонок."
+msgstr "Verpasster Anruf."
+
+msgid "Проверьте HTTPS-адрес TMTX_ELEMENT_CALL_URL."
+msgstr "HTTPS-Adresse in TMTX_ELEMENT_CALL_URL prüfen."
+
+msgid "Не удалось запустить Element Call."
+msgstr "Element Call konnte nicht gestartet werden."
+
+msgid "Управление звонком"
+msgstr "Anrufoptionen"
+
+msgid "Присоединиться к звонку"
+msgstr "Anruf beitreten"
+
+msgid "Позвонить"
+msgstr "Anrufen"
+
+msgid "Звонок"
+msgstr "Anruf"
+
+msgid "Входящий звонок"
+msgstr "Eingehender Anruf"
+
+msgid "Идёт звонок"
+msgstr "Anruf läuft"
+
+msgid "Микрофон и камера доступны в окне браузера."
+msgstr "Mikrofon und Kamera im Browser steuern."
+
+msgid "Завершить звонок"
+msgstr "Auflegen"
+
+msgid "Видеозвонок · Element Classic"
+msgstr "Videoanruf · Element Classic"
+
+msgid "Аудиозвонок · Element Classic"
+msgstr "Sprachanruf · Element Classic"
+
+msgid "Ответ откроется в браузере. При прямом соединении собеседник может видеть ваш IP-адрес."
+msgstr "Die Annahme öffnet den Browser. Bei direkter Verbindung kann die Gegenseite deine IP-Adresse sehen."
+
+msgid "Ответить голосом"
+msgstr "Mit Audio annehmen"
+
+msgid "Ответить с видео"
+msgstr "Mit Video annehmen"
+
+msgid "Отклонить"
+msgstr "Ablehnen"
+
+#, python-brace-format
+msgid "Виджет {0} откроется в браузере и получит данные комнаты и участников звонка."
+msgstr "Das Widget von {0} öffnet sich im Browser und erhält Raum- und Teilnehmerdaten."
+
+msgid "Видео"
+msgstr "Video"
+
+msgid "Присоединиться"
+msgstr "Beitreten"
+
+msgid "Начать звонок"
+msgstr "Anruf starten"
+
+msgid "Аудио"
+msgstr "Audio"
+
+msgid "Прямое соединение WebRTC в браузере. Собеседник может видеть ваш IP-адрес."
+msgstr "Direkte WebRTC-Verbindung im Browser. Die Gegenseite kann deine IP-Adresse sehen."
+
+msgid "Аудиозвонок"
+msgstr "Sprachanruf"
+
+msgid "Видеозвонок"
+msgstr "Videoanruf"
+
+msgid "Очередь занята. Попробуйте ещё раз."
+msgstr "Warteschlange voll. Erneut versuchen."
+
+msgid "Создать комнату"
+msgstr "Raum erstellen"
+
+msgid "Имя или @user:server"
+msgstr "Name oder @user:server"
+
+msgid "Очередь занята. Повторите поиск."
+msgstr "Warteschlange voll. Erneut suchen."
+
+msgid "Поиск…"
+msgstr "Suche läuft…"
+
+msgid "Поиск людей на сервере Matrix"
+msgstr "Personen auf dem Matrix-Server suchen"
+
+msgid "Введите полный Matrix ID или уточните имя"
+msgstr "Vollständige Matrix-ID oder genaueren Namen eingeben"
+
+msgid "Проверьте Matrix ID собеседника"
+msgstr "Matrix-ID der anderen Person prüfen"
+
+msgid "Очередь занята. Повторите попытку."
+msgstr "Warteschlange voll. Erneut versuchen."
+
+msgid "По приглашению"
+msgstr "Nur auf Einladung"
+
+msgid "Открытая"
+msgstr "Öffentlich"
+
+msgid "Любой пользователь может войти."
+msgstr "Alle können beitreten."
+
+msgid "Показывать в каталоге сервера"
+msgstr "Im Serververzeichnis anzeigen"
+
+msgid "Войти можно только по приглашению."
+msgstr "Beitritt nur auf Einladung."
+
+msgid "Только пользователи моего сервера"
+msgstr "Nur Nutzer meines Servers"
+
+msgid "История"
+msgstr "Verlauf"
+
+msgid "С момента вступления"
+msgstr "Ab Beitritt"
+
+msgid "С момента приглашения"
+msgstr "Ab Einladung"
+
+msgid "Вся доступная участникам"
+msgstr "Gesamter geteilter Verlauf"
+
+msgid "Сквозное шифрование включено"
+msgstr "Ende-zu-Ende-Verschlüsselung aktiv"
+
+msgid "Для чтения старых сообщений нужны ключи. Гостевой доступ отключён."
+msgstr "Alte Nachrichten erfordern Schlüssel. Gastzugriff ist deaktiviert."
+
+msgid "Новый чат"
+msgstr "Neuer Chat"
+
+msgid "Участники комнаты"
+msgstr "Raummitglieder"
+
+msgid "Доступ к комнате"
+msgstr "Raumzugang"
+
+msgid "Ждём ответ сервера…"
+msgstr "Warten auf den Server…"
+
+#, python-brace-format
+msgid "Выбрано — {0}. Можно создать комнату без приглашений."
+msgstr "Ausgewählt · {0}. Du kannst einen Raum ohne Einladungen erstellen."
+
+msgid "Если зашифрованный чат уже есть, он откроется. Иначе собеседник получит приглашение."
+msgstr "Ein vorhandener verschlüsselter Chat wird geöffnet. Sonst wird eine Einladung gesendet."
+
+msgid "Название комнаты"
+msgstr "Raumname"
+
+msgid "Описание (необязательно)"
+msgstr "Beschreibung (optional)"
+
+msgid "Адрес без # и сервера (необязательно)"
+msgstr "Adresse ohne # und Server (optional)"
+
+msgid "Название, адрес и описание видны серверу."
+msgstr "Der Server sieht Name, Adresse und Beschreibung."
+
+msgid "Нет подключения"
+msgstr "Offline"
+
+msgid "Назад"
+msgstr "Zurück"
+
+msgid "Начать чат"
+msgstr "Chat starten"
+
+msgid "Создать"
+msgstr "Erstellen"
+
+msgid "Далее"
+msgstr "Weiter"
+
+msgid "Новый чат или комната · Ctrl+N"
+msgstr "Neuer Chat oder Raum · Ctrl+N"
+
+msgid "Ожидает отправки"
+msgstr "Wartet auf Versand"
+
+msgid "Доставлено на сервер"
+msgstr "Server hat Nachricht erhalten"
+
+msgid "Прочитано"
+msgstr "Gelesen"
+
+msgid "Отменить"
+msgstr "Abbrechen"
+
+#, python-brace-format
+msgid "Не отправлено «{0}»"
+msgstr "Nicht gesendet „{0}“"
+
+msgid "Повторить"
+msgstr "Erneut versuchen"
+
+msgid "Убрать из очереди"
+msgstr "Aus Warteschlange entfernen"
+
+#, python-brace-format
+msgid "TMTX · Непрочитанные уведомления — {0}"
+msgstr "TMTX · Ungelesene Benachrichtigungen · {0}"
+
+msgid "Показать TMTX"
+msgstr "TMTX anzeigen"
+
+msgid "Скрыть в трей"
+msgstr "In den Infobereich"
+
+msgid "Завершить работу"
+msgstr "Beenden"
+
+msgid "Новое сообщение"
+msgstr "Neue Nachricht"
+
+msgid "Уведомления в фоне"
+msgstr "Hintergrundbenachrichtigungen"
+
+msgid "Без текста сообщения на экране."
+msgstr "Nachrichtentext bleibt verborgen."
+
+msgid "При закрытии скрывать в трей"
+msgstr "Beim Schließen minimieren"
+
+msgid "Трей недоступен. Крестик закроет приложение."
+msgstr "Kein Infobereich. Schließen beendet TMTX."
+
+msgid "Для выхода выберите «Завершить работу» в меню значка."
+msgstr "Zum Beenden im Symbolmenü „Beenden“ wählen."
+
+msgid "Служба уведомлений недоступна"
+msgstr "Benachrichtigungsdienst nicht verfügbar"
+
+msgid "Ошибка сохранения"
+msgstr "Speichern fehlgeschlagen"
+
+msgid "Завершаем работу…"
+msgstr "Wird beendet…"
+
+msgid "Закрыть"
+msgstr "Schließen"
+
+msgid "Ключ восстановления"
+msgstr "Wiederherstellungsschlüssel"
+
+msgid "Парольная фраза"
+msgstr "Passphrase"
+
+msgid "Восстановление переписки"
+msgstr "Chatverlauf wiederherstellen"
+
+msgid "Доступная история всех чатов расшифруется автоматически."
+msgstr "Der verfügbare Verlauf aller Chats wird automatisch entschlüsselt."
+
+msgid "Введите фразу хранилища Matrix с сохранением пробелов. Пароль для входа не подходит."
+msgstr "Passphrase des Matrix-Speichers mit Leerzeichen eingeben. Das Anmeldepasswort funktioniert hier nicht."
+
+msgid "Вставьте ключ восстановления из Element или другого клиента Matrix."
+msgstr "Wiederherstellungsschlüssel aus Element oder einem anderen Matrix-Client einfügen."
+
+msgid "Парольная фраза Matrix"
+msgstr "Matrix-Passphrase"
+
+msgid "Ключ Matrix"
+msgstr "Matrix-Schlüssel"
+
+msgid "Восстановить ключи"
+msgstr "Schlüssel wiederherstellen"
+
+msgid "Очередь занята"
+msgstr "Warteschlange voll"
+
+msgid "Подтвердить с другого устройства"
+msgstr "Mit anderem Gerät bestätigen"
+
+msgid "Нет связи · повторяем подключение…"
+msgstr "Offline · Neuer Versuch…"
+
+#, python-brace-format
+msgid "Передача · {0}%"
+msgstr "Übertragung · {0}%"
+
+msgid "Передача…"
+msgstr "Übertragung…"
+
+msgid "Открываем копию…"
+msgstr "Sicherung wird geöffnet…"
+
+msgid "Обработка ключей…"
+msgstr "Schlüssel werden verarbeitet…"
+
+#, python-brace-format
+msgid "Восстановление · {0}"
+msgstr "Wiederherstellung · {0}"
+
+msgid "Остановить"
+msgstr "Stoppen"
+
+msgid "Передача данных"
+msgstr "Datenübertragung"
+
+msgid "Обработка файла ключей"
+msgstr "Schlüsseldatei wird verarbeitet"
+
+#, python-brace-format
+msgid "Восстановление переписки. Осталось чатов — {0}"
+msgstr "Verlauf wird geladen. Übrige Chats · {0}"
+
+msgid "Восстановить"
+msgstr "Wiederherstellen"
+
+msgid "Сохранено"
+msgstr "Gespeichert"
+
+msgid "Ошибка"
+msgstr "Fehler"
+
+msgid "Подтвердите устройство"
+msgstr "Gerät bestätigen"
+
+msgid "Выберите способ подтверждения, чтобы восстановить доступную историю чатов."
+msgstr "Wähle eine Methode, um den verfügbaren Verlauf wiederherzustellen."
+
+msgid "Использовать другое устройство"
+msgstr "Anderes Gerät verwenden"
+
+msgid "Позже"
+msgstr "Später"
+
+msgid "Сообщение"
+msgstr "Nachricht"
+
+msgid "Эмодзи"
+msgstr "Emoji"
+
+msgid "Смайлы и люди"
+msgstr "Smileys und Menschen"
+
+msgid "Природа"
+msgstr "Natur"
+
+msgid "Еда"
+msgstr "Essen"
+
+msgid "Спорт"
+msgstr "Sport"
+
+msgid "Путешествия"
+msgstr "Reisen"
+
+msgid "Предметы"
+msgstr "Objekte"
+
+msgid "Символы"
+msgstr "Symbole"
+
+msgid "Все варианты"
+msgstr "Alle Varianten"
+
+msgid "Жирный"
+msgstr "Fett"
+
+msgid "Курсив"
+msgstr "Kursiv"
+
+msgid "Подчёркнутый"
+msgstr "Unterstrichen"
+
+msgid "Зачёркнутый"
+msgstr "Durchgestrichen"
+
+msgid "Моноширинный"
+msgstr "Festbreite"
+
+msgid "Блок кода"
+msgstr "Codeblock"
+
+msgid "Спойлер"
+msgstr "Spoiler"
+
+msgid "Цитата"
+msgstr "Zitat"
+
+msgid "Ссылка"
+msgstr "Link"
+
+msgid "Форматирование"
+msgstr "Formatierung"
+
+#, python-brace-format
+msgid "Ctrl + щелчок · {0}"
+msgstr "Strg + Klick · {0}"
+
+msgid "Скрыть спойлеры"
+msgstr "Spoiler verbergen"
+
+msgid "Показать спойлеры"
+msgstr "Spoiler anzeigen"
+
+msgid "[Спойлер]"
+msgstr "[Spoiler]"
+
+msgid "Начало истории достигнуто"
+msgstr "Verlaufsanfang erreicht"
+
+msgid "Загрузка прервана"
+msgstr "Laden unterbrochen"
+
+msgid "Загружаем историю"
+msgstr "Verlauf wird geladen"
+
+msgid "Пауза"
+msgstr "Pause"
+
+#, python-brace-format
+msgid "{0} · {1} стр. · {2} сообщ."
+msgstr "{0} · {1} Seiten · {2} Nachrichten"
+
+msgid "Остановить после текущей страницы"
+msgstr "Nach dieser Seite stoppen"
+
+msgid "Продолжить"
+msgstr "Fortsetzen"
+
+msgid "К началу"
+msgstr "Zum Anfang"
+
+msgid "К последнему сообщению"
+msgstr "Zur neuesten Nachricht"
+
+msgid "Системный"
+msgstr "System"
+
+msgid "Язык"
+msgstr "Sprache"
+
+msgid "Не удалось сохранить язык."
+msgstr "Sprache nicht gespeichert."
+
+msgid "Войти"
+msgstr "Anmelden"
+
+#, python-brace-format
+msgid "Чат «{0}»"
+msgstr "Chat „{0}“"
+
+msgid "Нужен зашифрованный файл ключей Element (.txt или .bin), не более 128 МиБ."
+msgstr "Verschlüsselte Element-Schlüsseldatei (.txt oder .bin) bis 128 MiB wählen."
+
+msgid "Не удалось записать файл. Проверьте каталог и выберите новое имя."
+msgstr "Schreiben fehlgeschlagen. Ordner prüfen und neuen Namen wählen."
+
+msgid "Не удалось открыть файл ключей."
+msgstr "Schlüsseldatei konnte nicht geöffnet werden."
+
+msgid "Неподдерживаемые параметры файла ключей."
+msgstr "Nicht unterstützte Schlüsseldateiparameter."
+
+msgid "Импорт не удался. Проверьте парольную фразу файла и целостность архива."
+msgstr "Import fehlgeschlagen. Passphrase und Dateiintegrität prüfen."
+
+msgid "Для экспорта нужна фраза длиной от 12 символов."
+msgstr "Für den Export mindestens 12 Zeichen verwenden."
+
+msgid "Файл уже существует. Выберите другое имя."
+msgstr "Datei existiert. Anderen Namen wählen."
+
+msgid "В этом сеансе пока нет ключей комнат для экспорта."
+msgstr "Noch keine Raumschlüssel zum Exportieren in dieser Sitzung."
+
+msgid "Файл не выбран. Можно указать полный путь вручную."
+msgstr "Keine Datei gewählt. Vollständigen Pfad manuell eingeben."
+
+msgid "Экспорт ключей комнат"
+msgstr "Raumschlüssel exportieren"
+
+msgid "Импорт ключей комнат"
+msgstr "Raumschlüssel importieren"
+
+msgid "Файл позволит читать историю всех доступных на этом устройстве комнат. Сохраните его в безопасном месте. Задайте отдельную фразу от 12 символов."
+msgstr "Die Datei erlaubt Zugriff auf alle hier verfügbaren Raumverläufe. Sicher aufbewahren und eigene Passphrase mit mindestens 12 Zeichen wählen."
+
+msgid "Выберите или перетащите файл ключей из Element или TMTX. Введите фразу, заданную при экспорте. Используйте только доверенные файлы своего аккаунта. При активной резервной копии SDK может добавить в неё ключи."
+msgstr "Schlüsseldatei aus Element oder TMTX wählen oder ablegen und Export-Passphrase eingeben. Nur vertrauenswürdige Dateien deines Kontos verwenden. Das SDK kann Schlüssel zur aktiven Sicherung hinzufügen."
+
+msgid "Полный путь к файлу"
+msgstr "Vollständiger Dateipfad"
+
+msgid "Обзор…"
+msgstr "Durchsuchen…"
+
+msgid "Парольная фраза файла"
+msgstr "Datei-Passphrase"
+
+msgid "Повторите парольную фразу"
+msgstr "Passphrase wiederholen"
+
+msgid "Фразы не совпадают"
+msgstr "Passphrasen stimmen nicht überein"
+
+msgid "Экспортировать"
+msgstr "Exportieren"
+
+msgid "Импортировать"
+msgstr "Importieren"
+
+msgid "Очередь занята. Повторите ввод."
+msgstr "Warteschlange voll. Erneut eingeben."
+
+msgid "Нравится"
+msgstr "Gefällt mir"
+
+msgid "Сердце"
+msgstr "Herz"
+
+msgid "Огонь"
+msgstr "Feuer"
+
+msgid "Смешно"
+msgstr "Lustig"
+
+msgid "Не нравится"
+msgstr "Gefällt mir nicht"
+
+msgid "Ура"
+msgstr "Hurra"
+
+msgid "Браво"
+msgstr "Bravo"
+
+msgid "Спасибо"
+msgstr "Danke"
+
+msgid "Восторг"
+msgstr "Begeistert"
+
+msgid "Грустно"
+msgstr "Traurig"
+
+msgid "Думаю"
+msgstr "Nachdenklich"
+
+msgid "Ого"
+msgstr "Wow"
+
+msgid "Сто"
+msgstr "Hundert"
+
+msgid "Готово"
+msgstr "Fertig"
+
+msgid "Ракета"
+msgstr "Rakete"
+
+msgid "Согласен"
+msgstr "Einverstanden"
+
+msgid "Сегодня · "
+msgstr "Heute · "
+
+msgid "Вчера · "
+msgstr "Gestern · "
+
+msgid "Прочтения и реакции"
+msgstr "Lesebestätigungen und Reaktionen"
+
+msgid "Загружаем историю…"
+msgstr "Verlauf wird geladen…"
+
+msgid "Ключ резервной копии ещё не получен. Откройте «Восстановить»."
+msgstr "Sicherungsschlüssel fehlt noch. „Wiederherstellen“ öffnen."
+
+msgid "Получаем ключи комнаты…"
+msgstr "Raumschlüssel werden abgerufen…"
+
+msgid "Не удалось получить ключи комнаты. Для ручного повтора нажмите «История»."
+msgstr "Raumschlüssel fehlen. Über „Verlauf“ erneut versuchen."
+
+msgid "Для части событий пока нет подходящих ключей. При получении ключей сообщения откроются автоматически."
+msgstr "Einige Schlüssel fehlen. Nachrichten öffnen sich automatisch, sobald die Schlüssel eintreffen."
+
+msgid "Вы"
+msgstr "Du"
+
+msgid "Ответ"
+msgstr "Antwort"
+
+msgid "Исходное сообщение недоступно"
+msgstr "Originalnachricht nicht verfügbar"
+
+msgid "Анна"
+msgstr "Anna"
+
+msgid "Собеседник"
+msgstr "Kontakt"
+
+msgid "Какой значок лучше видно в трее?"
+msgstr "Welches Symbol sieht man im Infobereich besser?"
+
+msgid "Мне нравится бирюзовый. А тебе?"
+msgstr "Mir gefällt das türkise. Dir auch?"
+
+msgid "Давай сравним на светлой панели."
+msgstr "Vergleichen wir sie auf einer hellen Leiste."
+
+msgid "Дизайн TMTX"
+msgstr "TMTX-Design"
+
+msgid "Готовы четыре варианта для панели."
+msgstr "Vier Varianten sind fertig."
+
+msgid "Михаил"
+msgstr "Michael"
+
+msgid "Скину вечером"
+msgstr "Schicke ich heute Abend"
+
+msgid "Походы"
+msgstr "Wandern"
+
+msgid "Прогноз отличный!"
+msgstr "Tolles Wetter in Sicht!"
+
+msgid "Дарья"
+msgstr "Daria"
+
+msgid "Спасибо за фото!"
+msgstr "Danke für die Fotos!"
+
+msgid "Команда TMTX"
+msgstr "Team TMTX"
+
+msgid "Новая сборка готова"
+msgstr "Neue Version fertig"
+
+msgid "Иван"
+msgstr "Ivan"
+
+msgid "Созвонимся завтра"
+msgstr "Telefonieren wir morgen"
+
+msgid "Работа"
+msgstr "Arbeit"
+
+msgid "Друзья"
+msgstr "Freunde"
+
+msgid "Сообщение не отправлено. Черновик сохранён, повторите попытку."
+msgstr "Nicht gesendet. Entwurf gespeichert. Erneut versuchen."
+
+#, python-brace-format
+msgid "Импортировано ключей — {0} из {1}"
+msgstr "{0} von {1} Schlüsseln importiert"
+
+#, python-brace-format
+msgid "Экспортировано ключей — {0}"
+msgstr "Schlüssel exportiert · {0}"
+
+msgid "Ключ резервной копии получен."
+msgstr "Sicherungsschlüssel erhalten."
+
+msgid "Хранилище открыто, но ключ активной резервной копии недоступен."
+msgstr "Speicher geöffnet, aber der aktive Sicherungsschlüssel fehlt."
+
+msgid "Не удалось открыть хранилище. Проверьте соединение и ключ или фразу."
+msgstr "Speicher nicht zugänglich. Verbindung und Schlüssel oder Passphrase prüfen."
+
+msgid "Ошибка поискового индекса"
+msgstr "Suchindexfehler"
+
+#, python-brace-format
+msgid "Операция остановлена. Подтверждено: {0}. Проверьте чат и права."
+msgstr "Gestoppt. Bestätigt · {0}. Chat und Rechte prüfen."
+
+msgid "Сообщение удалено или ключ ещё недоступен."
+msgstr "Nachricht gelöscht oder Schlüssel fehlt."
+
+msgid "Реакция обновлена"
+msgstr "Reaktion aktualisiert"
+
+msgid "Не удалось обновить реакцию"
+msgstr "Reaktion nicht aktualisiert"
+
+msgid "Нет связи. Повторяем подключение…"
+msgstr "Offline. Verbindung wird aufgebaut…"
+
+msgid "Ошибка отправки отметки"
+msgstr "Lesebestätigung fehlgeschlagen"
+
+msgid "Публичная отметка отправлена"
+msgstr "Öffentliche Lesebestätigung gesendet"
+
+msgid "Выйти из аккаунта?"
+msgstr "Abmelden?"
+
+msgid "Выход завершит сеанс и удалит его локальные ключи. Чтобы сохранить постоянный сеанс, просто закройте окно приложения."
+msgstr "Abmelden beendet diese Sitzung und löscht ihre lokalen Schlüssel. Zum Behalten der Sitzung einfach das Fenster schließen."
+
+msgid "Очередь запросов занята. Повторите выход."
+msgstr "Warteschlange voll. Erneut abmelden."
+
+msgid "Выйти из аккаунта"
+msgstr "Abmelden"
+
+msgid "Отменить ответ"
+msgstr "Antwort abbrechen"
+
+msgid "Вырезать"
+msgstr "Ausschneiden"
+
+msgid "Вставить"
+msgstr "Einfügen"
+
+msgid "Выделить всё"
+msgstr "Alles auswählen"
+
+msgid "Отправить"
+msgstr "Senden"
+
+msgid "Добавить"
+msgstr "Hinzufügen"
+
+msgid "Отправить  Enter"
+msgstr "Senden  Enter"
+
+#, python-brace-format
+msgid "История · стр. {0} · сообщений {1}"
+msgstr "Verlauf · Seite {0} · {1} Nachrichten"
+
+msgid "Раньше"
+msgstr "Früher"
+
+msgid "Загрузить всю историю"
+msgstr "Gesamten Verlauf laden"
+
+msgid "К чату"
+msgstr "Zum Chat"
+
+#, python-brace-format
+msgid "Не удалось расшифровать событий: {0}. {1}"
+msgstr "Nicht entschlüsselt · {0}. {1}"
+
+msgid "На этой странице нет текстовых сообщений."
+msgstr "Keine Textnachrichten auf dieser Seite."
+
+msgid "Начало доступной истории"
+msgstr "Anfang des verfügbaren Verlaufs"
+
+msgid "Загрузка истории…"
+msgstr "Verlauf wird geladen…"
+
+msgid "Поиск в чате  Ctrl+F"
+msgstr "Chat durchsuchen  Strg+F"
+
+msgid "Вся"
+msgstr "Alles"
+
+msgid "Вся история"
+msgstr "Alles laden"
+
+msgid "Загрузить всю историю в этот чат"
+msgstr "Gesamten Verlauf in diesen Chat laden"
+
+msgid "Сквозное шифрование"
+msgstr "Ende-zu-Ende-verschlüsselt"
+
+msgid "Демонстрация · без подключения к Matrix"
+msgstr "Demo · Offline"
+
+msgid "Начало переписки"
+msgstr "Beginn des Chats"
+
+msgid "Загрузить раньше"
+msgstr "Ältere laden"
+
+msgid "Найденное сообщение"
+msgstr "Suchtreffer"
+
+#, python-brace-format
+msgid "Переслано · {0}"
+msgstr "Weitergeleitet · {0}"
+
+#, python-brace-format
+msgid "Кому · {0}"
+msgstr "An · {0}"
+
+#, python-brace-format
+msgid "Автор по данным отправителя · {0}"
+msgstr "Autor laut Absender · {0}"
+
+msgid "изменено"
+msgstr "bearbeitet"
+
+msgid "Копировать текст"
+msgstr "Text kopieren"
+
+msgid "Дождитесь окончания передачи или остановите её."
+msgstr "Übertragung abwarten oder stoppen."
+
+msgid "Обновляем реакцию…"
+msgstr "Reaktion wird aktualisiert…"
+
+msgid "Очередь отправки занята"
+msgstr "Sendewarteschlange voll"
+
+msgid "Загрузка…"
+msgstr "Laden…"
+
+msgid "Воспроизвести"
+msgstr "Abspielen"
+
+msgid "Выключить звук"
+msgstr "Stummschalten"
+
+#, python-brace-format
+msgid "{0} КБ"
+msgstr "{0} KB"
+
+#, python-brace-format
+msgid "{0} МБ"
+msgstr "{0} MB"
+
+msgid "Не удалось открыть запись. Проверьте формат и устройство звука."
+msgstr "Medium nicht verfügbar. Format und Audiogerät prüfen."
+
+msgid "Формат записи не поддерживается. Можно сохранить файл."
+msgstr "Format nicht unterstützt. Speichern ist möglich."
+
+msgid "Не удалось загрузить системную библиотеку libmpv."
+msgstr "Systembibliothek libmpv konnte nicht geladen werden."
+
+msgid "Не удалось начать воспроизведение."
+msgstr "Wiedergabe fehlgeschlagen."
+
+msgid "Воспроизведение остановлено."
+msgstr "Wiedergabe gestoppt."
+
+msgid "Не удалось загрузить модель. Проверьте подключение и повторите попытку."
+msgstr "Modell konnte nicht heruntergeladen werden. Prüfe deine Verbindung und versuche es erneut."
+
+msgid "Не удалось сохранить модель. Проверьте свободное место и права на папку."
+msgstr "Modell konnte nicht gespeichert werden. Prüfe Speicherplatz und Ordnerrechte."
+
+msgid "Файл модели повреждён. Загрузите модель заново."
+msgstr "Die Modelldatei ist beschädigt. Lade sie erneut herunter."
+
+msgid "Не удалось распознать речь."
+msgstr "Transkription fehlgeschlagen."
+
+msgid "Не удалось разобрать речь."
+msgstr "Keine verständliche Sprache erkannt."
+
+msgid "Base · 142 МиБ"
+msgstr "Base · 142 MiB"
+
+msgid "Small · 466 МиБ"
+msgstr "Small · 466 MiB"
+
+msgid "Распознавание речи"
+msgstr "Spracherkennung"
+
+msgid "Не удалось сохранить выбор модели."
+msgstr "Modellauswahl konnte nicht gespeichert werden."
+
+msgid "Язык интерфейса"
+msgstr "App-Sprache"
+
+msgid "Автоопределение"
+msgstr "Automatisch erkennen"
+
+msgid "Язык речи"
+msgstr "Gesprochene Sprache"
+
+msgid "Модель загружается при первом использовании. Распознавание выполняется на этом компьютере."
+msgstr "Das Modell wird beim ersten Gebrauch heruntergeladen. Die Transkription erfolgt auf diesem Computer."
+
+msgid "Расшифровка голосовых"
+msgstr "Sprachnachrichten transkribieren"
+
+msgid "Загрузить модель Whisper с Hugging Face? Аудио и текст останутся на этом устройстве."
+msgstr "Whisper-Modell von Hugging Face herunterladen? Audio und Text bleiben auf diesem Gerät."
+
+msgid "Загрузить"
+msgstr "Herunterladen"
+
+msgid "Идёт расшифровка другой записи"
+msgstr "Eine andere Aufnahme wird transkribiert"
+
+msgid "Скрыть расшифровку"
+msgstr "Transkript ausblenden"
+
+msgid "Расшифровать голосовое сообщение"
+msgstr "Sprachnachricht transkribieren"
+
+#, python-brace-format
+msgid "Загрузка модели · {0} %"
+msgstr "Modell wird heruntergeladen · {0} %"
+
+msgid "Распознаём речь…"
+msgstr "Transkription läuft…"
+
+msgid "Только для вас"
+msgstr "Nur für dich sichtbar"
+
+msgid "Закрыть  Esc"
+msgstr "Schließen  Esc"
+
+msgid "В окно  F11"
+msgstr "Fenster  F11"
+
+msgid "На весь экран  F11"
+msgstr "Vollbild  F11"
+
+msgid "Сохранить  Ctrl+S"
+msgstr "Speichern  Strg+S"
+
+msgid "Копировать  Ctrl+C"
+msgstr "Kopieren  Strg+C"
+
+msgid "Изображение"
+msgstr "Bild"
+
+msgid "Уменьшить"
+msgstr "Verkleinern"
+
+msgid "Увеличить"
+msgstr "Vergrößern"
+
+msgid "По размеру  0"
+msgstr "Einpassen  0"
+
+#, python-brace-format
+msgid "{0} из {1}"
+msgstr "{0} von {1}"
+
+msgid "Предыдущее фото"
+msgstr "Vorheriges Foto"
+
+msgid "Следующее фото"
+msgstr "Nächstes Foto"
+
+msgid "Не удалось загрузить фото"
+msgstr "Foto konnte nicht geladen werden"
+
+msgid "Скачать файл"
+msgstr "Datei herunterladen"
+
+msgid "Изображение скопировано"
+msgstr "Bild kopiert"
+
+msgid "Не удалось скопировать изображение"
+msgstr "Kopieren fehlgeschlagen"
+
+msgid "Просмотреть изображение"
+msgstr "Bild anzeigen"
+
+msgid "Загрузка остановлена. Поддерживаются зашифрованные файлы до 24 МиБ."
+msgstr "Download gestoppt. Verschlüsselte Dateien bis 24 MiB werden unterstützt."
+
+msgid "Копирование…"
+msgstr "Kopieren…"
+
+msgid "Не удалось показать изображение."
+msgstr "Bild kann nicht angezeigt werden."
+
+msgid "Сохранить файл"
+msgstr "Datei speichern"
+
+msgid "Полный путь · существующие файлы не заменяются"
+msgstr "Vollständiger Pfad · Kein Überschreiben"
+
+msgid "Полный путь"
+msgstr "Vollständiger Pfad"
+
+msgid "Сохранить как"
+msgstr "Speichern unter"
+
+msgid "Файл сохранён"
+msgstr "Datei gespeichert"
+
+msgid "Проверьте путь, права и наличие файла."
+msgstr "Pfad, Rechte und vorhandene Datei prüfen."
+
+msgid "Открытый чат"
+msgstr "Aktueller Chat"
+
+msgid "Все реакции"
+msgstr "Alle Reaktionen"
+
+msgid "Снять реакцию"
+msgstr "Reaktion entfernen"
+
+msgid "Реакции передаются без шифрования"
+msgstr "Reaktionen sind unverschlüsselt"
+
+msgid "Ответить"
+msgstr "Antworten"
+
+msgid "Копировать изображение"
+msgstr "Bild kopieren"
+
+msgid "Изменить"
+msgstr "Bearbeiten"
+
+msgid "Выбрать"
+msgstr "Auswählen"
+
+msgid "Публично отметить прочитанным"
+msgstr "Öffentlich als gelesen markieren"
+
+#, python-brace-format
+msgid "Прочитали ({0})   ·   Реакции ({1})"
+msgstr "Gelesen ({0}) · Reaktionen ({1})"
+
+msgid "Нет публичных отметок и реакций"
+msgstr "Keine öffentlichen Lesebestätigungen oder Reaktionen"
+
+msgid "Дальше"
+msgstr "Weiter"
+
+msgid "Прикрепить"
+msgstr "Anhängen"
+
+msgid "Фото или видео"
+msgstr "Foto oder Video"
+
+msgid "Файл"
+msgstr "Datei"
+
+msgid "Вставить из буфера обмена"
+msgstr "Aus Zwischenablage einfügen"
+
+msgid "Меню"
+msgstr "Menü"
+
+msgid "Все"
+msgstr "Alle"
+
+msgid "Личные"
+msgstr "Direkt"
+
+msgid "Комнаты"
+msgstr "Räume"
+
+msgid "Новые"
+msgstr "Ungelesen"
+
+msgid "Пространства"
+msgstr "Bereiche"
+
+msgid "Настройки"
+msgstr "Einstellungen"
+
+msgid "Свернуть или развернуть панель"
+msgstr "Seitenleiste umschalten"
+
+msgid "Все пространства"
+msgstr "Alle Bereiche"
+
+msgid "Чаты"
+msgstr "Chats"
+
+msgid "Нет доступных пространств"
+msgstr "Keine Bereiche verfügbar"
+
+msgid "Поиск чатов и сообщений"
+msgstr "Chats und Nachrichten suchen"
+
+msgid "Все чаты"
+msgstr "Alle Chats"
+
+msgid "В комнате"
+msgstr "In diesem Raum"
+
+msgid "В этой категории нет чатов"
+msgstr "Keine Chats in dieser Kategorie"
+
+msgid "Черновик"
+msgstr "Entwurf"
+
+msgid "Вы: "
+msgstr "Du: "
+
+#, python-brace-format
+msgid "Не расшифровано · {0}"
+msgstr "Verschlüsselt · {0}"
+
+msgid "Нет сообщений"
+msgstr "Keine Nachrichten"
+
+msgid "Открыть чат"
+msgstr "Chat öffnen"
+
+msgid "Поиск в комнате"
+msgstr "Raum durchsuchen"
+
+msgid "Открепить чат"
+msgstr "Chat lösen"
+
+msgid "Закрепить чат"
+msgstr "Chat anheften"
+
+msgid "Включить все уведомления"
+msgstr "Alle Benachrichtigungen aktivieren"
+
+msgid "Отключить уведомления"
+msgstr "Benachrichtigungen stummschalten"
+
+msgid "Отметить прочитанным"
+msgstr "Als gelesen markieren"
+
+msgid "Отметить непрочитанным"
+msgstr "Als ungelesen markieren"
+
+msgid "Копировать название"
+msgstr "Namen kopieren"
+
+msgid "Сообщения"
+msgstr "Nachrichten"
+
+msgid "Лимит временного сеанса достигнут"
+msgstr "Limit für temporäre Sitzung erreicht"
+
+#, python-brace-format
+msgid "Обработано страниц — {0}"
+msgstr "Seiten verarbeitet · {0}"
+
+msgid "Часть истории недоступна. Повторите после восстановления ключей или сети."
+msgstr "Verlauf unvollständig. Nach Schlüsselwiederherstellung oder erneuter Verbindung wiederholen."
+
+msgid "Индексация завершена"
+msgstr "Indizierung abgeschlossen"
+
+msgid "Укажите название комнаты"
+msgstr "Raumnamen eingeben"
+
+msgid "Для адреса используйте латиницу, цифры и символы . _ - ="
+msgstr "Für die Adresse lateinische Buchstaben, Ziffern und . _ - = verwenden"
+
+msgid "Не удалось задать параметры комнаты"
+msgstr "Raumeinstellungen nicht übernommen"
+
+msgid "Сервер долго не отвечает"
+msgstr "Server antwortet nicht rechtzeitig"
+
+msgid "Каталог недоступен. Введите полный Matrix ID."
+msgstr "Verzeichnis nicht verfügbar. Vollständige Matrix-ID eingeben."
+
+msgid "Сеанс недоступен"
+msgstr "Sitzung nicht verfügbar"
+
+msgid "Выберите другого пользователя"
+msgstr "Andere Person wählen"
+
+msgid "Не удалось открыть чат. Проверьте Matrix ID и права на приглашение."
+msgstr "Chat nicht verfügbar. Matrix-ID und Einladungsrechte prüfen."
+
+msgid "В локальную комнату можно пригласить только пользователей своего сервера."
+msgstr "Lokale Räume erlauben nur Nutzer deines Servers."
+
+msgid "Не удалось создать комнату. Проверьте адрес комнаты и права на сервере."
+msgstr "Raumerstellung fehlgeschlagen. Adresse und Serverrechte prüfen."
+
+msgid "Зашифрованная комната пока недоступна."
+msgstr "Verschlüsselter Raum noch nicht verfügbar."
+
+msgid "Голосовое сообщение"
+msgstr "Sprachnachricht"
+
+msgid "Сообщение закреплено"
+msgstr "Nachricht angeheftet"
+
+msgid "Сообщение откреплено"
+msgstr "Nachricht gelöst"
+
+msgid "Сообщение переслано"
+msgstr "Nachricht weitergeleitet"
+
+#, python-brace-format
+msgid "Переслано сообщений — {0}"
+msgstr "Weitergeleitet · {0}"
+
+msgid "Сообщение удалено"
+msgstr "Nachricht gelöscht"
+
+#, python-brace-format
+msgid "Удалено сообщений — {0}"
+msgstr "Gelöscht · {0}"
+
+msgid "Не удалось загрузить очередь отправки."
+msgstr "Sendewarteschlange konnte nicht geladen werden."
+
+msgid "Не удалось запустить сетевой модуль."
+msgstr "Netzwerkmodul konnte nicht starten."
+
+msgid "Не удалось обновить историю. Повторите попытку."
+msgstr "Verlauf nicht aktualisiert. Erneut versuchen."
+
+msgid "Не удалось сохранить настройки чата на сервере."
+msgstr "Chat-Einstellungen nicht auf dem Server gespeichert."
+
+msgid "История недоступна. Повторите попытку."
+msgstr "Verlauf nicht verfügbar. Erneut versuchen."
+
+msgid "Сеанс сохранён."
+msgstr "Sitzung gespeichert."
+
+msgid "Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа."
+msgstr "Anmeldung fehlgeschlagen. HTTPS-Adresse, Netzwerk und Zugangsdaten prüfen."
+
+msgid "Очередь отправки недоступна."
+msgstr "Sendewarteschlange nicht verfügbar."
+
+msgid "Служба верификации остановлена."
+msgstr "Verifizierungsdienst gestoppt."
+
+msgid "Нет ответа сервера. Проверьте список чатов перед повтором."
+msgstr "Keine Serverantwort. Vor erneutem Versuch Chatliste prüfen."
+
+msgid "Не удалось сохранить настройку прочтений. Она действует только в этом сеансе."
+msgstr "Lesebestätigungen nur für diese Sitzung geändert. Speichern fehlgeschlagen."
+
+msgid "Дождитесь сохранения изменений"
+msgstr "Warten, bis Änderungen gespeichert sind"
+
+msgid "Очередь проверок занята. Повторите попытку."
+msgstr "Verifizierungswarteschlange voll. Erneut versuchen."
+
+msgid "Дождитесь загрузки предыдущей страницы."
+msgstr "Laden der vorherigen Seite abwarten."
+
+msgid "Дождитесь окончания операции с ключами."
+msgstr "Schlüsselvorgang abwarten."
+
+msgid "Не удалось изменить очередь отправки."
+msgstr "Sendewarteschlange nicht aktualisiert."
+
+msgid "Подготовка индекса"
+msgstr "Index wird vorbereitet"
+
+msgid "Сеанс закрыт, но не удалось удалить локальные данные."
+msgstr "Abgemeldet, aber lokale Daten konnten nicht gelöscht werden."
+
+msgid "Сеанс завершён."
+msgstr "Abgemeldet."
+
+msgid "Сервер не подтвердил выход. Завершите сеанс TMTX на другом устройстве."
+msgstr "Server hat die Abmeldung nicht bestätigt. TMTX-Sitzung auf einem anderen Gerät beenden."
+
+#, python-brace-format
+msgid "Изображение · {0}"
+msgstr "Bild · {0}"
+
+msgid "До 8 файлов и 24 МиБ за одну отправку."
+msgstr "Maximal 8 Dateien und 24 MiB pro Übertragung."
+
+msgid "Нужен обычный локальный файл без символических ссылок."
+msgstr "Eine lokale Datei ohne symbolische Links wählen."
+
+msgid "Не удалось прочитать изображение. Максимум 24 млн пикселей."
+msgstr "Bild nicht lesbar. Maximal 24 Megapixel."
+
+msgid "Не удалось открыть окно выбора файлов. Перетащите файлы в чат."
+msgstr "Die Dateiauswahl konnte nicht geöffnet werden. Ziehe die Dateien in den Chat."
+
+msgid "Снимок.png"
+msgstr "Bildschirmfoto.png"
+
+msgid "Буфер обмена недоступен."
+msgstr "Zwischenablage nicht verfügbar."
+
+msgid "В буфере нет текста, PNG или локальных файлов."
+msgstr "Kein Text, PNG oder lokale Dateien in der Zwischenablage."
+
+#, python-brace-format
+msgid "В очередь добавлено вложений — {0}. Повторите попытку для оставшихся."
+msgstr "Anhänge eingereiht · {0}. Rest erneut versuchen."
+
+msgid "Ошибка чтения буфера."
+msgstr "Zwischenablage nicht lesbar."
+
+msgid "Отправить вложения?"
+msgstr "Anhänge senden?"
+
+msgid "Текст черновика останется в поле ввода."
+msgstr "Der Entwurf bleibt im Eingabefeld."
+
+#, python-brace-format
+msgid "{0} байт"
+msgstr "{0} Byte"
+
+msgid "Отправить вложения"
+msgstr "Anhänge senden"
+
+msgid "Связка ключей недоступна. Проверьте Secret Service и secret-tool."
+msgstr "Schlüsselbund nicht verfügbar. Secret Service und secret-tool prüfen."
+
+msgid "Сохранённый сеанс не найден."
+msgstr "Gespeicherte Sitzung nicht gefunden."
+
+msgid "Профиль уже существует. Выберите «Продолжить сохранённый сеанс»."
+msgstr "Profil vorhanden. „Gespeicherte Sitzung öffnen“ wählen."
+
+msgid "Не удалось открыть сохранённый профиль."
+msgstr "Gespeichertes Profil nicht verfügbar."
+
+msgid "Открытие профиля отменено."
+msgstr "Profilöffnung abgebrochen."
+
+msgid "Связка ключей не ответила за минуту."
+msgstr "Schlüsselbund antwortet seit einer Minute nicht."
+
+msgid "KWallet не смог открыть защищённый канал. Проверьте плагин OpenSSL для QCA."
+msgstr "KWallet konnte keinen sicheren Kanal öffnen. OpenSSL-Plugin für QCA prüfen."
+
+msgid "Профиль используется другим процессом TMTX."
+msgstr "Ein anderer TMTX-Prozess verwendet das Profil."
+
+msgid "Поисковый индекс очищен"
+msgstr "Suchindex gelöscht"
+
+msgid "Индекс недоступен. Поиск по открытым сообщениям."
+msgstr "Index fehlt. Suche in geöffneten Nachrichten."
+
+msgid "Совпадений нет"
+msgstr "Keine Treffer"
+
+msgid "Первые 100 результатов"
+msgstr "Erste 100 Treffer"
+
+msgid "Учётная запись"
+msgstr "Konto"
+
+msgid "Оформление"
+msgstr "Darstellung"
+
+msgid "Уведомления"
+msgstr "Mitteilungen"
+
+msgid "Поиск"
+msgstr "Suche"
+
+msgid "Обновления"
+msgstr "Updates"
+
+msgid "Уведомления и трей"
+msgstr "Mitteilungen und Infobereich"
+
+msgid "Делиться отметками прочтения"
+msgstr "Lesebestätigungen teilen"
+
+msgid "Очередь занята. Настройка прочтений действует только в этом сеансе."
+msgstr "Warteschlange voll. Einstellung gilt nur für diese Sitzung."
+
+msgid "Участники чата увидят, до какого сообщения вы прочитали переписку."
+msgstr "Andere Mitglieder sehen, bis wohin du gelesen hast."
+
+msgid "Канал предварительных выпусков"
+msgstr "Vorabversionen"
+
+msgid "Профиль"
+msgstr "Profil"
+
+#, python-brace-format
+msgid "Устройство · {0}"
+msgstr "Gerät · {0}"
+
+msgid "Безопасность и ключи"
+msgstr "Sicherheit und Schlüssel"
+
+msgid "Проверить устройство"
+msgstr "Gerät bestätigen"
+
+msgid "Импорт ключей"
+msgstr "Schlüssel importieren"
+
+msgid "Экспорт ключей"
+msgstr "Schlüssel exportieren"
+
+msgid "Выйти"
+msgstr "Abmelden"
+
+msgid "Поиск по сообщениям"
+msgstr "Nachrichtensuche"
+
+msgid "Индексировать историю в фоне"
+msgstr "Verlauf im Hintergrund indizieren"
+
+msgid "Индекс зашифрован и хранится на этом устройстве."
+msgstr "Der verschlüsselte Index bleibt auf diesem Gerät."
+
+msgid "Очистить индекс и остановить фоновую индексацию? Переписка останется в чатах."
+msgstr "Index löschen und Indizierung stoppen? Nachrichten bleiben in den Chats."
+
+msgid "Очистить"
+msgstr "Löschen"
+
+msgid "Очистить поисковый индекс"
+msgstr "Suchindex löschen"
+
+msgid "Светлая"
+msgstr "Hell"
+
+msgid "Тёмная"
+msgstr "Dunkel"
+
+msgid "Лагуна"
+msgstr "Lagune"
+
+msgid "Аврора"
+msgstr "Aurora"
+
+msgid "Графит"
+msgstr "Grafit"
+
+msgid "Океан"
+msgstr "Ozean"
+
+msgid "Сакура"
+msgstr "Blüte"
+
+msgid "Лес"
+msgstr "Wald"
+
+msgid "Насыщенность"
+msgstr "Sättigung"
+
+msgid "Мягкая"
+msgstr "Sanft"
+
+msgid "Лёгкая"
+msgstr "Leicht"
+
+msgid "Обычная"
+msgstr "Normal"
+
+msgid "Яркая"
+msgstr "Kräftig"
+
+msgid "Глубокая"
+msgstr "Tief"
+
+msgid "Градиент фона"
+msgstr "Farbverlauf"
+
+msgid "Узор в чате"
+msgstr "Chatmuster"
+
+msgid "Только значки в боковой панели"
+msgstr "Nur Symbole in der Seitenleiste"
+
+msgid "Не удалось сохранить настройки."
+msgstr "Einstellungen nicht gespeichert."
+
+msgid "Сбросить оформление"
+msgstr "Darstellung zurücksetzen"
+
+msgid "Очередь запросов занята. Повторите попытку."
+msgstr "Warteschlange voll. Erneut versuchen."
+
+msgid "Скрыть"
+msgstr "Ausblenden"
+
+msgid "Показать"
+msgstr "Anzeigen"
+
+msgid "Завершаем сеанс…"
+msgstr "Sitzung wird beendet…"
+
+msgid "Нет доступных зашифрованных комнат"
+msgstr "Keine verschlüsselten Räume verfügbar"
+
+msgid "Синхронизируем чаты…"
+msgstr "Chats werden synchronisiert…"
+
+msgid "Открываем сохранённый сеанс…"
+msgstr "Gespeicherte Sitzung wird geöffnet…"
+
+msgid "Подключаемся к Matrix…"
+msgstr "Verbindung mit Matrix…"
+
+msgid "Вход в TMTX"
+msgstr "Bei TMTX anmelden"
+
+msgid "Используйте свою учётную запись Matrix"
+msgstr "Mit deinem Matrix-Konto"
+
+msgid "Имя пользователя"
+msgstr "Benutzername"
+
+msgid "Пароль"
+msgstr "Passwort"
+
+msgid "Войти временно"
+msgstr "Temporär anmelden"
+
+msgid "Продолжить сохранённый сеанс"
+msgstr "Gespeicherte Sitzung öffnen"
+
+msgid "Дополнительные параметры"
+msgstr "Weitere Optionen"
+
+msgid "Временный сеанс"
+msgstr "Temporäre Sitzung"
+
+msgid "После закрытия приложения потребуется новый вход."
+msgstr "Nach dem Schließen ist eine erneute Anmeldung nötig."
+
+msgid "Проверка обновлений доступна в установленном пакете TMTX."
+msgstr "Zum Suchen nach Updates TMTX-Paket installieren."
+
+#, python-brace-format
+msgid "Версия {0} · {1}"
+msgstr "Version {0} · {1}"
+
+msgid "Проверяем GitHub…"
+msgstr "GitHub wird geprüft…"
+
+msgid "Загрузка и проверка подписи. Подтвердите установку в системном окне."
+msgstr "Download und Signaturprüfung. Installation im Systemdialog bestätigen."
+
+msgid "Установлено. Перезапустите TMTX."
+msgstr "Installiert. TMTX neu starten."
+
+msgid "APT автоматически установит необходимые зависимости из системных репозиториев."
+msgstr "APT installiert Abhängigkeiten aus den Systemquellen."
+
+#, python-brace-format
+msgid "Скачать и установить {0} ({1} МБ)"
+msgstr "{0} installieren ({1} MB)"
+
+msgid "Проверить обновления"
+msgstr "Nach Updates suchen"
+
+msgid "Новых выпусков нет"
+msgstr "Auf dem neuesten Stand"
+
+msgid "Подпись недействительна. Установка заблокирована."
+msgstr "Ungültige Signatur. Installation blockiert."
+
+msgid "Установка отменена или завершилась ошибкой."
+msgstr "Installation abgebrochen oder fehlgeschlagen."
+
+msgid "Ошибка загрузки. Проверьте сеть и повторите попытку."
+msgstr "Download fehlgeschlagen. Verbindung prüfen und erneut versuchen."
+
+msgid "Проверка не завершена. Повторите запрос."
+msgstr "Verifizierung unvollständig. Erneut versuchen."
+
+msgid "Проверка отменена."
+msgstr "Verifizierung abgebrochen."
+
+msgid "Время проверки истекло."
+msgstr "Verifizierung abgelaufen."
+
+msgid "Проверка устройства завершена."
+msgstr "Gerät bestätigt."
+
+msgid "Не удалось отправить запрос. Проверьте сеть и наличие доверенного устройства."
+msgstr "Anfrage fehlgeschlagen. Netzwerk und Verfügbarkeit eines vertrauenswürdigen Geräts prüfen."
+
+msgid "Устройство не поддерживает проверку по эмодзи."
+msgstr "Gerät unterstützt keine Emoji-Verifizierung."
+
+msgid "Устройство не согласовало эмодзи."
+msgstr "Emoji-Abgleich nicht möglich."
+
+msgid "Эмодзи не совпали. Проверка отклонена."
+msgstr "Emojis stimmen nicht überein. Verifizierung abgelehnt."
+
+msgid "Собака"
+msgstr "Hund"
+
+msgid "Кошка"
+msgstr "Katze"
+
+msgid "Лев"
+msgstr "Löwe"
+
+msgid "Лошадь"
+msgstr "Pferd"
+
+msgid "Единорог"
+msgstr "Einhorn"
+
+msgid "Свинья"
+msgstr "Schwein"
+
+msgid "Слон"
+msgstr "Elefant"
+
+msgid "Кролик"
+msgstr "Kaninchen"
+
+msgid "Панда"
+msgstr "Panda"
+
+msgid "Петух"
+msgstr "Hahn"
+
+msgid "Пингвин"
+msgstr "Pinguin"
+
+msgid "Черепаха"
+msgstr "Schildkröte"
+
+msgid "Рыба"
+msgstr "Fisch"
+
+msgid "Осьминог"
+msgstr "Krake"
+
+msgid "Бабочка"
+msgstr "Schmetterling"
+
+msgid "Цветок"
+msgstr "Blume"
+
+msgid "Дерево"
+msgstr "Baum"
+
+msgid "Кактус"
+msgstr "Kaktus"
+
+msgid "Гриб"
+msgstr "Pilz"
+
+msgid "Земля"
+msgstr "Erde"
+
+msgid "Луна"
+msgstr "Mond"
+
+msgid "Облако"
+msgstr "Wolke"
+
+msgid "Банан"
+msgstr "Banane"
+
+msgid "Яблоко"
+msgstr "Apfel"
+
+msgid "Клубника"
+msgstr "Erdbeere"
+
+msgid "Кукуруза"
+msgstr "Mais"
+
+msgid "Пицца"
+msgstr "Pizza"
+
+msgid "Торт"
+msgstr "Kuchen"
+
+msgid "Улыбка"
+msgstr "Smiley"
+
+msgid "Робот"
+msgstr "Roboter"
+
+msgid "Шляпа"
+msgstr "Hut"
+
+msgid "Очки"
+msgstr "Brille"
+
+msgid "Гаечный ключ"
+msgstr "Schraubenschlüssel"
+
+msgid "Дед Мороз"
+msgstr "Weihnachtsmann"
+
+msgid "Палец вверх"
+msgstr "Daumen hoch"
+
+msgid "Зонт"
+msgstr "Regenschirm"
+
+msgid "Песочные часы"
+msgstr "Sanduhr"
+
+msgid "Часы"
+msgstr "Uhr"
+
+msgid "Подарок"
+msgstr "Geschenk"
+
+msgid "Лампочка"
+msgstr "Glühbirne"
+
+msgid "Книга"
+msgstr "Buch"
+
+msgid "Карандаш"
+msgstr "Bleistift"
+
+msgid "Скрепка"
+msgstr "Büroklammer"
+
+msgid "Ножницы"
+msgstr "Schere"
+
+msgid "Замок"
+msgstr "Schloss"
+
+msgid "Ключ"
+msgstr "Schlüssel"
+
+msgid "Молоток"
+msgstr "Hammer"
+
+msgid "Телефон"
+msgstr "Telefon"
+
+msgid "Флаг"
+msgstr "Flagge"
+
+msgid "Поезд"
+msgstr "Zug"
+
+msgid "Велосипед"
+msgstr "Fahrrad"
+
+msgid "Самолёт"
+msgstr "Flugzeug"
+
+msgid "Кубок"
+msgstr "Pokal"
+
+msgid "Мяч"
+msgstr "Ball"
+
+msgid "Гитара"
+msgstr "Gitarre"
+
+msgid "Труба"
+msgstr "Trompete"
+
+msgid "Колокол"
+msgstr "Glocke"
+
+msgid "Якорь"
+msgstr "Anker"
+
+msgid "Наушники"
+msgstr "Kopfhörer"
+
+msgid "Папка"
+msgstr "Ordner"
+
+msgid "Кнопка"
+msgstr "Reißzwecke"
+
+msgid "Проверка устройства"
+msgstr "Gerät verifizieren"
+
+#, python-brace-format
+msgid "Запрос проверки с устройства {0}"
+msgstr "Anfrage von Gerät {0}"
+
+msgid "Принимайте запрос, только если сами начали проверку на другом устройстве."
+msgstr "Nur annehmen, wenn du selbst die Verifizierung auf einem anderen Gerät gestartet hast."
+
+msgid "Продолжите проверку по эмодзи на другом устройстве."
+msgstr "Emoji-Abgleich auf dem anderen Gerät fortsetzen."
+
+#, python-brace-format
+msgid "Сравните с устройством {0}"
+msgstr "Mit Gerät {0} vergleichen"
+
+msgid "Все семь эмодзи должны совпасть в том же порядке."
+msgstr "Alle sieben Emojis müssen in gleicher Reihenfolge übereinstimmen."
+
+msgid "Ждём подтверждения второго устройства…"
+msgstr "Warten auf das andere Gerät…"
+
+msgid "Принять запрос"
+msgstr "Anfrage annehmen"
+
+msgid "Все 7 совпадают"
+msgstr "Alle 7 stimmen überein"
+
+msgid "Не совпадают"
+msgstr "Sie unterscheiden sich"
+
+msgid "Отменить проверку"
+msgstr "Verifizierung abbrechen"
+
+msgid "Не удалось записать звук. Проверьте микрофон и доступ к нему."
+msgstr "Aufnahme fehlgeschlagen. Prüfe dein Mikrofon und die Zugriffsrechte."
+
+msgid "Не удалось подготовить голосовое сообщение."
+msgstr "Sprachnachricht konnte nicht vorbereitet werden."
+
+msgid "Формат этой записи не поддерживается для расшифровки."
+msgstr "Dieses Aufnahmeformat wird für die Transkription nicht unterstützt."
+
+msgid "Не удалось прочитать аудиодорожку. Возможно, запись повреждена."
+msgstr "Die Tonspur konnte nicht gelesen werden. Die Aufnahme ist möglicherweise beschädigt."
+
+msgid "Не удалось запустить FFmpeg. Проверьте установку приложения."
+msgstr "FFmpeg konnte nicht gestartet werden. Prüfe die Installation der App."
+
+msgid "Запись длиннее 15 минут. Расшифровка доступна для более коротких сообщений."
+msgstr "Die Aufnahme überschreitet das Zeitlimit von 15 Minuten für die Transkription."
+
+msgid "Подготовка аудио заняла слишком много времени. Повторите попытку."
+msgstr "Die Audiovorbereitung hat zu lange gedauert. Versuche es erneut."
+
+msgid "Слишком короткая запись."
+msgstr "Aufnahme zu kurz."
+
+msgid "Записать голосовое сообщение"
+msgstr "Sprachnachricht aufnehmen"
+
+msgid "Нажмите для записи или удерживайте и отпустите для отправки"
+msgstr "Zum Aufnehmen klicken oder gedrückt halten und zum Senden loslassen"
+
+msgid "Удалить запись"
+msgstr "Aufnahme löschen"
+
+msgid "Влево — отменить, вверх — закрепить"
+msgstr "Links abbrechen, oben arretieren"
+
+msgid "Прослушать запись"
+msgstr "Aufnahme anhören"
+
+msgid "Остановить запись"
+msgstr "Aufnahme stoppen"

@@ -56,7 +56,7 @@ impl Invite {
 }
 
 async fn send(room: &Room, ty: &str, body: Value) -> Result<()> {
-    let err = "Не удалось отправить сигнал звонка.";
+    let err = gettext!("Не удалось отправить сигнал звонка.");
     if !room.encryption_state().is_encrypted() || room.joined_members_count() != 2 {
         return Err(err);
     }
@@ -145,10 +145,10 @@ impl Call {
             };
             tokio::pin!(open);
             let mut socket:Option<axum::extract::ws::WebSocket>=None;
-            let err="Не удалось согласовать звонок Classic.";
+            let err=gettext!("Не удалось согласовать звонок Classic.");
             loop {
                 tokio::select!{
-                    _=tokio::time::sleep_until(deadline),if !accepted=>return Err("Время ожидания ответа истекло."),
+                    _=tokio::time::sleep_until(deadline),if !accepted=>return Err(gettext!("Время ожидания ответа истекло.")),
                     ready=&mut open,if socket.is_none()=>{socket=Some(ready?);}
                     event=events.recv()=>{
                         let Some(event)=event else {return Ok(());};
@@ -171,7 +171,7 @@ impl Call {
                                 accepted=true;
                             }
                             Some("m.call.select_answer") if incoming && !legacy && c["selected_party_id"]!=party=>{
-                                ended=true;return Err("Звонок принят на другом устройстве.");
+                                ended=true;return Err(gettext!("Звонок принят на другом устройстве."));
                             }
                             Some("m.call.candidates") if candidates.len()<64=>candidates.push(c.clone()),
                             Some("m.call.reject") if !accepted && !incoming && sent=>{
@@ -181,7 +181,7 @@ impl Call {
                                     choice["selected_party_id"]=json!(other);
                                     send(&room,"m.call.select_answer",choice).await?;
                                 }
-                                return Err("Вызов отклонён.");
+                                return Err(gettext!("Вызов отклонён."));
                             }
                             Some("m.call.hangup")=>{ended=true;return Ok(());}
                             _=>{}

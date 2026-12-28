@@ -31,9 +31,11 @@ pub fn dismiss(ui: &mut Ui, c: Colors) -> bool {
         ui.painter()
             .line_segment([r.center() - v, r.center() + v], Stroke::new(1.6, c.dim));
     }
-    b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Закрыть"));
+    b.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, gettext!("Закрыть"))
+    });
     b.on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text("Закрыть")
+        .on_hover_text(gettext!("Закрыть"))
         .clicked()
 }
 
@@ -75,7 +77,11 @@ pub fn actions(ui: &mut Ui, label: &str, enabled: bool, c: Colors) -> bool {
         |ui| {
             let ok = primary(ui, label, enabled, c);
             if ui
-                .add(Button::new("Отмена").frame(false).min_size(vec2(80., 36.)))
+                .add(
+                    Button::new(gettext!("Отмена"))
+                        .frame(false)
+                        .min_size(vec2(80., 36.)),
+                )
                 .clicked()
             {
                 ui.close();
@@ -95,8 +101,10 @@ fn methods(ui: &mut Ui, phrase: &mut bool, c: Colors) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.;
                 let w = (ui.available_width() - 2.) / 2.;
-                for (p, name) in [(false, "Ключ восстановления"), (true, "Парольная фраза")]
-                {
+                for (p, name) in [
+                    (false, gettext!("Ключ восстановления")),
+                    (true, gettext!("Парольная фраза")),
+                ] {
                     let selected = *phrase == p;
                     let b = Button::new(RichText::new(name).size(14.).color(if selected {
                         c.accent
@@ -131,8 +139,8 @@ impl Preview {
         let mut close = self.stopping || self.session.is_none();
         let modal = sheet(ctx,"account-recovery",c).show(ctx, |ui| {
             ui.set_width(448.);
-            header(ui,9,"Восстановление переписки",c);
-            ui.colored_label(c.dim,"Доступная история всех чатов расшифруется автоматически.");
+            header(ui,9,gettext!("Восстановление переписки"),c);
+            ui.colored_label(c.dim,gettext!("Доступная история всех чатов расшифруется автоматически."));
             ui.add_space(4.);
             let was=self.phrase;
             methods(ui,&mut self.phrase,c);
@@ -140,17 +148,17 @@ impl Preview {
                 self.recovery=Default::default();
                 self.reveal=false;
             }
-            ui.label(if self.phrase{"Введите фразу хранилища Matrix с сохранением пробелов. Пароль для входа не подходит."}else{"Вставьте ключ восстановления из Element или другого клиента Matrix."});
-            let field=signin::input(ui,&mut self.recovery,if self.phrase{"Парольная фраза Matrix"}else{"Ключ Matrix"},9,Some(&mut self.reveal),c);
-            let submit=actions(ui,"Восстановить ключи",!self.recovery.is_empty(),c)
+            ui.label(if self.phrase{gettext!("Введите фразу хранилища Matrix с сохранением пробелов. Пароль для входа не подходит.")}else{gettext!("Вставьте ключ восстановления из Element или другого клиента Matrix.")});
+            let field=signin::input(ui,&mut self.recovery,if self.phrase{gettext!("Парольная фраза Matrix")}else{gettext!("Ключ Matrix")},9,Some(&mut self.reveal),c);
+            let submit=actions(ui,gettext!("Восстановить ключи"),!self.recovery.is_empty(),c)
                 || (field.lost_focus() && ui.input(|i|i.key_pressed(egui::Key::Enter)));
             if submit && !self.recovery.is_empty() && !close {
                 self.unlocking=self.session.as_ref().is_some_and(|s|s.request(Command::Recover(std::mem::take(&mut self.recovery))));
-                if !self.unlocking {self.notice.error("Очередь занята");}
+                if !self.unlocking {self.notice.error(gettext!("Очередь занята"));}
                 close=true;
             }
             ui.separator();
-            if ui.add_enabled_ui(self.verification.is_none()&&self.online,|ui|settings::row(ui,11,"Подтвердить с другого устройства",false,c)).inner{
+            if ui.add_enabled_ui(self.verification.is_none()&&self.online,|ui|settings::row(ui,11,gettext!("Подтвердить с другого устройства"),false,c)).inner{
                 self.start_verification();
                 close=true;
             }
@@ -168,7 +176,7 @@ impl Preview {
         }
         if !self.online {
             ui.label(
-                egui::RichText::new("Нет связи · повторяем подключение…")
+                egui::RichText::new(gettext!("Нет связи · повторяем подключение…"))
                     .size(13.)
                     .color(c.accent),
             );
@@ -192,20 +200,23 @@ impl Preview {
                         let text = if transfer {
                             let (n, total) = self.progress;
                             if total > 0 {
-                                format!("Передача · {:.0}%", 100. * n as f64 / total as f64)
+                                gettext!(
+                                    "Передача · {0}%",
+                                    format_args!("{:.0}", 100. * n as f64 / total as f64)
+                                )
                             } else {
-                                "Передача…".into()
+                                gettext!("Передача…").into()
                             }
                         } else if self.unlocking {
-                            "Открываем копию…".into()
+                            gettext!("Открываем копию…").into()
                         } else if self.key_busy {
-                            "Обработка ключей…".into()
+                            gettext!("Обработка ключей…").into()
                         } else {
-                            format!("Восстановление · {pending}")
+                            gettext!("Восстановление · {0}", pending)
                         };
                         ui.label(RichText::new(text).size(13.));
                     });
-                    if transfer && ui.small_button("Остановить").clicked() {
+                    if transfer && ui.small_button(gettext!("Остановить")).clicked() {
                         if let Some(session) = &self.session {
                             session.request(Command::Cancel);
                         }
@@ -213,15 +224,15 @@ impl Preview {
                 })
                 .response
                 .on_hover_text(if transfer {
-                    "Передача данных".to_owned()
+                    gettext!("Передача данных").to_owned()
                 } else if self.key_busy {
-                    "Обработка файла ключей".to_owned()
+                    gettext!("Обработка файла ключей").to_owned()
                 } else {
-                    format!("Восстановление переписки. Осталось чатов — {pending}")
+                    gettext!("Восстановление переписки. Осталось чатов — {0}", pending)
                 });
         }
         if !self.backup_ready && !self.unlocking && !self.me.is_empty() {
-            if settings::row(ui, 9, "Восстановить", true, c) {
+            if settings::row(ui, 9, gettext!("Восстановить"), true, c) {
                 self.recovery_open = true;
             }
         }
@@ -327,7 +338,11 @@ fn notification(ui: &mut Ui, text: &str, c: Colors, error: bool) -> bool {
                 let (r, _) = ui.allocate_exact_size(vec2(22., 28.), Sense::hover());
                 appearance::icon(
                     ui,
-                    if text == verification::SUCCESS { 11 } else { 4 },
+                    if text == i18n::gettext(verification::SUCCESS) {
+                        11
+                    } else {
+                        4
+                    },
                     r.center(),
                     18.,
                     if error { c.warning } else { c.accent },
@@ -347,19 +362,19 @@ fn notification(ui: &mut Ui, text: &str, c: Colors, error: bool) -> bool {
 fn repeated_notice_gets_three_seconds_and_errors_survive_expiry() {
     let ctx = egui::Context::default();
     let mut notices = Notices::default();
-    notices.info("Сохранено");
+    notices.info(gettext!("Сохранено"));
     notices.info.as_mut().unwrap().1 -= Duration::from_secs(2);
     let first = notices.info.as_ref().unwrap().1;
-    notices.error("Ошибка");
-    notices.error("Ошибка");
-    notices.info("Сохранено");
+    notices.error(gettext!("Ошибка"));
+    notices.error(gettext!("Ошибка"));
+    notices.info(gettext!("Сохранено"));
     let end = notices.info.as_ref().unwrap().1;
     assert_eq!(NOTICE_TIME, Duration::from_secs(3));
     assert_eq!(notices.opacity(&ctx, first), 1.);
     assert_eq!(notices.opacity(&ctx, end - FADE / 2), 0.5);
     assert_eq!(notices.opacity(&ctx, end), 0.);
     assert!(notices.info.is_none());
-    assert_eq!(notices.errors, ["Ошибка"]);
+    assert_eq!(notices.errors, [gettext!("Ошибка")]);
 }
 
 impl Preview {
@@ -373,14 +388,17 @@ impl Preview {
         }
         let modal = sheet(ctx, "welcome-recovery", c).show(ctx, |ui| {
             ui.set_width(424.);
-            header(ui, 11, "Подтвердите устройство", c);
-            ui.label("Выберите способ подтверждения, чтобы восстановить доступную историю чатов.");
+            header(ui, 11, gettext!("Подтвердите устройство"), c);
+            ui.label(gettext!(
+                "Выберите способ подтверждения, чтобы восстановить доступную историю чатов."
+            ));
             ui.add_space(6.);
             if ui
                 .add_sized(
                     [ui.available_width(), 42.],
                     Button::new(
-                        RichText::new("Использовать другое устройство").color(c.button_text),
+                        RichText::new(gettext!("Использовать другое устройство"))
+                            .color(c.button_text),
                     )
                     .fill(c.button)
                     .corner_radius(12),
@@ -390,8 +408,10 @@ impl Preview {
                 self.offer_recovery = false;
                 self.start_verification();
             }
-            for (phrase, label) in [(false, "Ключ восстановления"), (true, "Парольная фраза")]
-            {
+            for (phrase, label) in [
+                (false, gettext!("Ключ восстановления")),
+                (true, gettext!("Парольная фраза")),
+            ] {
                 if ui
                     .add_sized(
                         [ui.available_width(), 42.],
@@ -408,7 +428,7 @@ impl Preview {
             if ui
                 .add_sized(
                     [ui.available_width(), 30.],
-                    Button::new(RichText::new("Позже").color(c.dim)).frame(false),
+                    Button::new(RichText::new(gettext!("Позже")).color(c.dim)).frame(false),
                 )
                 .clicked()
             {

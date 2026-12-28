@@ -23,11 +23,11 @@ impl Panel {
         let response = ui
             .interact(rect, ui.id().with("call"), egui::Sense::click())
             .on_hover_text(if self.active.is_some() {
-                "Управление звонком"
+                gettext!("Управление звонком")
             } else if ongoing {
-                "Присоединиться к звонку"
+                gettext!("Присоединиться к звонку")
             } else {
-                "Позвонить"
+                gettext!("Позвонить")
             });
         let active = ongoing || self.active.is_some();
         let painter = ui.painter();
@@ -62,8 +62,9 @@ impl Panel {
                 .collect(),
             egui::Stroke::new(1.6, color),
         ));
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Звонок"));
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, gettext!("Звонок"))
+        });
         if response.clicked() {
             self.menu = Some(self.active.as_ref().unwrap_or(id).clone());
         }
@@ -136,13 +137,13 @@ impl Preview {
         let mut action = None;
         let active = self.calls.active.is_some();
         let title = if active {
-            "Звонок"
+            gettext!("Звонок")
         } else if self.calls.incoming.is_some() || self.calls.ring.is_some() {
-            "Входящий звонок"
+            gettext!("Входящий звонок")
         } else if room.ongoing {
-            "Идёт звонок"
+            gettext!("Идёт звонок")
         } else {
-            "Позвонить"
+            gettext!("Позвонить")
         };
         let dialog = dialogs::sheet(ctx, "calls", c).show(ctx, |ui| {
             ui.set_width(362.);
@@ -150,23 +151,23 @@ impl Preview {
             ui.add(egui::Label::new(RichText::new(&room.title).strong().size(17.)).truncate());
             ui.spacing_mut().item_spacing.y = 9.;
             if active {
-                ui.label("Микрофон и камера доступны в окне браузера.");
-                if ui.button(RichText::new("Завершить звонок").color(c.warning)).clicked() {
+                ui.label(gettext!("Микрофон и камера доступны в окне браузера."));
+                if ui.button(RichText::new(gettext!("Завершить звонок")).color(c.warning)).clicked() {
                     action = Some(Action::End);
                 }
                 return;
             }
             if let Some((key, video)) = &self.calls.incoming {
-                let text = if *video { "Видеозвонок · Element Classic" } else { "Аудиозвонок · Element Classic" };
+                let text = if *video { gettext!("Видеозвонок · Element Classic") } else { gettext!("Аудиозвонок · Element Classic") };
                 ui.label(text);
-                ui.small("Ответ откроется в браузере. При прямом соединении собеседник может видеть ваш IP-адрес.");
-                if dialogs::primary(ui, "Ответить голосом", true, c) {
+                ui.small(gettext!("Ответ откроется в браузере. При прямом соединении собеседник может видеть ваш IP-адрес."));
+                if dialogs::primary(ui, gettext!("Ответить голосом"), true, c) {
                     action = Some(Action::Answer(id.clone(), key.clone(), false));
                 }
-                if *video && ui.button("Ответить с видео").clicked() {
+                if *video && ui.button(gettext!("Ответить с видео")).clicked() {
                     action = Some(Action::Answer(id.clone(), key.clone(), true));
                 }
-                if ui.button(RichText::new("Отклонить").color(c.warning)).clicked() {
+                if ui.button(RichText::new(gettext!("Отклонить")).color(c.warning)).clicked() {
                     action = Some(Action::Reject(id.clone(), key.clone()));
                 }
                 return;
@@ -178,10 +179,10 @@ impl Preview {
             match rtc::endpoint() {
                 Ok(url) => {
                     let host = url.origin().ascii_serialization();
-                    ui.small(format!("Виджет {host} откроется в браузере и получит данные комнаты и участников звонка."));
-                    let label = if room.direct { "Видео" } else if room.ongoing { "Присоединиться" } else { "Начать звонок" };
+                    ui.small(gettext!("Виджет {0} откроется в браузере и получит данные комнаты и участников звонка.", host));
+                    let label = if room.direct { gettext!("Видео") } else if room.ongoing { gettext!("Присоединиться") } else { gettext!("Начать звонок") };
                     ui.horizontal(|ui| {
-                        if room.direct && dialogs::primary(ui, "Аудио", true, c) {
+                        if room.direct && dialogs::primary(ui, gettext!("Аудио"), true, c) {
                             action = Some(rtc_action(true));
                         }
                         if dialogs::primary(ui, label, true, c) {
@@ -192,18 +193,18 @@ impl Preview {
                 Err(message) => { ui.colored_label(c.warning, message); }
             }
             if let Some((key, _)) = &self.calls.ring {
-                if ui.button(RichText::new("Отклонить").color(c.warning)).clicked(){
+                if ui.button(RichText::new(gettext!("Отклонить")).color(c.warning)).clicked(){
                     action = Some(Action::DeclineRtc(id.clone(), key.clone()));
                 }
             } else if room.peer.is_some() && !room.ongoing {
                 ui.separator();
                 ui.label(RichText::new("Element Classic").strong());
-                ui.small("Прямое соединение WebRTC в браузере. Собеседник может видеть ваш IP-адрес.");
+                ui.small(gettext!("Прямое соединение WebRTC в браузере. Собеседник может видеть ваш IP-адрес."));
                 ui.horizontal(|ui| {
-                    if ui.button("Аудиозвонок").clicked() {
+                    if ui.button(gettext!("Аудиозвонок")).clicked() {
                         action = Some(Action::Classic(id.clone(), false));
                     }
-                    if ui.button("Видеозвонок").clicked() {
+                    if ui.button(gettext!("Видеозвонок")).clicked() {
                         action = Some(Action::Classic(id.clone(), true));
                     }
                 });
@@ -222,7 +223,8 @@ impl Preview {
                 self.calls.ring = None;
                 self.calls.menu = None;
             } else {
-                self.notice.error("Очередь занята. Попробуйте ещё раз.");
+                self.notice
+                    .error(gettext!("Очередь занята. Попробуйте ещё раз."));
             }
         }
     }

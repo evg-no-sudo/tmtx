@@ -124,13 +124,13 @@ impl Preview {
                 appearance::glass(ui, self.appearance, width + panel_width, true);
                 ui.spacing_mut().item_spacing.y = 4.;
                 for (idx, title, f) in [
-                    (0, "Меню", None),
-                    (1, "Все", Some(Filter::All)),
-                    (2, "Личные", Some(Filter::Personal)),
-                    (3, "Комнаты", Some(Filter::Groups)),
-                    (4, "Новые", Some(Filter::Unread)),
-                    (5, "Пространства", None),
-                    (6, "Настройки", None),
+                    (0, gettext!("Меню"), None),
+                    (1, gettext!("Все"), Some(Filter::All)),
+                    (2, gettext!("Личные"), Some(Filter::Personal)),
+                    (3, gettext!("Комнаты"), Some(Filter::Groups)),
+                    (4, gettext!("Новые"), Some(Filter::Unread)),
+                    (5, gettext!("Пространства"), None),
+                    (6, gettext!("Настройки"), None),
                 ] {
                     if idx == 6 {
                         ui.add_space((ui.available_height() - 62.).max(0.));
@@ -189,7 +189,7 @@ impl Preview {
                     }
                     res.on_hover_cursor(egui::CursorIcon::PointingHand)
                         .on_hover_text(if idx == 0 {
-                            "Свернуть или развернуть панель"
+                            gettext!("Свернуть или развернуть панель")
                         } else {
                             title
                         });
@@ -206,12 +206,14 @@ impl Preview {
                     .as_ref()
                     .and_then(|id| self.nav.spaces.get(id))
                     .map(|s| s.0.as_str())
-                    .unwrap_or("Все пространства");
+                    .unwrap_or(gettext!("Все пространства"));
                 let wide = ui.available_width() > 255.;
                 let res = ui
                     .horizontal(|ui| {
                         if wide {
-                            ui.label(RichText::new("Чаты").font(appearance::semibold(22.)));
+                            ui.label(
+                                RichText::new(gettext!("Чаты")).font(appearance::semibold(22.)),
+                            );
                         }
                         let can_create = self.session.is_some() && self.online;
                         let reserve = if can_create { 44. } else { 0. };
@@ -243,14 +245,14 @@ impl Preview {
                             .max_height(280.)
                             .show(ui, |ui| {
                                 if ui
-                                    .selectable_label(old.is_none(), "Все пространства")
+                                    .selectable_label(old.is_none(), gettext!("Все пространства"))
                                     .clicked()
                                 {
                                     self.nav.space = None;
                                     ui.close();
                                 }
                                 if self.nav.spaces.is_empty() {
-                                    ui.label("Нет доступных пространств");
+                                    ui.label(gettext!("Нет доступных пространств"));
                                 }
                                 for (id, (name, _)) in &self.nav.spaces {
                                     if ui
@@ -278,15 +280,15 @@ impl Preview {
                             top: 8,
                             bottom: 8,
                         })
-                        .hint_text("Поиск чатов и сообщений"),
+                        .hint_text(gettext!("Поиск чатов и сообщений")),
                 );
                 icon(ui, 7, search.rect.left_center() + vec2(15., 0.), 17., c.dim);
                 self.session_status(ui, c);
                 if !self.query.is_empty() || !self.global {
                     ui.horizontal(|ui| {
-                        ui.selectable_value(&mut self.global, true, "Все чаты");
+                        ui.selectable_value(&mut self.global, true, gettext!("Все чаты"));
                         if self.current.is_some() {
-                            ui.selectable_value(&mut self.global, false, "В комнате");
+                            ui.selectable_value(&mut self.global, false, gettext!("В комнате"));
                         }
                     });
                 }
@@ -300,7 +302,7 @@ impl Preview {
                             let today = chrono::Local::now().format("%Y-%m-%d").to_string();
                             let order = self.chat_order();
                             if order.is_empty() {
-                                ui.weak("В этой категории нет чатов");
+                                ui.weak(gettext!("В этой категории нет чатов"));
                             }
                             for i in order {
                                 let room = &self.rooms[i];
@@ -411,12 +413,16 @@ impl Preview {
                                         .max(30.),
                                     );
                                     let (line, col) = if !room.draft.is_empty() {
-                                        ("Черновик".to_string(), c.accent)
+                                        (gettext!("Черновик").to_string(), c.accent)
                                     } else if let Some(m) = room.last_preview() {
                                         (
                                             format!(
                                                 "{}{}",
-                                                if m.sender == self.me { "Вы: " } else { "" },
+                                                if m.sender == self.me {
+                                                    gettext!("Вы: ")
+                                                } else {
+                                                    ""
+                                                },
                                                 room.body(m)
                                                     .lines()
                                                     .next()
@@ -429,11 +435,11 @@ impl Preview {
                                         )
                                     } else if !room.missing.0.is_empty() {
                                         (
-                                            format!("Не расшифровано · {}", room.missing.0.len()),
+                                            gettext!("Не расшифровано · {0}", room.missing.0.len()),
                                             c.warning,
                                         )
                                     } else {
-                                        ("Нет сообщений".into(), c.dim)
+                                        (gettext!("Нет сообщений").into(), c.dim)
                                     };
                                     emoji::label(ui, &line, 13., col, emoji::Kind::Preview);
                                 }
@@ -442,11 +448,12 @@ impl Preview {
                                     self.current = Some(i);
                                 }
                                 res.context_menu(|ui| {
-                                    if ui.button("Открыть чат").clicked() {
+                                    if ui.button(gettext!("Открыть чат")).clicked() {
                                         self.current = Some(i);
                                         ui.close();
                                     }
-                                    if ui.button("Поиск в комнате").clicked() {
+                                    if ui.button(gettext!("Поиск в комнате")).clicked()
+                                    {
                                         self.current = Some(i);
                                         self.global = false;
                                         ui.close();
@@ -455,9 +462,9 @@ impl Preview {
                                     if let (Some(session), Some(id)) = (&self.session, &room.id) {
                                         if ui
                                             .button(if room.pinned.is_some() {
-                                                "Открепить чат"
+                                                gettext!("Открепить чат")
                                             } else {
-                                                "Закрепить чат"
+                                                gettext!("Закрепить чат")
                                             })
                                             .clicked()
                                         {
@@ -469,9 +476,9 @@ impl Preview {
                                         }
                                         if ui
                                             .button(if room.muted {
-                                                "Включить все уведомления"
+                                                gettext!("Включить все уведомления")
                                             } else {
-                                                "Отключить уведомления"
+                                                gettext!("Отключить уведомления")
                                             })
                                             .clicked()
                                         {
@@ -480,9 +487,9 @@ impl Preview {
                                         }
                                         if ui
                                             .button(if room.marked_unread || room.unread > 0 {
-                                                "Отметить прочитанным"
+                                                gettext!("Отметить прочитанным")
                                             } else {
-                                                "Отметить непрочитанным"
+                                                gettext!("Отметить непрочитанным")
                                             })
                                             .clicked()
                                         {
@@ -502,7 +509,7 @@ impl Preview {
                                             ui.close();
                                         }
                                     }
-                                    if ui.button("Копировать название").clicked()
+                                    if ui.button(gettext!("Копировать название")).clicked()
                                     {
                                         ui.ctx().copy_text(room.title.clone());
                                         ui.close();
@@ -519,7 +526,7 @@ impl Preview {
                                         continue;
                                     }
                                     if first {
-                                        ui.strong("Чаты");
+                                        ui.strong(gettext!("Чаты"));
                                         first = false;
                                     }
                                     if ui
@@ -534,7 +541,7 @@ impl Preview {
                                 }
                                 if !first {
                                     ui.separator();
-                                    ui.strong("Сообщения");
+                                    ui.strong(gettext!("Сообщения"));
                                 }
                             }
                             if !self.query.is_empty() {

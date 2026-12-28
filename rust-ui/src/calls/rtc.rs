@@ -25,7 +25,7 @@ pub fn endpoint() -> Result<url::Url> {
                 && u.query().is_none()
                 && u.fragment().is_none()
         })
-        .ok_or("Проверьте HTTPS-адрес TMTX_ELEMENT_CALL_URL.")
+        .ok_or(gettext!("Проверьте HTTPS-адрес TMTX_ELEMENT_CALL_URL."))
 }
 
 struct Permissions(String);
@@ -123,7 +123,7 @@ async fn widget(
         (true, true, false) => Intent::JoinExistingDm,
     };
     let id = bridge::random()?;
-    let err = "Не удалось запустить Element Call.";
+    let err = gettext!("Не удалось запустить Element Call.");
     let settings = WidgetSettings::new_virtual_element_call_widget(
         VirtualElementCallWidgetProperties {
             widget_id: id.clone(),

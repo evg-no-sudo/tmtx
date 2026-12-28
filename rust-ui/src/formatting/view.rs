@@ -185,7 +185,7 @@ impl<'a> Display<'a> {
         if let Some(url) = span.link {
             response
                 .clone()
-                .on_hover_text(format!("Ctrl + щелчок · {url}"));
+                .on_hover_text(gettext!("Ctrl + щелчок · {0}", url));
             if ui.input(|i| i.modifiers.command) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 if response.clicked() {
@@ -197,9 +197,9 @@ impl<'a> Display<'a> {
         if span.spoiler {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             response.clone().on_hover_text(if self.reveal {
-                "Скрыть спойлеры"
+                gettext!("Скрыть спойлеры")
             } else {
-                "Показать спойлеры"
+                gettext!("Показать спойлеры")
             });
             if response.clicked() {
                 ui.data_mut(|m| m.insert_temp(self.id, !self.reveal));

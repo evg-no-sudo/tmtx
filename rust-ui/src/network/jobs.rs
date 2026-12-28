@@ -11,24 +11,27 @@ pub enum MediaKind {
     Image,
     File,
     Audio,
+    Voice,
     Video,
 }
 impl MediaKind {
     pub fn playable(self) -> bool {
-        matches!(self, Self::Audio | Self::Video)
+        matches!(self, Self::Audio | Self::Voice | Self::Video)
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::Image => "Изображение",
-            Self::File => "Файл",
-            Self::Audio => "Аудио",
-            Self::Video => "Видео",
+            Self::Image => gettext!("Изображение"),
+            Self::File => gettext!("Файл"),
+            Self::Voice => gettext!("Голосовое сообщение"),
+            Self::Audio => gettext!("Аудио"),
+            Self::Video => gettext!("Видео"),
         }
     }
 }
 
 #[derive(Clone)]
 pub struct Media {
+    pub waveform: Vec<f32>,
     pub source: MediaSource,
     pub poster: Option<Box<MediaSource>>,
     pub name: String,
@@ -57,12 +60,12 @@ impl Action {
     fn confirmation(&self, n: usize) -> Option<String> {
         Some(match self {
             Self::Edit(..) => return None,
-            Self::Pin(_, true) => "Сообщение закреплено".into(),
-            Self::Pin(_, false) => "Сообщение откреплено".into(),
-            Self::Forward(..) if n == 1 => "Сообщение переслано".into(),
-            Self::Forward(..) => format!("Переслано сообщений — {n}"),
-            Self::Delete(_) if n == 1 => "Сообщение удалено".into(),
-            Self::Delete(_) => format!("Удалено сообщений — {n}"),
+            Self::Pin(_, true) => gettext!("Сообщение закреплено").into(),
+            Self::Pin(_, false) => gettext!("Сообщение откреплено").into(),
+            Self::Forward(..) if n == 1 => gettext!("Сообщение переслано").into(),
+            Self::Forward(..) => gettext!("Переслано сообщений — {0}", n),
+            Self::Delete(_) if n == 1 => gettext!("Сообщение удалено").into(),
+            Self::Delete(_) => gettext!("Удалено сообщений — {0}", n),
         })
     }
 }

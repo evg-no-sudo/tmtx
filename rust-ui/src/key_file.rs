@@ -11,8 +11,10 @@ use std::{
 use tempfile::NamedTempFile;
 
 const LIMIT: u64 = 128 * 1024 * 1024;
-const INVALID: &str = "Нужен зашифрованный файл ключей Element (.txt или .bin), не более 128 МиБ.";
-const WRITE: &str = "Не удалось записать файл. Проверьте каталог и выберите новое имя.";
+const INVALID: &str =
+    gettext_noop!("Нужен зашифрованный файл ключей Element (.txt или .bin), не более 128 МиБ.");
+const WRITE: &str =
+    gettext_noop!("Не удалось записать файл. Проверьте каталог и выберите новое имя.");
 const HEADER: &str = "-----BEGIN MEGOLM SESSION DATA-----";
 const FOOTER: &str = "-----END MEGOLM SESSION DATA-----";
 
@@ -34,42 +36,44 @@ fn snapshot(path: &Path) -> Result<(tempfile::TempDir, PathBuf), &'static str> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
-        .map_err(|_| "Не удалось открыть файл ключей.")?;
-    let meta = file.metadata().map_err(|_| INVALID)?;
+        .map_err(|_| gettext!("Не удалось открыть файл ключей."))?;
+    let meta = file.metadata().map_err(|_| crate::i18n::gettext(INVALID))?;
     if !meta.is_file() || meta.len() > LIMIT {
-        return Err(INVALID);
+        return Err(crate::i18n::gettext(INVALID));
     }
     let mut data = Zeroizing::new(String::new());
     file.take(LIMIT + 1)
         .read_to_string(&mut data)
-        .map_err(|_| INVALID)?;
+        .map_err(|_| crate::i18n::gettext(INVALID))?;
     if data.len() as u64 > LIMIT {
-        return Err(INVALID);
+        return Err(crate::i18n::gettext(INVALID));
     }
     let mut lines = data.trim().lines();
     if lines.next() != Some(HEADER) || lines.next_back() != Some(FOOTER) {
-        return Err(INVALID);
+        return Err(crate::i18n::gettext(INVALID));
     }
     // Version 1 has a 16-byte salt, a 16-byte IV and a big-endian iteration count.
     let mut prefix = String::new();
     for line in lines {
         if !line.is_ascii() || line.starts_with('-') {
-            return Err(INVALID);
+            return Err(crate::i18n::gettext(INVALID));
         }
         prefix.extend(line.chars().take(52 - prefix.len()));
     }
-    let bytes = STANDARD_NO_PAD.decode(prefix).map_err(|_| INVALID)?;
+    let bytes = STANDARD_NO_PAD
+        .decode(prefix)
+        .map_err(|_| crate::i18n::gettext(INVALID))?;
     if bytes.len() < 37 || bytes[0] != 1 {
-        return Err(INVALID);
+        return Err(crate::i18n::gettext(INVALID));
     }
     let rounds = u32::from_be_bytes(bytes[33..37].try_into().unwrap());
     if !(1..=5_000_000).contains(&rounds) {
-        return Err("Неподдерживаемые параметры файла ключей.");
+        return Err(gettext!("Неподдерживаемые параметры файла ключей."));
     }
     let dir = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()
-        .map_err(|_| INVALID)?;
+        .map_err(|_| crate::i18n::gettext(INVALID))?;
     let tmp = dir.path().join("keys");
     OpenOptions::new()
         .write(true)
@@ -77,13 +81,16 @@ fn snapshot(path: &Path) -> Result<(tempfile::TempDir, PathBuf), &'static str> {
         .mode(0o600)
         .open(&tmp)
         .and_then(|mut f| f.write_all(data.trim().as_bytes()))
-        .map_err(|_| INVALID)?;
+        .map_err(|_| crate::i18n::gettext(INVALID))?;
     Ok((dir, tmp))
 }
 
 fn publish(tmp: NamedTempFile, path: &Path) -> Result<(), &'static str> {
-    tmp.as_file().sync_all().map_err(|_| WRITE)?;
-    tmp.persist_noclobber(path).map_err(|_| WRITE)?;
+    tmp.as_file()
+        .sync_all()
+        .map_err(|_| crate::i18n::gettext(WRITE))?;
+    tmp.persist_noclobber(path)
+        .map_err(|_| crate::i18n::gettext(WRITE))?;
     Ok(())
 }
 
@@ -92,34 +99,37 @@ pub async fn run(client: &matrix_sdk::Client, job: Job) -> Outcome {
         Job::Import(path, phrase) => {
             let (_dir, tmp) = tokio::task::spawn_blocking(move || snapshot(&path))
                 .await
-                .map_err(|_| INVALID)??;
+                .map_err(|_| crate::i18n::gettext(INVALID))??;
             let r = client
                 .encryption()
                 .import_room_keys(tmp, &phrase)
                 .await
-                .map_err(
-                    |_| "Импорт не удался. Проверьте парольную фразу файла и целостность архива.",
-                )?;
+                .map_err(|_| {
+                    gettext!(
+                        "Импорт не удался. Проверьте парольную фразу файла и целостность архива."
+                    )
+                })?;
             Ok(Done::Imported(r.imported_count, r.total_count))
         }
         Job::Export(path, phrase) => {
             if phrase.chars().count() < 12 || phrase.trim().is_empty() {
-                return Err("Для экспорта нужна фраза длиной от 12 символов.");
+                return Err(gettext!("Для экспорта нужна фраза длиной от 12 символов."));
             }
             let (dir, tmp, path) = tokio::task::spawn_blocking(move || {
-                let parent = path.parent().ok_or(WRITE)?;
+                let parent = path.parent().ok_or(crate::i18n::gettext(WRITE))?;
                 if path.symlink_metadata().is_ok() {
-                    return Err("Файл уже существует. Выберите другое имя.");
+                    return Err(gettext!("Файл уже существует. Выберите другое имя."));
                 }
                 let dir = tempfile::Builder::new()
                     .permissions(std::fs::Permissions::from_mode(0o700))
                     .tempdir_in(parent)
-                    .map_err(|_| WRITE)?;
-                let tmp = NamedTempFile::new_in(dir.path()).map_err(|_| WRITE)?;
+                    .map_err(|_| crate::i18n::gettext(WRITE))?;
+                let tmp =
+                    NamedTempFile::new_in(dir.path()).map_err(|_| crate::i18n::gettext(WRITE))?;
                 Ok((dir, tmp, path))
             })
             .await
-            .map_err(|_| WRITE)??;
+            .map_err(|_| crate::i18n::gettext(WRITE))??;
             let mut count = 0;
             client
                 .encryption()
@@ -128,19 +138,27 @@ pub async fn run(client: &matrix_sdk::Client, job: Job) -> Outcome {
                     true
                 })
                 .await
-                .map_err(|_| WRITE)?;
+                .map_err(|_| crate::i18n::gettext(WRITE))?;
             if count == 0 {
-                return Err("В этом сеансе пока нет ключей комнат для экспорта.");
+                return Err(gettext!(
+                    "В этом сеансе пока нет ключей комнат для экспорта."
+                ));
             }
             tokio::task::spawn_blocking(move || {
                 let _dir = dir;
-                if tmp.as_file().metadata().map_err(|_| WRITE)?.len() > LIMIT {
-                    return Err(INVALID);
+                if tmp
+                    .as_file()
+                    .metadata()
+                    .map_err(|_| crate::i18n::gettext(WRITE))?
+                    .len()
+                    > LIMIT
+                {
+                    return Err(crate::i18n::gettext(INVALID));
                 }
                 publish(tmp, &path)
             })
             .await
-            .map_err(|_| WRITE)??;
+            .map_err(|_| crate::i18n::gettext(WRITE))??;
             Ok(Done::Exported(count))
         }
     }
@@ -246,7 +264,9 @@ impl Dialog {
                 self.path = path;
                 self.error = None;
             } else {
-                self.error = Some("Файл не выбран. Можно указать полный путь вручную.");
+                self.error = Some(gettext!(
+                    "Файл не выбран. Можно указать полный путь вручную."
+                ));
             }
         }
         if !self.export
@@ -258,26 +278,26 @@ impl Dialog {
         let mut close = false;
         let modal = dialogs::sheet(ctx,"key-file",c).show(ctx, |ui| {
             ui.set_width(430.);
-            dialogs::header(ui,9,if self.export{"Экспорт ключей комнат"}else{"Импорт ключей комнат"},c);
-            ui.label(if self.export{"Файл позволит читать историю всех доступных на этом устройстве комнат. Сохраните его в безопасном месте. Задайте отдельную фразу от 12 символов."}else{"Выберите или перетащите файл ключей из Element или TMTX. Введите фразу, заданную при экспорте. Используйте только доверенные файлы своего аккаунта. При активной резервной копии SDK может добавить в неё ключи."});
+            dialogs::header(ui,9,if self.export{gettext!("Экспорт ключей комнат")}else{gettext!("Импорт ключей комнат")},c);
+            ui.label(if self.export{gettext!("Файл позволит читать историю всех доступных на этом устройстве комнат. Сохраните его в безопасном месте. Задайте отдельную фразу от 12 символов.")}else{gettext!("Выберите или перетащите файл ключей из Element или TMTX. Введите фразу, заданную при экспорте. Используйте только доверенные файлы своего аккаунта. При активной резервной копии SDK может добавить в неё ключи.")});
             ui.horizontal(|ui|{
-                ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(315.).margin(egui::Margin::symmetric(10,8)).hint_text("Полный путь к файлу"));
-                if ui.add_enabled(self.picker.is_none(),egui::Button::new("Обзор…")).clicked(){self.choose(ctx.clone());}
+                ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(315.).margin(egui::Margin::symmetric(10,8)).hint_text(gettext!("Полный путь к файлу")));
+                if ui.add_enabled(self.picker.is_none(),egui::Button::new(gettext!("Обзор…"))).clicked(){self.choose(ctx.clone());}
             });
-            signin::input(ui,&mut self.phrase,"Парольная фраза файла",9,Some(&mut self.reveal),c);
+            signin::input(ui,&mut self.phrase,gettext!("Парольная фраза файла"),9,Some(&mut self.reveal),c);
             if self.export{
-                signin::input(ui,&mut self.confirm,"Повторите парольную фразу",9,Some(&mut self.reveal_confirm),c);
-                if !self.confirm.is_empty() && self.confirm!=self.phrase{ui.label("Фразы не совпадают");}
+                signin::input(ui,&mut self.confirm,gettext!("Повторите парольную фразу"),9,Some(&mut self.reveal_confirm),c);
+                if !self.confirm.is_empty() && self.confirm!=self.phrase{ui.label(gettext!("Фразы не совпадают"));}
             }
 
             if let Some(text)=self.error{ui.label(text);}
-            if dialogs::actions(ui,if self.export{"Экспортировать"}else{"Импортировать"},self.valid(),c){
+            if dialogs::actions(ui,if self.export{gettext!("Экспортировать")}else{gettext!("Импортировать")},self.valid(),c){
                     let phrase=std::mem::take(&mut self.phrase);
                     let path=PathBuf::from(&self.path);
                     let job=if self.export{Job::Export(path,phrase)}else{Job::Import(path,phrase)};
                     *busy=session.request(Command::KeyFile(job));
                     close=*busy;
-                    if !close{self.error=Some("Очередь занята. Повторите ввод.");self.confirm=Default::default();self.reveal=false;self.reveal_confirm=false;}
+                    if !close{self.error=Some(gettext!("Очередь занята. Повторите ввод."));self.confirm=Default::default();self.reveal=false;self.reveal_confirm=false;}
                 }
 
         });

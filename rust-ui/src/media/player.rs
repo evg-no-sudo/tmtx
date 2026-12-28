@@ -84,7 +84,7 @@ fn playback(
                 status.position = status.duration;
             }
         } else if start.elapsed() > Duration::from_secs(12) {
-            return Err("Не удалось начать воспроизведение.");
+            return Err(gettext!("Не удалось начать воспроизведение."));
         }
         let frame = if status.ready && !status.paused {
             decoder.frame()?
@@ -137,6 +137,30 @@ fn playback(
 }
 
 impl Gallery {
+    // A preview has no Matrix event ID. Never reuse a timeline player's key.
+    pub fn preview(&mut self, room: &Id, bytes: &[u8]) {
+        if let Some(p) = &self.player
+            && p.key.1.is_empty()
+        {
+            let _ = p.tx.send(Control::Toggle);
+        } else {
+            self.player = Some(Player::start(
+                (room.clone(), String::new()),
+                bytes.to_vec(),
+                false,
+            ));
+        }
+    }
+    pub fn stop_preview(&mut self) {
+        if self.player.as_ref().is_some_and(|p| p.key.1.is_empty()) {
+            self.player = None;
+        }
+    }
+    pub fn preview_position(&self) -> Option<f32> {
+        let p = self.player.as_ref()?;
+        (p.key.1.is_empty() && !p.status.ended && !p.status.paused)
+            .then(|| (p.status.position / p.status.duration.max(0.01)) as f32)
+    }
     pub fn poll_player(
         &mut self,
         ctx: &egui::Context,
@@ -158,7 +182,9 @@ impl Gallery {
         }
         if player.worker.is_finished() {
             let worker = self.player.take().unwrap().worker;
-            if let Err(message) = worker.join().unwrap_or(Err("Воспроизведение остановлено."))
+            if let Err(message) = worker
+                .join()
+                .unwrap_or(Err(gettext!("Воспроизведение остановлено.")))
             {
                 notice.error(message);
             }

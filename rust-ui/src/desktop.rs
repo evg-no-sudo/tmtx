@@ -49,6 +49,11 @@ fn action(a: u8) {
     wake()
 }
 static BADGE: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
+pub fn refresh_language() {
+    if let Some(tx) = BADGE.get() {
+        tx.send_modify(|_| {});
+    }
+}
 pub fn unread(count: u64) {
     if let Some(tx) = BADGE.get() {
         tx.send_if_modified(|old| {
@@ -122,7 +127,7 @@ impl ksni::Tray for Tray {
         if self.0 == 0 {
             "TMTX".into()
         } else {
-            format!("TMTX · Непрочитанные уведомления — {}", self.0)
+            gettext!("TMTX · Непрочитанные уведомления — {0}", self.0)
         }
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
@@ -149,9 +154,9 @@ impl ksni::Tray for Tray {
     }
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         [
-            ("Показать TMTX", SHOW),
-            ("Скрыть в трей", HIDE),
-            ("Завершить работу", QUIT),
+            (gettext!("Показать TMTX"), SHOW),
+            (gettext!("Скрыть в трей"), HIDE),
+            (gettext!("Завершить работу"), QUIT),
         ]
         .into_iter()
         .map(|(label, a)| {
@@ -203,7 +208,7 @@ async fn notify() -> zbus::Result<()> {
                 0u32,
                 "tmtx",
                 "TMTX",
-                "Новое сообщение",
+                gettext!("Новое сообщение"),
                 Vec::<String>::new(),
                 hints,
                 crate::dialogs::NOTICE_TIME.as_millis() as i32,
@@ -218,25 +223,27 @@ fn path() -> Option<std::path::PathBuf> {
 pub fn settings(ui: &mut egui::Ui, colors: appearance::Colors) {
     let mut n = NOTIFY.load(SeqCst);
     let mut c = CLOSE_TO_TRAY.load(SeqCst);
-    let mut changed = settings::switch(ui, &mut n, "Уведомления в фоне", colors);
-    ui.weak("Без текста сообщения на экране.");
+    let mut changed = settings::switch(ui, &mut n, gettext!("Уведомления в фоне"), colors);
+    ui.weak(gettext!("Без текста сообщения на экране."));
     ui.add_space(12.);
     let available = tray_available();
     changed |= ui
         .add_enabled_ui(available, |ui| {
-            settings::switch(ui, &mut c, "При закрытии скрывать в трей", colors)
+            settings::switch(ui, &mut c, gettext!("При закрытии скрывать в трей"), colors)
         })
         .inner;
-    if available && ui.button("Скрыть в трей").clicked() {
+    if available && ui.button(gettext!("Скрыть в трей")).clicked() {
         action(HIDE);
     }
     if !available {
-        ui.small("Трей недоступен. Крестик закроет приложение.");
+        ui.small(gettext!("Трей недоступен. Крестик закроет приложение."));
     } else if c {
-        ui.weak("Для выхода выберите «Завершить работу» в меню значка.");
+        ui.weak(gettext!(
+            "Для выхода выберите «Завершить работу» в меню значка."
+        ));
     }
     if FAILED.load(SeqCst) {
-        ui.small("Служба уведомлений недоступна");
+        ui.small(gettext!("Служба уведомлений недоступна"));
     }
     if changed {
         NOTIFY.store(n, SeqCst);
@@ -251,7 +258,7 @@ pub fn settings(ui: &mut egui::Ui, colors: appearance::Colors) {
                 Ok(())
             };
             if save().is_err() {
-                ui.label("Ошибка сохранения");
+                ui.label(gettext!("Ошибка сохранения"));
             }
         }
     }
@@ -391,6 +398,7 @@ impl eframe::App for Window {
         }
         let a = window_action(a, close, CLOSE_TO_TRAY.load(SeqCst), tray_available());
         if self.quitting || a == QUIT {
+            app.voice = None;
             self.quitting = true;
             HIDDEN.store(false, SeqCst);
             if let Some(session) = app.session.as_mut() {
@@ -405,7 +413,7 @@ impl eframe::App for Window {
                     ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 }
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.centered_and_justified(|ui| ui.label("Завершаем работу…"));
+                    ui.centered_and_justified(|ui| ui.label(gettext!("Завершаем работу…")));
                 });
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             } else {
@@ -417,6 +425,7 @@ impl eframe::App for Window {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         if a == HIDE {
+            app.voice = None;
             HIDDEN.store(true, SeqCst);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -434,6 +443,7 @@ impl eframe::App for Window {
 }
 impl Preview {
     pub(super) fn release_graphics(&mut self) {
+        self.voice = None;
         self.avatars.release_graphics();
         self.media.release_graphics();
         self.paste.release_graphics();

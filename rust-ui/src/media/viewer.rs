@@ -127,7 +127,7 @@ impl Gallery {
                 if tool(
                     ui,
                     pos2(x, top),
-                    "Закрыть  Esc",
+                    gettext!("Закрыть  Esc"),
                     &[&[(-7, -7), (7, 7)], &[(7, -7), (-7, 7)]],
                 ) {
                     close = true;
@@ -136,9 +136,9 @@ impl Gallery {
                     ui,
                     pos2(x - 46., top),
                     if view.full {
-                        "В окно  F11"
+                        gettext!("В окно  F11")
                     } else {
-                        "На весь экран  F11"
+                        gettext!("На весь экран  F11")
                     },
                     &[
                         &[(-8, -3), (-8, -8), (-3, -8)],
@@ -154,7 +154,7 @@ impl Gallery {
                 save = tool(
                     ui,
                     pos2(x - 92., top),
-                    "Сохранить  Ctrl+S",
+                    gettext!("Сохранить  Ctrl+S"),
                     &[
                         &[(0, -9), (0, 3)],
                         &[(-5, -2), (0, 3), (5, -2)],
@@ -164,7 +164,7 @@ impl Gallery {
                 if tool(
                     ui,
                     pos2(x - 138., top),
-                    "Копировать  Ctrl+C",
+                    gettext!("Копировать  Ctrl+C"),
                     &[
                         &[(-4, -4), (8, -4), (8, 8), (-4, 8), (-4, -4)],
                         &[(-8, 4), (-8, -8), (4, -8)],
@@ -184,7 +184,7 @@ impl Gallery {
                         let (day, time) = date_parts(&m.time);
                         (m.sender.as_str(), format!("{}  {}", date_label(day), time))
                     })
-                    .unwrap_or(("Изображение", String::new()));
+                    .unwrap_or((gettext!("Изображение"), String::new()));
                 p.text(
                     meta.min,
                     egui::Align2::LEFT_TOP,
@@ -203,7 +203,7 @@ impl Gallery {
                 if tool(
                     ui,
                     pos2(center.x - 63., bottom),
-                    "Уменьшить",
+                    gettext!("Уменьшить"),
                     &[&[(-7, 0), (7, 0)]],
                 ) || key(K::Minus)
                 {
@@ -212,7 +212,7 @@ impl Gallery {
                 if tool(
                     ui,
                     pos2(center.x + 63., bottom),
-                    "Увеличить",
+                    gettext!("Увеличить"),
                     &[&[(-7, 0), (7, 0)], &[(0, -7), (0, 7)]],
                 ) || key(K::Plus)
                     || key(K::Equals)
@@ -223,7 +223,7 @@ impl Gallery {
                 if ui
                     .interact(reset, ui.id().with("fit"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text("По размеру  0")
+                    .on_hover_text(gettext!("По размеру  0"))
                     .clicked()
                     || key(K::Num0)
                 {
@@ -247,7 +247,7 @@ impl Gallery {
                     ui.painter().text(
                         pos2(meta.left(), bottom),
                         egui::Align2::LEFT_CENTER,
-                        format!("{n} из {total}"),
+                        gettext!("{0} из {1}", n, total),
                         FontId::proportional(14.),
                         DIM,
                     );
@@ -257,7 +257,7 @@ impl Gallery {
                         && (tool(
                             ui,
                             pos2(bounds.left() + 32., center.y),
-                            "Предыдущее фото",
+                            gettext!("Предыдущее фото"),
                             &[&[(3, -8), (-5, 0), (3, 8)]],
                         ) || key(K::ArrowLeft))
                     {
@@ -267,7 +267,7 @@ impl Gallery {
                         && (tool(
                             ui,
                             pos2(x, center.y),
-                            "Следующее фото",
+                            gettext!("Следующее фото"),
                             &[&[(-3, -8), (5, 0), (-3, 8)]],
                         ) || key(K::ArrowRight))
                     {
@@ -302,7 +302,7 @@ impl Gallery {
             if let (Some(m), Some(s)) = (navigate, session) {
                 self.begin(&view.key.0, m, Goal::View, s);
                 if self.request.is_none() {
-                    notice.error("Не удалось загрузить фото");
+                    notice.error(gettext!("Не удалось загрузить фото"));
                 }
             }
             self.viewer = Some(view);

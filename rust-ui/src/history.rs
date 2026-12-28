@@ -65,16 +65,17 @@ impl Room {
         }
         let active = d.running;
         let status = if self.at_start {
-            "Начало истории достигнуто"
+            gettext!("Начало истории достигнуто")
         } else if d.failed {
-            "Загрузка прервана"
+            gettext!("Загрузка прервана")
         } else if active {
-            "Загружаем историю"
+            gettext!("Загружаем историю")
         } else {
-            "Пауза"
+            gettext!("Пауза")
         };
-        let label = format!(
-            "{status} · {} стр. · {} сообщ.",
+        let label = gettext!(
+            "{0} · {1} стр. · {2} сообщ.",
+            status,
             d.pages,
             self.messages.len()
         );
@@ -82,31 +83,80 @@ impl Room {
             if active {
                 ui.spinner();
                 if ui
-                    .button("Пауза")
-                    .on_hover_text("Остановить после текущей страницы")
+                    .button(gettext!("Пауза"))
+                    .on_hover_text(gettext!("Остановить после текущей страницы"))
                     .clicked()
                 {
                     self.pause_download(false)
                 }
             } else if !self.at_start
                 && ui
-                    .add_enabled(!self.loading, egui::Button::new("Продолжить"))
+                    .add_enabled(!self.loading, egui::Button::new(gettext!("Продолжить")))
                     .clicked()
             {
                 self.start_download()
             }
-            if ui.button("К началу").clicked() {
+            if ui.button(gettext!("К началу")).clicked() {
                 ui.memory_mut(|m| m.data.insert_temp("jump".into(), 0usize));
-            }
-            if ui.button("Вниз").clicked() {
-                ui.memory_mut(|m| {
-                    m.data
-                        .insert_temp("jump".into(), self.messages.len().saturating_sub(1))
-                });
             }
             ui.weak(label);
         });
     }
+}
+
+// Paint over the timeline without reserving space or changing measured rows.
+pub(super) fn jump_button(
+    ui: &egui::Ui,
+    bounds: egui::Rect,
+    c: appearance::Colors,
+    enabled: bool,
+) -> bool {
+    use egui::{Color32, Rect, Sense, Stroke, Vec2, vec2};
+    let center = bounds.right_bottom() - vec2(25., 25.);
+    let rect = Rect::from_center_size(center, Vec2::splat(44.));
+    if !bounds.contains_rect(rect) {
+        return false;
+    }
+    let label = gettext!("К последнему сообщению");
+    let response = ui.interact(
+        rect,
+        egui::Id::new("chat-jump-to-latest"),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    let p = ui.painter();
+    let hover = enabled && response.hovered();
+    p.circle_filled(center + vec2(0., 2.), 22., Color32::from_black_alpha(32));
+    p.circle_filled(center, 21., if hover { c.button } else { c.base });
+    p.circle_stroke(center, 21., Stroke::new(1., c.edge));
+    let stroke = Stroke::new(
+        2.,
+        if !enabled {
+            c.dim
+        } else if hover {
+            c.button_text
+        } else {
+            c.accent
+        },
+    );
+    p.line_segment([center - vec2(0., 8.), center + vec2(0., 7.)], stroke);
+    p.line(
+        vec![
+            center - vec2(7., 0.),
+            center + vec2(0., 7.),
+            center + vec2(7., 0.),
+        ],
+        stroke,
+    );
+    enabled
+        && response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(label)
+            .clicked()
 }
 
 // Heights include the day separator and the following space. Keep only the

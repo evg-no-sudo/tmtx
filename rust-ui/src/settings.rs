@@ -8,6 +8,7 @@ pub enum Page {
     #[default]
     Account,
     Look,
+    Language,
     Alerts,
     Search,
     Updates,
@@ -85,14 +86,15 @@ impl Preview {
                 ui.spacing_mut().item_spacing.y = 5.;
                 ui.vertical(|ui| {
                     ui.set_width(186.);
-                    title(ui, "Настройки");
+                    title(ui, gettext!("Настройки"));
                     ui.add_space(12.);
                     for (tab, glyph, label) in [
-                        (Page::Account, 2, "Учётная запись"),
-                        (Page::Look, 6, "Оформление"),
-                        (Page::Alerts, 4, "Уведомления"),
-                        (Page::Search, 7, "Поиск"),
-                        (Page::Updates, 14, "Обновления"),
+                        (Page::Account, 2, gettext!("Учётная запись")),
+                        (Page::Look, 6, gettext!("Оформление")),
+                        (Page::Language, 8, gettext!("Язык")),
+                        (Page::Alerts, 4, gettext!("Уведомления")),
+                        (Page::Search, 7, gettext!("Поиск")),
+                        (Page::Updates, 14, gettext!("Обновления")),
                     ] {
                         if !live && matches!(tab, Page::Account | Page::Search) {
                             continue;
@@ -113,7 +115,7 @@ impl Preview {
                     if ui
                         .add_sized(
                             [184., 36.],
-                            egui::Button::new(RichText::new("Готово").color(c.button_text))
+                            egui::Button::new(RichText::new(gettext!("Готово")).color(c.button_text))
                                 .fill(c.button)
                                 .corner_radius(11),
                         )
@@ -130,29 +132,36 @@ impl Preview {
                     ui.set_width(390.);
                     ui.spacing_mut().item_spacing.y = 7.;
                     match self.preferences_page {
+                        Page::Language => {
+                            title(ui,gettext!("Язык"));
+                            ui.add_space(10.);
+                            self.language_picker(ui,false);
+                            ui.separator();
+                            self.media.speech_settings(ui,&mut self.notice);
+                        }
                         Page::Look => self.look(ui, c),
                         Page::Alerts => {
-                            title(ui, "Уведомления и трей");
+                            title(ui, gettext!("Уведомления и трей"));
                             ui.add_space(10.);
                             desktop::settings(ui, c);
                             if let Some(session) = &self.session && !self.me.is_empty() {
                                 ui.separator();
-                                if switch(ui, &mut self.share_reads, "Делиться отметками прочтения", c)
+                                if switch(ui, &mut self.share_reads, gettext!("Делиться отметками прочтения"), c)
                                     && !session.request(Command::ShareReads(self.share_reads))
                                 {
-                                    self.notice.error("Очередь занята. Настройка прочтений действует только в этом сеансе.");
+                                    self.notice.error(gettext!("Очередь занята. Настройка прочтений действует только в этом сеансе."));
                                 }
-                                ui.weak("Участники чата увидят, до какого сообщения вы прочитали переписку.");
+                                ui.weak(gettext!("Участники чата увидят, до какого сообщения вы прочитали переписку."));
                             }
                         }
                         Page::Updates => {
-                            title(ui, "Обновления");
+                            title(ui, gettext!("Обновления"));
                             ui.add_space(12.);
                             ui.horizontal(|ui| {
                                 ui.image((appearance::texture(ctx, true).id(), vec2(46., 46.)));
                                 ui.vertical(|ui| {
                                     ui.strong("TMTX");
-                                    ui.weak("Канал предварительных выпусков");
+                                    ui.weak(gettext!("Канал предварительных выпусков"));
                                 });
                             });
                             ui.separator();
@@ -173,7 +182,7 @@ impl Preview {
     }
 
     fn account_settings(&mut self, ui: &mut Ui, c: Colors) {
-        title(ui, "Профиль");
+        title(ui, gettext!("Профиль"));
         ui.add_space(5.);
         if !self.me.is_empty() {
             ui.horizontal(|ui| {
@@ -196,15 +205,15 @@ impl Preview {
                             .truncate(),
                     )
                     .on_hover_text(&self.me);
-                    ui.weak(format!("Устройство · {}", self.device_id));
+                    ui.weak(gettext!("Устройство · {0}", self.device_id));
                 });
             });
             ui.separator();
-            ui.colored_label(c.accent, "Безопасность и ключи");
+            ui.colored_label(c.accent, gettext!("Безопасность и ключи"));
             if ui
                 .add_enabled_ui(
                     self.online && self.verification.is_none() && !self.stopping,
-                    |ui| row(ui, 11, "Проверить устройство", false, c),
+                    |ui| row(ui, 11, gettext!("Проверить устройство"), false, c),
                 )
                 .inner
             {
@@ -212,7 +221,7 @@ impl Preview {
             }
             if ui
                 .add_enabled_ui(self.online && !self.unlocking && !self.stopping, |ui| {
-                    row(ui, 9, "Восстановить", false, c)
+                    row(ui, 9, gettext!("Восстановить"), false, c)
                 })
                 .inner
             {
@@ -220,8 +229,10 @@ impl Preview {
                 self.recovery_open = true;
             }
             ui.horizontal(|ui| {
-                for (export, title) in [(false, "Импорт ключей"), (true, "Экспорт ключей")]
-                {
+                for (export, title) in [
+                    (false, gettext!("Импорт ключей")),
+                    (true, gettext!("Экспорт ключей")),
+                ] {
                     if ui
                         .add_enabled(
                             !self.stopping && !self.key_busy && !self.unlocking,
@@ -240,7 +251,7 @@ impl Preview {
         if ui
             .add_enabled(
                 !self.stopping,
-                egui::Button::new(RichText::new("Выйти").color(c.warning)).frame(false),
+                egui::Button::new(RichText::new(gettext!("Выйти")).color(c.warning)).frame(false),
             )
             .clicked()
         {
@@ -249,16 +260,16 @@ impl Preview {
     }
 
     fn search_settings(&mut self, ui: &mut Ui, c: Colors) {
-        title(ui, "Поиск по сообщениям");
+        title(ui, gettext!("Поиск по сообщениям"));
         ui.add_space(12.);
         let Some(session) = &self.session else { return };
         let mut auto = self.auto_index;
-        if switch(ui, &mut auto, "Индексировать историю в фоне", c)
+        if switch(ui, &mut auto, gettext!("Индексировать историю в фоне"), c)
             && session.request(Command::AutoIndex(auto))
         {
             self.auto_index = auto;
         }
-        ui.weak("Индекс зашифрован и хранится на этом устройстве.");
+        ui.weak(gettext!("Индекс зашифрован и хранится на этом устройстве."));
         if !self.index_status.is_empty() {
             ui.add_space(5.);
             ui.label(&self.index_status);
@@ -266,15 +277,15 @@ impl Preview {
         ui.add_space(12.);
         ui.separator();
         if self.confirm_clear {
-            ui.label(
-                "Очистить индекс и остановить фоновую индексацию? Переписка останется в чатах.",
-            );
+            ui.label(gettext!(
+                "Очистить индекс и остановить фоновую индексацию? Переписка останется в чатах."
+            ));
             ui.horizontal(|ui| {
-                if ui.button("Отмена").clicked() {
+                if ui.button(gettext!("Отмена")).clicked() {
                     self.confirm_clear = false;
                 }
                 if ui
-                    .button(RichText::new("Очистить").color(c.warning))
+                    .button(RichText::new(gettext!("Очистить")).color(c.warning))
                     .clicked()
                     && session.request(Command::ClearIndex)
                 {
@@ -283,16 +294,18 @@ impl Preview {
                     self.confirm_clear = false;
                 }
             });
-        } else if ui.button("Очистить поисковый индекс").clicked() {
+        } else if ui.button(gettext!("Очистить поисковый индекс")).clicked()
+        {
             self.confirm_clear = true;
         }
     }
 
     fn look(&mut self, ui: &mut Ui, c: Colors) {
-        title(ui, "Оформление");
+        title(ui, gettext!("Оформление"));
         let p = &mut self.appearance;
         ui.horizontal(|ui| {
-            for (dark, label) in [(false, "Светлая"), (true, "Тёмная")] {
+            for (dark, label) in [(false, gettext!("Светлая")), (true, gettext!("Тёмная"))]
+            {
                 if ui
                     .add_sized(
                         [184., 34.],
@@ -307,8 +320,16 @@ impl Preview {
             }
         });
         for group in [
-            [(0, "Лагуна"), (1, "Аврора"), (2, "Графит")],
-            [(3, "Океан"), (4, "Сакура"), (5, "Лес")],
+            [
+                (0, gettext!("Лагуна")),
+                (1, gettext!("Аврора")),
+                (2, gettext!("Графит")),
+            ],
+            [
+                (3, gettext!("Океан")),
+                (4, gettext!("Сакура")),
+                (5, gettext!("Лес")),
+            ],
         ] {
             ui.horizontal(|ui| {
                 for (palette, label) in group {
@@ -344,21 +365,34 @@ impl Preview {
             });
         }
         ui.horizontal(|ui| {
-            ui.label("Насыщенность");
+            ui.label(gettext!("Насыщенность"));
             ui.add(
                 egui::Slider::new(&mut p.intensity, 0..=4)
                     .show_value(false)
                     .step_by(1.),
             );
-            ui.label(["Мягкая", "Лёгкая", "Обычная", "Яркая", "Глубокая"][p.intensity as usize]);
+            ui.label(
+                [
+                    gettext!("Мягкая"),
+                    gettext!("Лёгкая"),
+                    gettext!("Обычная"),
+                    gettext!("Яркая"),
+                    gettext!("Глубокая"),
+                ][p.intensity as usize],
+            );
         });
-        switch(ui, &mut p.gradient, "Градиент фона", c);
-        switch(ui, &mut p.pattern, "Узор в чате", c);
-        switch(ui, &mut p.compact, "Только значки в боковой панели", c);
+        switch(ui, &mut p.gradient, gettext!("Градиент фона"), c);
+        switch(ui, &mut p.pattern, gettext!("Узор в чате"), c);
+        switch(
+            ui,
+            &mut p.compact,
+            gettext!("Только значки в боковой панели"),
+            c,
+        );
         if self.save_failed {
-            ui.colored_label(c.warning, "Не удалось сохранить настройки.");
+            ui.colored_label(c.warning, gettext!("Не удалось сохранить настройки."));
         }
-        if ui.link("Сбросить оформление").clicked() {
+        if ui.link(gettext!("Сбросить оформление")).clicked() {
             *p = Default::default();
         }
     }
@@ -376,7 +410,7 @@ impl Preview {
             .is_some_and(|s| s.request(Command::Verify))
         {
             self.notice
-                .error("Очередь запросов занята. Повторите попытку.");
+                .error(gettext!("Очередь запросов занята. Повторите попытку."));
         }
     }
 }

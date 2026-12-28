@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Narrow binding to system libmpv. The handle, software renderer and anonymous
 //! file live on a single playback thread. No callbacks into Rust or the UI.
+use crate::media::input::{container, memory_file};
 use std::{
     ffi::{CStr, CString, c_char, c_void},
     fs::File,
-    io::Write,
-    os::fd::{AsRawFd, FromRawFd},
+    os::fd::AsRawFd,
     sync::OnceLock,
 };
 
@@ -64,22 +64,6 @@ api! {
     mpv_terminate_destroy: unsafe extern "C" fn(Ptr),
 }
 
-// Never let a playlist or reference supplied by a sender become a URL or
-// filesystem request. Select the local demuxer from the bytes, not the name.
-fn container(data: &[u8]) -> Option<&'static CStr> {
-    match data {
-        d if d.starts_with(b"RIFF") && d.get(8..12) == Some(b"WAVE") => Some(c"wav"),
-        d if d.starts_with(b"OggS") => Some(c"ogg"),
-        d if d.starts_with(b"fLaC") => Some(c"flac"),
-        d if d.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) => Some(c"matroska"),
-        d if d.get(4..8) == Some(b"ftyp") => Some(c"mov"),
-        [0xff, b, ..] if b & 0xf6 == 0xf0 => Some(c"aac"),
-        [0xff, b, ..] if b & 0xe0 == 0xe0 => Some(c"mp3"),
-        d if d.starts_with(b"ID3") => Some(c"mp3"),
-        _ => None,
-    }
-}
-
 pub(super) struct Decoder {
     api: &'static Api,
     handle: Ptr,
@@ -92,35 +76,32 @@ pub(super) struct Decoder {
     _input: File,
 }
 
-const ERROR: &str = "Не удалось открыть запись. Проверьте формат и устройство звука.";
+const ERROR: &str =
+    gettext_noop!("Не удалось открыть запись. Проверьте формат и устройство звука.");
 type Result<T> = std::result::Result<T, &'static str>;
 fn check(value: i32) -> Result<()> {
-    (value >= 0).then_some(()).ok_or(ERROR)
+    (value >= 0)
+        .then_some(())
+        .ok_or(crate::i18n::gettext(ERROR))
 }
 
 impl Decoder {
     pub fn open(data: &[u8], video: bool) -> Result<Self> {
-        let format =
-            container(data).ok_or("Формат записи не поддерживается. Можно сохранить файл.")?;
+        let format = container(data).ok_or(gettext!(
+            "Формат записи не поддерживается. Можно сохранить файл."
+        ))?;
         static API: OnceLock<Option<Api>> = OnceLock::new();
-        let api = API
-            .get_or_init(Api::load)
-            .as_ref()
-            .ok_or("Не удалось загрузить системную библиотеку libmpv.")?;
-        // SAFETY: memfd_create returns a new owned fd or -1. No pathname on disk.
-        let fd = unsafe { libc::memfd_create(c"tmtx-media".as_ptr(), libc::MFD_CLOEXEC) };
-        if fd < 0 {
-            return Err(ERROR);
-        }
-        let mut input = unsafe { File::from_raw_fd(fd) };
-        input.write_all(data).map_err(|_| ERROR)?;
+        let api = API.get_or_init(Api::load).as_ref().ok_or(gettext!(
+            "Не удалось загрузить системную библиотеку libmpv."
+        ))?;
+        let input = memory_file(data).map_err(|_| crate::i18n::gettext(ERROR))?;
         let path = CString::new(format!("/proc/self/fd/{}", input.as_raw_fd())).unwrap();
         // SAFETY: all options and the command are synchronous. Buffers and
         // NUL-terminated strings stay valid until each call returns.
         unsafe {
             let handle = (api.mpv_create)();
             if handle.is_null() {
-                return Err(ERROR);
+                return Err(crate::i18n::gettext(ERROR));
             }
             let decoder = Self {
                 api,
@@ -189,14 +170,14 @@ impl Decoder {
             let id = unsafe { *(self.api.mpv_wait_event)(self.handle, 0.) };
             match id {
                 0 => return Ok(()),
-                1 | 7 => return Err(ERROR), // shutdown or unexpected end (keep-open)
-                8 => *ready = true,         // file loaded
+                1 | 7 => return Err(crate::i18n::gettext(ERROR)), // shutdown or unexpected end (keep-open)
+                8 => *ready = true,                               // file loaded
                 _ => (),
             }
         }
     }
     pub fn set(&self, name: &CStr, value: &str) -> Result<()> {
-        let value = CString::new(value).map_err(|_| ERROR)?;
+        let value = CString::new(value).map_err(|_| crate::i18n::gettext(ERROR))?;
         check(unsafe {
             (self.api.mpv_set_property_string)(self.handle, name.as_ptr(), value.as_ptr())
         })
@@ -268,17 +249,5 @@ impl Drop for Decoder {
             }
             (self.api.mpv_terminate_destroy)(self.handle);
         }
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn only_known_media_containers() {
-        assert_eq!(container(b"RIFF....WAVE"), Some(c"wav"));
-        assert_eq!(container(b"....ftyp"), Some(c"mov"));
-        assert_eq!(container(b"\x1a\x45\xdf\xa3"), Some(c"matroska"));
-        assert_eq!(container(b"#EXTM3U\nhttps://example.org/a"), None);
-        assert_eq!(container(b"file:///tmp/file.mp3"), None);
     }
 }

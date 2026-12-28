@@ -78,6 +78,11 @@ impl Screen {
         }
         self.settle();
     }
+    fn jump_button(&self) -> Option<Rect> {
+        self.ctx
+            .read_response(egui::Id::new("chat-jump-to-latest"))
+            .map(|r| r.rect)
+    }
     fn left(&mut self, label: &str) {
         self.click(self.find(label).center(), PointerButton::Primary);
     }
@@ -751,6 +756,41 @@ fn connecting_does_not_overlay_device_controls_on_logout() {
 }
 
 #[test]
+fn attachment_button_opens_a_menu_without_reading_or_sending() {
+    for width in [720., 1200.] {
+        let mut s = Screen::new(width, 480.);
+        let (session, mut commands) = Session::fixture();
+        s.app.session = Some(session);
+        s.app.online = true;
+        s.app.rooms[0].draft = "черновик".into();
+        s.settle();
+        let button = s.find("+");
+        s.left("+");
+        for label in ["Фото или видео", "Файл", "Вставить из буфера обмена"]
+        {
+            let item = s.find(label);
+            assert!(s.bounds.contains_rect(item) && item.bottom() < button.top());
+        }
+        assert!(!s.app.paste.busy());
+        s.frame(vec![Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]);
+        s.settle();
+        assert!(
+            !s.text
+                .iter()
+                .any(|(t, _)| t == "Фото или видео" || t == "Отправить вложения")
+        );
+        assert!(commands.try_recv().is_err());
+        assert_eq!(s.app.rooms[0].draft, "черновик");
+    }
+}
+
+#[test]
 fn attachments_require_explicit_confirmation_and_keep_the_draft() {
     let mut s = Screen::new(720., 480.);
     let (session, mut commands) = Session::fixture();
@@ -766,9 +806,11 @@ fn attachments_require_explicit_confirmation_and_keep_the_draft() {
             s.app.apply(Update::Online(true));
             s.app.apply(Update::Online(false));
         }
-        s.app
-            .paste
-            .start(&s.ctx, id.clone(), Some(vec![path.clone()]), None);
+        s.app.paste.start(
+            &s.ctx,
+            id.clone(),
+            paste::Source::Dropped(vec![path.clone()]),
+        );
         for _ in 0..50 {
             s.settle();
             if s.text.iter().any(|(t, _)| t == "Отправить вложения") {
@@ -1335,6 +1377,75 @@ fn room_key_dialog_requires_confirmation_and_clears_after_cancel() {
 }
 
 #[test]
+fn reaction_chips_share_the_last_row_with_the_timestamp() {
+    for (width, dark) in [(720., true), (1250., false)] {
+        let mut s = Screen::new(width, 890.);
+        let (session, _rx) = Session::fixture();
+        s.app.session = Some(session);
+        s.app.online = true;
+        s.app.appearance.dark = dark;
+        let c = s.app.appearance.colors();
+        let room = &mut s.app.rooms[0];
+        room.direct = false;
+        room.messages[0].body = "Собираемся завтра у главного входа в парк.".into();
+        room.messages[1].body = "Да".into();
+        room.reactions.insert(
+            "$laugh".into(),
+            ("$demo0".into(), "😂".into(), s.app.me.clone()),
+        );
+        for (i, key) in [
+            "👍", "🔥", "😄", "🎉", "👏", "💯", "🙏", "🚀", "🎯", "🤝", "🤔", "🙃",
+        ]
+        .iter()
+        .enumerate()
+        {
+            room.reactions.insert(
+                format!("$r{i}"),
+                ("$demo1".into(), key.to_string(), "Анна".into()),
+            );
+        }
+        s.settle();
+        for (time, fill, n) in [("10:38", c.received, 1), ("10:39", c.sent, 12)] {
+            let stamp = s.find(time);
+            let bubble = s
+                .boxes
+                .iter()
+                .find(|(col, rect)| *col == fill && rect.contains(stamp.center()))
+                .unwrap()
+                .1;
+            let chips: Vec<_> = s
+                .text
+                .iter()
+                .filter(|(t, r)| t == "1" && bubble.contains(r.center()))
+                .map(|(_, r)| {
+                    s.boxes
+                        .iter()
+                        .filter(|(_, b)| {
+                            b.contains(r.center()) && bubble.contains_rect(*b) && *b != bubble
+                        })
+                        .min_by(|a, b| a.1.width().total_cmp(&b.1.width()))
+                        .expect("reaction count has a separate background")
+                        .1
+                })
+                .collect();
+            assert_eq!(chips.len(), n);
+            let last = chips.last().unwrap();
+            assert!((last.center().y - stamp.center().y).abs() < 3.);
+            assert!(last.right() + 6. <= stamp.left());
+            assert!(bubble.bottom() - last.bottom() <= 11.);
+            for (i, chip) in chips.iter().enumerate() {
+                assert!(chips[..i].iter().all(|other| !chip.intersects(*other)));
+            }
+            if n > 1 {
+                assert!(last.top() > chips[0].bottom());
+            }
+        }
+        s.left("10:38");
+        s.find("Ответить");
+    }
+}
+
+#[test]
 fn bubbles_fit_the_contents_and_keep_timestamps_inside() {
     for dark in [false, true] {
         for width in [720., 1250., 1900.] {
@@ -1349,6 +1460,7 @@ fn bubbles_fit_the_contents_and_keep_timestamps_inside() {
                 .insert("$r".into(), ("$demo1".into(), "👍".into(), "Анна".into()));
             room.messages[2].body = "Файл · план.pdf".into();
             room.messages[2].media = Some(Box::new(network::Media {
+                waveform: Vec::new(),
                 poster: None,
                 name: "план.pdf".into(),
                 kind: crate::network::MediaKind::File,
@@ -1394,6 +1506,7 @@ fn portrait_thumbnail_has_no_empty_wing_and_preserves_captions() {
         let room = &mut s.app.rooms[0];
         let msg = &mut room.messages[1];
         msg.media = Some(Box::new(network::Media {
+            waveform: Vec::new(),
             poster: None,
             source: matrix_sdk::ruma::events::room::MediaSource::Plain(
                 "mxc://example.org/demo".into(),
@@ -1746,7 +1859,8 @@ fn full_download_continues_through_empty_pages_and_preserves_position() {
     assert!((after - y).abs() < 2., "before {y}, after {after}");
     s.left("К началу");
     s.find("Строка 9900");
-    s.left("Вниз");
+    let button = s.jump_button().unwrap();
+    s.click(button.center(), PointerButton::Primary);
     s.find("Строка 19999");
 }
 
@@ -1812,6 +1926,7 @@ fn photo_gallery_zoom_save_and_close_while_switching() {
         let id = r.id.clone().unwrap();
         for m in &mut r.messages {
             m.media = Some(Box::new(network::Media {
+                waveform: Vec::new(),
                 poster: None,
                 name: "test.png".into(),
                 kind: crate::network::MediaKind::Image,
@@ -2174,6 +2289,7 @@ fn media_players_keep_captions_and_do_not_duplicate_names() {
                 s.app.appearance.dark = dark;
                 let msg = &mut s.app.rooms[0].messages[2];
                 msg.media = Some(Box::new(network::Media {
+                    waveform: Vec::new(),
                     poster: None,
                     name: "clip".into(),
                     kind,
@@ -2525,6 +2641,7 @@ fn queued_media_can_be_cancelled_before_any_remote_event_exists() {
     msg.id = "file-txn".into();
     msg.body = "Видео · clip.webm".into();
     msg.media = Some(Box::new(network::Media {
+        waveform: Vec::new(),
         poster: None,
         name: "clip.webm".into(),
         kind: network::MediaKind::Video,
@@ -2547,4 +2664,150 @@ fn queued_media_can_be_cancelled_before_any_remote_event_exists() {
     let r = &s.app.rooms[0];
     assert!(r.outbox.is_empty() && r.upload_progress.is_empty());
     assert_eq!(r.readable_tail(), Some("$demo2"));
+}
+
+#[test]
+fn wayland_empty_preedit_allows_return_but_composition_owns_it() {
+    use egui::{ImeEvent::*, Key};
+    let mut s = Screen::new(1000., 700.);
+    let (session, mut rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.backup_ready = true;
+    s.settle();
+    s.left("Сообщение");
+    let enter = |pressed, modifiers| Event::Key {
+        key: Key::Enter,
+        physical_key: Some(Key::Enter),
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    let press = || enter(true, Modifiers::NONE);
+    let release = || enter(false, Modifiers::NONE);
+    s.frame(vec![
+        Event::Text("Привет".into()),
+        Event::Ime(Disabled),
+        press(),
+        release(),
+    ]);
+    assert!(matches!(rx.try_recv(), Ok(Command::Send(_,msg)) if &*msg.body=="Привет"));
+    s.frame(vec![
+        Event::Text("First".into()),
+        Event::Ime(Disabled),
+        enter(true, Modifiers::SHIFT),
+        release(),
+    ]);
+    assert_eq!(s.app.rooms[0].draft, "First\n");
+    s.frame(vec![Event::Ime(Enabled), Event::Ime(Preedit("ni".into()))]);
+    s.frame(vec![press(), release()]);
+    assert!(rx.try_recv().is_err());
+    s.frame(vec![
+        Event::Ime(Commit("你".into())),
+        Event::Ime(Disabled),
+        press(),
+        release(),
+    ]);
+    assert!(rx.try_recv().is_err());
+    s.frame(vec![
+        press(),
+        Event::Ime(Preedit(String::new())),
+        Event::Ime(Disabled),
+        release(),
+    ]);
+    assert!(matches!(rx.try_recv(), Ok(Command::Send(_,msg)) if msg.body.ends_with("你")));
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn language_picker_on_login_and_in_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Screen::new(720., 480.);
+    s.app = Preview {
+        config: Some(dir.path().join("appearance")),
+        user: "sample".into(),
+        ..Default::default()
+    };
+    s.settle();
+    s.left("Русский");
+    s.left("English");
+    s.find("Sign in to TMTX");
+    assert_eq!(s.app.user, "sample");
+    s.left("Settings");
+    s.left("Language");
+    for (name, title, code) in [
+        ("Deutsch", "Sprache", "de"),
+        ("Español", "Idioma", "es"),
+        ("Français", "Langue", "fr"),
+        ("Русский", "Язык", "ru"),
+    ] {
+        s.left(name);
+        s.find(title);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("language"))
+                .unwrap()
+                .trim(),
+            code
+        );
+    }
+    s.left("Готово");
+    s.find("Вход в TMTX");
+}
+
+#[test]
+fn jump_to_latest_is_a_floating_control_and_preserves_drafts() {
+    for count in [30, 500] {
+        let mut s = Screen::new(840., 600.);
+        assert!(s.jump_button().is_none());
+        let room = &mut s.app.rooms[0];
+        let sample = room.messages[0].clone();
+        room.messages = (0..count)
+            .map(|i| Message {
+                id: format!("$row{i}"),
+                body: format!("Реплика {i}").into(),
+                ..sample.clone()
+            })
+            .collect();
+        room.draft = "Черновик".into();
+        s.settle();
+        assert!(s.jump_button().is_none());
+        s.frame(vec![
+            Event::PointerMoved(pos2(635., 280.)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., 286.),
+                modifiers: Modifiers::NONE,
+            },
+        ]);
+        for _ in 0..30 {
+            s.frame(vec![]);
+        }
+        let button = s.jump_button().unwrap();
+        assert!(
+            button.right() < s.bounds.right() - 16. && button.bottom() < s.find("Черновик").top()
+        );
+        s.click(button.center(), PointerButton::Primary);
+        for _ in 0..30 {
+            s.frame(vec![]);
+        }
+        assert!(s.jump_button().is_none(), "{count}");
+        assert!(
+            s.bounds
+                .contains_rect(s.find(&format!("Реплика {}", count - 1)))
+        );
+        assert_eq!(s.app.rooms[0].draft, "Черновик");
+    }
+}
+#[test]
+fn jump_from_history_returns_to_the_live_tail() {
+    let mut s = Screen::new(900., 620.);
+    let r = &mut s.app.rooms[0];
+    r.draft = "черновик".into();
+    r.archive = Some(Default::default());
+    s.settle();
+    let button = s.jump_button().unwrap();
+    s.click(button.center(), PointerButton::Primary);
+    assert!(s.app.rooms[0].archive.is_none());
+    assert!(s.jump_button().is_none());
+    assert_eq!(s.app.rooms[0].draft, "черновик");
 }

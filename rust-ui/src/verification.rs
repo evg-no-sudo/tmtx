@@ -75,10 +75,10 @@ pub fn listen(client: &Client) -> (mpsc::Sender<Start>, mpsc::Receiver<Start>) {
     (tx, rx)
 }
 
-const FAILED: &str = "Проверка не завершена. Повторите запрос.";
-pub const CANCELLED: &str = "Проверка отменена.";
-const EXPIRED: &str = "Время проверки истекло.";
-pub const SUCCESS: &str = "Проверка устройства завершена.";
+const FAILED: &str = gettext_noop!("Проверка не завершена. Повторите запрос.");
+pub const CANCELLED: &str = gettext_noop!("Проверка отменена.");
+const EXPIRED: &str = gettext_noop!("Время проверки истекло.");
+pub const SUCCESS: &str = gettext_noop!("Проверка устройства завершена.");
 
 async fn outgoing(client: &Client) -> Option<VerificationRequest> {
     let identity = client
@@ -109,9 +109,9 @@ pub async fn serve(client: &Client, mut rx: mpsc::Receiver<Start>, post: &impl F
                     _=&mut cancel=>{finish(CANCELLED);continue;}
                 };
                 let Ok(Some(r)) = result else {
-                    finish(
-                        "Не удалось отправить запрос. Проверьте сеть и наличие доверенного устройства.",
-                    );
+                    finish(gettext!(
+                        "Не удалось отправить запрос. Проверьте сеть и наличие доверенного устройства."
+                    ));
                     continue;
                 };
                 r
@@ -135,13 +135,13 @@ pub async fn serve(client: &Client, mut rx: mpsc::Receiver<Start>, post: &impl F
             || req.other_user_id() != me
             || req.is_passive()
         {
-            finish(FAILED);
+            finish(crate::i18n::gettext(FAILED));
             continue;
         }
         let status = match timeout(Duration::from_secs(300), drive(&req, post)).await {
             Ok(Ok(())) => SUCCESS,
             Ok(Err(reason)) => reason,
-            Err(_) => EXPIRED,
+            Err(_) => crate::i18n::gettext(EXPIRED),
         };
         if status != SUCCESS && !req.is_done() && !req.is_cancelled() && !req.is_passive() {
             let _ = timeout(Duration::from_secs(6), req.cancel()).await;
@@ -166,30 +166,30 @@ async fn drive(req: &VerificationRequest, post: &impl Fn(Update)) -> Result<(), 
                     Ok(Answer::Accept) if !accepted && matches!(req.state(),State::Requested{..})=>{
                         accepted=true;
                         answer=prompt(post,Stage::Waiting);
-                        req.accept_with_methods(vec![VerificationMethod::SasV1]).await.map_err(|_|FAILED)?;
+                        req.accept_with_methods(vec![VerificationMethod::SasV1]).await.map_err(|_|crate::i18n::gettext(FAILED))?;
                     }
                     _=>return Err(CANCELLED)
                 }
             }
             change=changes.next()=>{
                 if req.is_passive(){return Err(CANCELLED)}
-                match change.ok_or(FAILED)?{
+                match change.ok_or(crate::i18n::gettext(FAILED))?{
                     State::Created{..}=>(),
                     State::Requested{other_device_data,..} if !accepted=>{
                         answer=prompt(post,Stage::Invite(other_device_data.device_id().to_string()));
                     }
                     State::Ready{their_methods,..} if accepted=>{
-                        if !their_methods.contains(&VerificationMethod::SasV1){return Err("Устройство не поддерживает проверку по эмодзи.")}
+                        if !their_methods.contains(&VerificationMethod::SasV1){return Err(gettext!("Устройство не поддерживает проверку по эмодзи."))}
                         if req.we_started() && !started{
                             started=true;
-                            req.start_sas().await.map_err(|_|FAILED)?;
+                            req.start_sas().await.map_err(|_|crate::i18n::gettext(FAILED))?;
                         }
                     }
                     State::Transitioned{verification:Verification::SasV1(sas)} if accepted && sas.is_self_verification()=>{
                         return compare(req,sas,answer,post).await;
                     }
                     State::Cancelled(_)=>return Err(CANCELLED),
-                    _=>return Err(FAILED)
+                    _=>return Err(crate::i18n::gettext(FAILED))
                 }
             }
         }
@@ -203,7 +203,9 @@ async fn compare(
     post: &impl Fn(Update),
 ) -> Result<(), &'static str> {
     if !sas.we_started() {
-        sas.accept().await.map_err(|_| FAILED)?;
+        sas.accept()
+            .await
+            .map_err(|_| crate::i18n::gettext(FAILED))?;
     }
     let stream = sas.changes();
     let mut states = futures_util::stream::iter([sas.state()]).chain(stream);
@@ -211,27 +213,27 @@ async fn compare(
     let mut confirmed = false;
     loop {
         tokio::select! {
-            state=states.next()=>match state.ok_or(FAILED)?{
+            state=states.next()=>match state.ok_or(crate::i18n::gettext(FAILED))?{
                 SasState::KeysExchanged{..} if !shown=>{
-                    let symbols=sas.emoji().ok_or("Устройство не согласовало эмодзи.")?.map(|e|(e.symbol,label(e.description)));
+                    let symbols=sas.emoji().ok_or(gettext!("Устройство не согласовало эмодзи."))?.map(|e|(e.symbol,label(e.description)));
                     shown=true;
                     answer=prompt(post,Stage::Compare(sas.other_device().device_id().to_string(),symbols));
                 }
                 SasState::Cancelled(_)=>return Err(CANCELLED),
                 SasState::Done{..} if confirmed && sas.is_done()=>return Ok(()),
-                SasState::Done{..}=>return Err(FAILED),
+                SasState::Done{..}=>return Err(crate::i18n::gettext(FAILED)),
                 _=>()
             },
             action=&mut answer=>{
                 match action{
                     Ok(Answer::Match) if shown && !confirmed && matches!(sas.state(),SasState::KeysExchanged{..}) && !req.is_passive() && !req.is_cancelled()=>{
                         answer=prompt(post,Stage::Confirmed);
-                        sas.confirm().await.map_err(|_|FAILED)?;
+                        sas.confirm().await.map_err(|_|crate::i18n::gettext(FAILED))?;
                         confirmed=true;
                     }
                     Ok(Answer::Mismatch)=>{
                         let _=sas.mismatch().await;
-                        return Err("Эмодзи не совпали. Проверка отклонена.");
+                        return Err(gettext!("Эмодзи не совпали. Проверка отклонена."));
                     }
                     _=>{let _=sas.cancel().await;return Err(CANCELLED)}
                 }
@@ -242,70 +244,70 @@ async fn compare(
 
 fn label(name: &'static str) -> &'static str {
     match name {
-        "Dog" => "Собака",
-        "Cat" => "Кошка",
-        "Lion" => "Лев",
-        "Horse" => "Лошадь",
-        "Unicorn" => "Единорог",
-        "Pig" => "Свинья",
-        "Elephant" => "Слон",
-        "Rabbit" => "Кролик",
-        "Panda" => "Панда",
-        "Rooster" => "Петух",
-        "Penguin" => "Пингвин",
-        "Turtle" => "Черепаха",
-        "Fish" => "Рыба",
-        "Octopus" => "Осьминог",
-        "Butterfly" => "Бабочка",
-        "Flower" => "Цветок",
-        "Tree" => "Дерево",
-        "Cactus" => "Кактус",
-        "Mushroom" => "Гриб",
-        "Globe" => "Земля",
-        "Moon" => "Луна",
-        "Cloud" => "Облако",
-        "Fire" => "Огонь",
-        "Banana" => "Банан",
-        "Apple" => "Яблоко",
-        "Strawberry" => "Клубника",
-        "Corn" => "Кукуруза",
-        "Pizza" => "Пицца",
-        "Cake" => "Торт",
-        "Heart" => "Сердце",
-        "Smiley" => "Улыбка",
-        "Robot" => "Робот",
-        "Hat" => "Шляпа",
-        "Glasses" => "Очки",
-        "Spanner" => "Гаечный ключ",
-        "Santa" => "Дед Мороз",
-        "Thumbs Up" => "Палец вверх",
-        "Umbrella" => "Зонт",
-        "Hourglass" => "Песочные часы",
-        "Clock" => "Часы",
-        "Gift" => "Подарок",
-        "Light Bulb" => "Лампочка",
-        "Book" => "Книга",
-        "Pencil" => "Карандаш",
-        "Paperclip" => "Скрепка",
-        "Scissors" => "Ножницы",
-        "Lock" => "Замок",
-        "Key" => "Ключ",
-        "Hammer" => "Молоток",
-        "Telephone" => "Телефон",
-        "Flag" => "Флаг",
-        "Train" => "Поезд",
-        "Bicycle" => "Велосипед",
-        "Aeroplane" => "Самолёт",
-        "Rocket" => "Ракета",
-        "Trophy" => "Кубок",
-        "Ball" => "Мяч",
-        "Guitar" => "Гитара",
-        "Trumpet" => "Труба",
-        "Bell" => "Колокол",
-        "Anchor" => "Якорь",
-        "Headphones" => "Наушники",
-        "Folder" => "Папка",
-        "Pin" => "Кнопка",
+        "Dog" => gettext!("Собака"),
+        "Cat" => gettext!("Кошка"),
+        "Lion" => gettext!("Лев"),
+        "Horse" => gettext!("Лошадь"),
+        "Unicorn" => gettext!("Единорог"),
+        "Pig" => gettext!("Свинья"),
+        "Elephant" => gettext!("Слон"),
+        "Rabbit" => gettext!("Кролик"),
+        "Panda" => gettext!("Панда"),
+        "Rooster" => gettext!("Петух"),
+        "Penguin" => gettext!("Пингвин"),
+        "Turtle" => gettext!("Черепаха"),
+        "Fish" => gettext!("Рыба"),
+        "Octopus" => gettext!("Осьминог"),
+        "Butterfly" => gettext!("Бабочка"),
+        "Flower" => gettext!("Цветок"),
+        "Tree" => gettext!("Дерево"),
+        "Cactus" => gettext!("Кактус"),
+        "Mushroom" => gettext!("Гриб"),
+        "Globe" => gettext!("Земля"),
+        "Moon" => gettext!("Луна"),
+        "Cloud" => gettext!("Облако"),
+        "Fire" => gettext!("Огонь"),
+        "Banana" => gettext!("Банан"),
+        "Apple" => gettext!("Яблоко"),
+        "Strawberry" => gettext!("Клубника"),
+        "Corn" => gettext!("Кукуруза"),
+        "Pizza" => gettext!("Пицца"),
+        "Cake" => gettext!("Торт"),
+        "Heart" => gettext!("Сердце"),
+        "Smiley" => gettext!("Улыбка"),
+        "Robot" => gettext!("Робот"),
+        "Hat" => gettext!("Шляпа"),
+        "Glasses" => gettext!("Очки"),
+        "Spanner" => gettext!("Гаечный ключ"),
+        "Santa" => gettext!("Дед Мороз"),
+        "Thumbs Up" => gettext!("Палец вверх"),
+        "Umbrella" => gettext!("Зонт"),
+        "Hourglass" => gettext!("Песочные часы"),
+        "Clock" => gettext!("Часы"),
+        "Gift" => gettext!("Подарок"),
+        "Light Bulb" => gettext!("Лампочка"),
+        "Book" => gettext!("Книга"),
+        "Pencil" => gettext!("Карандаш"),
+        "Paperclip" => gettext!("Скрепка"),
+        "Scissors" => gettext!("Ножницы"),
+        "Lock" => gettext!("Замок"),
+        "Key" => gettext!("Ключ"),
+        "Hammer" => gettext!("Молоток"),
+        "Telephone" => gettext!("Телефон"),
+        "Flag" => gettext!("Флаг"),
+        "Train" => gettext!("Поезд"),
+        "Bicycle" => gettext!("Велосипед"),
+        "Aeroplane" => gettext!("Самолёт"),
+        "Rocket" => gettext!("Ракета"),
+        "Trophy" => gettext!("Кубок"),
+        "Ball" => gettext!("Мяч"),
+        "Guitar" => gettext!("Гитара"),
+        "Trumpet" => gettext!("Труба"),
+        "Bell" => gettext!("Колокол"),
+        "Anchor" => gettext!("Якорь"),
+        "Headphones" => gettext!("Наушники"),
+        "Folder" => gettext!("Папка"),
+        "Pin" => gettext!("Кнопка"),
         _ => name,
     }
 }
@@ -342,27 +344,31 @@ impl Dialog {
         use eframe::egui::RichText;
         let modal = crate::dialogs::sheet(ctx, "verification", c).show(ctx, |ui| {
             ui.set_width(520.);
-            crate::dialogs::header(ui, 11, "Проверка устройства", c);
+            crate::dialogs::header(ui, 11, gettext!("Проверка устройства"), c);
             let mut action = None;
             match &self.stage {
                 Stage::Finished(_) => return None,
                 Stage::Invite(id) => {
-                    ui.strong(format!("Запрос проверки с устройства {id}"));
-                    ui.label(
-                        "Принимайте запрос, только если сами начали проверку на другом устройстве.",
-                    );
+                    ui.strong(gettext!("Запрос проверки с устройства {0}", id));
+                    ui.label(gettext!(
+                        "Принимайте запрос, только если сами начали проверку на другом устройстве."
+                    ));
                 }
                 Stage::Waiting => {
-                    ui.label("Продолжите проверку по эмодзи на другом устройстве.");
+                    ui.label(gettext!(
+                        "Продолжите проверку по эмодзи на другом устройстве."
+                    ));
                 }
                 Stage::Compare(device, symbols) => {
                     ui.label(
-                        RichText::new(format!("Сравните с устройством {device}"))
+                        RichText::new(gettext!("Сравните с устройством {0}", device))
                             .size(17.)
                             .strong()
                             .color(c.ink),
                     );
-                    ui.label("Все семь эмодзи должны совпасть в том же порядке.");
+                    ui.label(gettext!(
+                        "Все семь эмодзи должны совпасть в том же порядке."
+                    ));
                     let cols = if ui.available_width() >= 700. {
                         7
                     } else if ui.available_width() >= 396. {
@@ -401,7 +407,7 @@ impl Dialog {
                     }
                 }
                 Stage::Confirmed => {
-                    ui.label("Ждём подтверждения второго устройства…");
+                    ui.label(gettext!("Ждём подтверждения второго устройства…"));
                 }
             }
             ui.add_space(5.);
@@ -411,23 +417,27 @@ impl Dialog {
                     eframe::egui::Layout::right_to_left(eframe::egui::Align::Center),
                     |ui| {
                         if matches!(self.stage, Stage::Invite(_))
-                            && crate::dialogs::primary(ui, "Принять запрос", true, c)
+                            && crate::dialogs::primary(ui, gettext!("Принять запрос"), true, c)
                         {
                             action = Some(Answer::Accept);
                         }
                         if matches!(self.stage, Stage::Compare(..)) {
-                            if crate::dialogs::primary(ui, "Все 7 совпадают", true, c) {
+                            if crate::dialogs::primary(ui, gettext!("Все 7 совпадают"), true, c)
+                            {
                                 action = Some(Answer::Match);
                             }
                             if ui
-                                .button(RichText::new("Не совпадают").color(c.warning))
+                                .button(RichText::new(gettext!("Не совпадают")).color(c.warning))
                                 .clicked()
                             {
                                 action = Some(Answer::Mismatch);
                             }
                         }
                         if ui
-                            .add(eframe::egui::Button::new("Отменить проверку").frame(false))
+                            .add(
+                                eframe::egui::Button::new(gettext!("Отменить проверку"))
+                                    .frame(false),
+                            )
                             .clicked()
                         {
                             action = Some(Answer::Cancel);

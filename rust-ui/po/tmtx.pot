@@ -1,0 +1,2685 @@
+# TMTX translations. SPDX-License-Identifier: GPL-3.0-or-later
+msgid ""
+msgstr ""
+"Project-Id-Version: TMTX 0.1.0\n"
+"Last-Translator: TMTX contributors\n"
+"Language-Team: TMTX contributors\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: actions.rs
+#, python-brace-format
+msgid "Выбрано: {0}"
+msgstr ""
+
+#: actions.rs main.rs media/transcript.rs
+msgid "Копировать"
+msgstr ""
+
+#: actions.rs message_menu.rs
+msgid "Переслать"
+msgstr ""
+
+#: actions.rs message_menu.rs
+msgid "Удалить"
+msgstr ""
+
+#: actions.rs create.rs dialogs.rs settings.rs
+msgid "Отмена"
+msgstr ""
+
+#: actions.rs
+#, python-brace-format
+msgid "Закреплено · {0}"
+msgstr ""
+
+#: actions.rs search.rs
+msgid "Показать в истории"
+msgstr ""
+
+#: actions.rs message_menu.rs
+msgid "Открепить"
+msgstr ""
+
+#: actions.rs
+msgid "Изменить сообщение"
+msgstr ""
+
+#: actions.rs
+#, python-brace-format
+msgid "Удалить для всех · {0}?"
+msgstr ""
+
+#: actions.rs
+#, python-brace-format
+msgid "Переслать · {0}"
+msgstr ""
+
+#: actions.rs
+msgid "Закрепить сообщение"
+msgstr ""
+
+#: actions.rs
+msgid "Открепить сообщение"
+msgstr ""
+
+#: actions.rs
+msgid "Сохранить"
+msgstr ""
+
+#: actions.rs
+msgid "Отменить удаление нельзя."
+msgstr ""
+
+#: actions.rs
+msgid "Удалить для всех"
+msgstr ""
+
+#: actions.rs
+msgid "Указать Matrix ID автора"
+msgstr ""
+
+#: actions.rs
+msgid "Переслать сюда"
+msgstr ""
+
+#: actions.rs
+msgid "Закрепления видны участникам комнаты. Сервер видит идентификатор сообщения."
+msgstr ""
+
+#: actions.rs message_menu.rs
+msgid "Закрепить"
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Не удалось создать сеанс звонка."
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Не удалось запустить браузер через xdg-open."
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Не удалось открыть локальное окно звонка."
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Браузер не открыл окно звонка."
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Окно звонка недоступно."
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Подключение к приложению…"
+msgstr ""
+
+#: calls/bridge.rs media/player/controls.rs
+msgid "Включить звук"
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Выключить микрофон"
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Выключить камеру"
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Завершить"
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Звонок завершён. Вкладку можно закрыть."
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Нет связи с TMTX. Откройте звонок из чата."
+msgstr ""
+
+#: calls/bridge.rs calls/mod.rs
+msgid "Звонок завершён."
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Element Call не ответил. Проверьте адрес виджета и сеть."
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Разрешите доступ к микрофону и камере"
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Разрешите доступ к микрофону"
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Включить микрофон"
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Включить камеру"
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Element Classic · Соединение установлено"
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Нет соединения с собеседником. Проверьте TURN на сервере Matrix."
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Восстанавливаем соединение…"
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Связь прервалась."
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Соединяем…"
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Ждём ответа…"
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Время соединения истекло."
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Проверьте доступ браузера к микрофону и камере."
+msgstr ""
+
+#: calls/bridge.rs
+msgid "Не удалось установить соединение."
+msgstr ""
+
+#: calls/classic.rs
+msgid "Не удалось отправить сигнал звонка."
+msgstr ""
+
+#: calls/classic.rs
+msgid "Не удалось согласовать звонок Classic."
+msgstr ""
+
+#: calls/classic.rs
+msgid "Время ожидания ответа истекло."
+msgstr ""
+
+#: calls/classic.rs
+msgid "Звонок принят на другом устройстве."
+msgstr ""
+
+#: calls/classic.rs calls/mod.rs
+msgid "Вызов отклонён."
+msgstr ""
+
+#: calls/mod.rs
+msgid "Ответ с другого устройства."
+msgstr ""
+
+#: calls/mod.rs
+msgid "Вызов завершён."
+msgstr ""
+
+#: calls/mod.rs
+msgid "Звонок недоступен в этом чате."
+msgstr ""
+
+#: calls/mod.rs
+msgid "Не удалось отклонить звонок."
+msgstr ""
+
+#: calls/mod.rs
+msgid "Время вызова истекло."
+msgstr ""
+
+#: calls/mod.rs
+msgid "Пропущенный звонок."
+msgstr ""
+
+#: calls/rtc.rs
+msgid "Проверьте HTTPS-адрес TMTX_ELEMENT_CALL_URL."
+msgstr ""
+
+#: calls/rtc.rs
+msgid "Не удалось запустить Element Call."
+msgstr ""
+
+#: calls/ui.rs
+msgid "Управление звонком"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Присоединиться к звонку"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Позвонить"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Звонок"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Входящий звонок"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Идёт звонок"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Микрофон и камера доступны в окне браузера."
+msgstr ""
+
+#: calls/ui.rs
+msgid "Завершить звонок"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Видеозвонок · Element Classic"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Аудиозвонок · Element Classic"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Ответ откроется в браузере. При прямом соединении собеседник может видеть ваш IP-адрес."
+msgstr ""
+
+#: calls/ui.rs
+msgid "Ответить голосом"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Ответить с видео"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Отклонить"
+msgstr ""
+
+#: calls/ui.rs
+#, python-brace-format
+msgid "Виджет {0} откроется в браузере и получит данные комнаты и участников звонка."
+msgstr ""
+
+#: calls/ui.rs network/jobs.rs
+msgid "Видео"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Присоединиться"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Начать звонок"
+msgstr ""
+
+#: calls/ui.rs network/jobs.rs
+msgid "Аудио"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Прямое соединение WebRTC в браузере. Собеседник может видеть ваш IP-адрес."
+msgstr ""
+
+#: calls/ui.rs
+msgid "Аудиозвонок"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Видеозвонок"
+msgstr ""
+
+#: calls/ui.rs
+msgid "Очередь занята. Попробуйте ещё раз."
+msgstr ""
+
+#: create.rs
+msgid "Создать комнату"
+msgstr ""
+
+#: create.rs
+msgid "Имя или @user:server"
+msgstr ""
+
+#: create.rs
+msgid "Очередь занята. Повторите поиск."
+msgstr ""
+
+#: create.rs search.rs
+msgid "Поиск…"
+msgstr ""
+
+#: create.rs
+msgid "Поиск людей на сервере Matrix"
+msgstr ""
+
+#: create.rs
+msgid "Введите полный Matrix ID или уточните имя"
+msgstr ""
+
+#: create.rs
+msgid "Проверьте Matrix ID собеседника"
+msgstr ""
+
+#: create.rs delivery.rs paste.rs
+msgid "Очередь занята. Повторите попытку."
+msgstr ""
+
+#: create.rs
+msgid "По приглашению"
+msgstr ""
+
+#: create.rs
+msgid "Открытая"
+msgstr ""
+
+#: create.rs
+msgid "Любой пользователь может войти."
+msgstr ""
+
+#: create.rs
+msgid "Показывать в каталоге сервера"
+msgstr ""
+
+#: create.rs
+msgid "Войти можно только по приглашению."
+msgstr ""
+
+#: create.rs
+msgid "Только пользователи моего сервера"
+msgstr ""
+
+#: create.rs main.rs
+msgid "История"
+msgstr ""
+
+#: create.rs
+msgid "С момента вступления"
+msgstr ""
+
+#: create.rs
+msgid "С момента приглашения"
+msgstr ""
+
+#: create.rs
+msgid "Вся доступная участникам"
+msgstr ""
+
+#: create.rs
+msgid "Сквозное шифрование включено"
+msgstr ""
+
+#: create.rs
+msgid "Для чтения старых сообщений нужны ключи. Гостевой доступ отключён."
+msgstr ""
+
+#: create.rs signin.rs
+msgid "Новый чат"
+msgstr ""
+
+#: create.rs
+msgid "Участники комнаты"
+msgstr ""
+
+#: create.rs
+msgid "Доступ к комнате"
+msgstr ""
+
+#: create.rs
+msgid "Ждём ответ сервера…"
+msgstr ""
+
+#: create.rs
+#, python-brace-format
+msgid "Выбрано — {0}. Можно создать комнату без приглашений."
+msgstr ""
+
+#: create.rs
+msgid "Если зашифрованный чат уже есть, он откроется. Иначе собеседник получит приглашение."
+msgstr ""
+
+#: create.rs
+msgid "Название комнаты"
+msgstr ""
+
+#: create.rs
+msgid "Описание (необязательно)"
+msgstr ""
+
+#: create.rs
+msgid "Адрес без # и сервера (необязательно)"
+msgstr ""
+
+#: create.rs
+msgid "Название, адрес и описание видны серверу."
+msgstr ""
+
+#: create.rs
+msgid "Нет подключения"
+msgstr ""
+
+#: create.rs message_menu.rs
+msgid "Назад"
+msgstr ""
+
+#: create.rs
+msgid "Начать чат"
+msgstr ""
+
+#: create.rs
+msgid "Создать"
+msgstr ""
+
+#: create.rs
+msgid "Далее"
+msgstr ""
+
+#: create.rs
+msgid "Новый чат или комната · Ctrl+N"
+msgstr ""
+
+#: delivery.rs
+msgid "Ожидает отправки"
+msgstr ""
+
+#: delivery.rs
+msgid "Доставлено на сервер"
+msgstr ""
+
+#: delivery.rs
+msgid "Прочитано"
+msgstr ""
+
+#: delivery.rs
+msgid "Отменить"
+msgstr ""
+
+#: delivery.rs
+#, python-brace-format
+msgid "Не отправлено «{0}»"
+msgstr ""
+
+#: delivery.rs media/player/controls.rs
+msgid "Повторить"
+msgstr ""
+
+#: delivery.rs
+msgid "Убрать из очереди"
+msgstr ""
+
+#: desktop.rs
+#, python-brace-format
+msgid "TMTX · Непрочитанные уведомления — {0}"
+msgstr ""
+
+#: desktop.rs
+msgid "Показать TMTX"
+msgstr ""
+
+#: desktop.rs
+msgid "Скрыть в трей"
+msgstr ""
+
+#: desktop.rs
+msgid "Завершить работу"
+msgstr ""
+
+#: desktop.rs
+msgid "Новое сообщение"
+msgstr ""
+
+#: desktop.rs
+msgid "Уведомления в фоне"
+msgstr ""
+
+#: desktop.rs
+msgid "Без текста сообщения на экране."
+msgstr ""
+
+#: desktop.rs
+msgid "При закрытии скрывать в трей"
+msgstr ""
+
+#: desktop.rs
+msgid "Трей недоступен. Крестик закроет приложение."
+msgstr ""
+
+#: desktop.rs
+msgid "Для выхода выберите «Завершить работу» в меню значка."
+msgstr ""
+
+#: desktop.rs
+msgid "Служба уведомлений недоступна"
+msgstr ""
+
+#: desktop.rs
+msgid "Ошибка сохранения"
+msgstr ""
+
+#: desktop.rs
+msgid "Завершаем работу…"
+msgstr ""
+
+#: dialogs.rs
+msgid "Закрыть"
+msgstr ""
+
+#: dialogs.rs
+msgid "Ключ восстановления"
+msgstr ""
+
+#: dialogs.rs
+msgid "Парольная фраза"
+msgstr ""
+
+#: dialogs.rs
+msgid "Восстановление переписки"
+msgstr ""
+
+#: dialogs.rs
+msgid "Доступная история всех чатов расшифруется автоматически."
+msgstr ""
+
+#: dialogs.rs
+msgid "Введите фразу хранилища Matrix с сохранением пробелов. Пароль для входа не подходит."
+msgstr ""
+
+#: dialogs.rs
+msgid "Вставьте ключ восстановления из Element или другого клиента Matrix."
+msgstr ""
+
+#: dialogs.rs
+msgid "Парольная фраза Matrix"
+msgstr ""
+
+#: dialogs.rs
+msgid "Ключ Matrix"
+msgstr ""
+
+#: dialogs.rs
+msgid "Восстановить ключи"
+msgstr ""
+
+#: dialogs.rs
+msgid "Очередь занята"
+msgstr ""
+
+#: dialogs.rs
+msgid "Подтвердить с другого устройства"
+msgstr ""
+
+#: dialogs.rs
+msgid "Нет связи · повторяем подключение…"
+msgstr ""
+
+#: dialogs.rs
+#, python-brace-format
+msgid "Передача · {0}%"
+msgstr ""
+
+#: dialogs.rs
+msgid "Передача…"
+msgstr ""
+
+#: dialogs.rs
+msgid "Открываем копию…"
+msgstr ""
+
+#: dialogs.rs
+msgid "Обработка ключей…"
+msgstr ""
+
+#: dialogs.rs
+#, python-brace-format
+msgid "Восстановление · {0}"
+msgstr ""
+
+#: dialogs.rs
+msgid "Остановить"
+msgstr ""
+
+#: dialogs.rs
+msgid "Передача данных"
+msgstr ""
+
+#: dialogs.rs
+msgid "Обработка файла ключей"
+msgstr ""
+
+#: dialogs.rs
+#, python-brace-format
+msgid "Восстановление переписки. Осталось чатов — {0}"
+msgstr ""
+
+#: dialogs.rs settings.rs
+msgid "Восстановить"
+msgstr ""
+
+#: dialogs.rs
+msgid "Сохранено"
+msgstr ""
+
+#: dialogs.rs
+msgid "Ошибка"
+msgstr ""
+
+#: dialogs.rs
+msgid "Подтвердите устройство"
+msgstr ""
+
+#: dialogs.rs
+msgid "Выберите способ подтверждения, чтобы восстановить доступную историю чатов."
+msgstr ""
+
+#: dialogs.rs
+msgid "Использовать другое устройство"
+msgstr ""
+
+#: dialogs.rs main.rs updater.rs
+msgid "Позже"
+msgstr ""
+
+#: emoji.rs
+msgid "Сообщение"
+msgstr ""
+
+#: emoji.rs
+msgid "Эмодзи"
+msgstr ""
+
+#: emoji.rs
+msgid "Смайлы и люди"
+msgstr ""
+
+#: emoji.rs
+msgid "Природа"
+msgstr ""
+
+#: emoji.rs
+msgid "Еда"
+msgstr ""
+
+#: emoji.rs
+msgid "Спорт"
+msgstr ""
+
+#: emoji.rs
+msgid "Путешествия"
+msgstr ""
+
+#: emoji.rs
+msgid "Предметы"
+msgstr ""
+
+#: emoji.rs
+msgid "Символы"
+msgstr ""
+
+#: emoji.rs
+msgid "Все варианты"
+msgstr ""
+
+#: formatting/composer.rs
+msgid "Жирный"
+msgstr ""
+
+#: formatting/composer.rs
+msgid "Курсив"
+msgstr ""
+
+#: formatting/composer.rs
+msgid "Подчёркнутый"
+msgstr ""
+
+#: formatting/composer.rs
+msgid "Зачёркнутый"
+msgstr ""
+
+#: formatting/composer.rs
+msgid "Моноширинный"
+msgstr ""
+
+#: formatting/composer.rs
+msgid "Блок кода"
+msgstr ""
+
+#: formatting/composer.rs
+msgid "Спойлер"
+msgstr ""
+
+#: formatting/composer.rs
+msgid "Цитата"
+msgstr ""
+
+#: formatting/composer.rs
+msgid "Ссылка"
+msgstr ""
+
+#: formatting/composer.rs
+msgid "Форматирование"
+msgstr ""
+
+#: formatting/view.rs
+#, python-brace-format
+msgid "Ctrl + щелчок · {0}"
+msgstr ""
+
+#: formatting/view.rs
+msgid "Скрыть спойлеры"
+msgstr ""
+
+#: formatting/view.rs
+msgid "Показать спойлеры"
+msgstr ""
+
+#: formatting.rs
+msgid "[Спойлер]"
+msgstr ""
+
+#: history.rs
+msgid "Начало истории достигнуто"
+msgstr ""
+
+#: history.rs
+msgid "Загрузка прервана"
+msgstr ""
+
+#: history.rs
+msgid "Загружаем историю"
+msgstr ""
+
+#: history.rs media/player/controls.rs voice.rs
+msgid "Пауза"
+msgstr ""
+
+#: history.rs
+#, python-brace-format
+msgid "{0} · {1} стр. · {2} сообщ."
+msgstr ""
+
+#: history.rs
+msgid "Остановить после текущей страницы"
+msgstr ""
+
+#: history.rs media/transcript.rs
+msgid "Продолжить"
+msgstr ""
+
+#: history.rs
+msgid "К началу"
+msgstr ""
+
+#: history.rs
+msgid "К последнему сообщению"
+msgstr ""
+
+#: i18n.rs
+msgid "Системный"
+msgstr ""
+
+#: i18n.rs settings.rs
+msgid "Язык"
+msgstr ""
+
+#: i18n.rs media/transcript.rs
+msgid "Не удалось сохранить язык."
+msgstr ""
+
+#: i18n.rs signin.rs
+msgid "Войти"
+msgstr ""
+
+#: i18n.rs paste.rs
+#, python-brace-format
+msgid "Чат «{0}»"
+msgstr ""
+
+#: key_file.rs
+msgid "Нужен зашифрованный файл ключей Element (.txt или .bin), не более 128 МиБ."
+msgstr ""
+
+#: key_file.rs
+msgid "Не удалось записать файл. Проверьте каталог и выберите новое имя."
+msgstr ""
+
+#: key_file.rs
+msgid "Не удалось открыть файл ключей."
+msgstr ""
+
+#: key_file.rs
+msgid "Неподдерживаемые параметры файла ключей."
+msgstr ""
+
+#: key_file.rs
+msgid "Импорт не удался. Проверьте парольную фразу файла и целостность архива."
+msgstr ""
+
+#: key_file.rs
+msgid "Для экспорта нужна фраза длиной от 12 символов."
+msgstr ""
+
+#: key_file.rs
+msgid "Файл уже существует. Выберите другое имя."
+msgstr ""
+
+#: key_file.rs
+msgid "В этом сеансе пока нет ключей комнат для экспорта."
+msgstr ""
+
+#: key_file.rs
+msgid "Файл не выбран. Можно указать полный путь вручную."
+msgstr ""
+
+#: key_file.rs
+msgid "Экспорт ключей комнат"
+msgstr ""
+
+#: key_file.rs
+msgid "Импорт ключей комнат"
+msgstr ""
+
+#: key_file.rs
+msgid "Файл позволит читать историю всех доступных на этом устройстве комнат. Сохраните его в безопасном месте. Задайте отдельную фразу от 12 символов."
+msgstr ""
+
+#: key_file.rs
+msgid "Выберите или перетащите файл ключей из Element или TMTX. Введите фразу, заданную при экспорте. Используйте только доверенные файлы своего аккаунта. При активной резервной копии SDK может добавить в неё ключи."
+msgstr ""
+
+#: key_file.rs
+msgid "Полный путь к файлу"
+msgstr ""
+
+#: key_file.rs
+msgid "Обзор…"
+msgstr ""
+
+#: key_file.rs
+msgid "Парольная фраза файла"
+msgstr ""
+
+#: key_file.rs
+msgid "Повторите парольную фразу"
+msgstr ""
+
+#: key_file.rs
+msgid "Фразы не совпадают"
+msgstr ""
+
+#: key_file.rs
+msgid "Экспортировать"
+msgstr ""
+
+#: key_file.rs
+msgid "Импортировать"
+msgstr ""
+
+#: key_file.rs
+msgid "Очередь занята. Повторите ввод."
+msgstr ""
+
+#: main.rs
+msgid "Нравится"
+msgstr ""
+
+#: main.rs verification.rs
+msgid "Сердце"
+msgstr ""
+
+#: main.rs verification.rs
+msgid "Огонь"
+msgstr ""
+
+#: main.rs
+msgid "Смешно"
+msgstr ""
+
+#: main.rs
+msgid "Не нравится"
+msgstr ""
+
+#: main.rs
+msgid "Ура"
+msgstr ""
+
+#: main.rs
+msgid "Браво"
+msgstr ""
+
+#: main.rs
+msgid "Спасибо"
+msgstr ""
+
+#: main.rs
+msgid "Восторг"
+msgstr ""
+
+#: main.rs
+msgid "Грустно"
+msgstr ""
+
+#: main.rs
+msgid "Думаю"
+msgstr ""
+
+#: main.rs
+msgid "Ого"
+msgstr ""
+
+#: main.rs
+msgid "Сто"
+msgstr ""
+
+#: main.rs settings.rs
+msgid "Готово"
+msgstr ""
+
+#: main.rs verification.rs
+msgid "Ракета"
+msgstr ""
+
+#: main.rs
+msgid "Согласен"
+msgstr ""
+
+#: main.rs
+msgid "Сегодня · "
+msgstr ""
+
+#: main.rs
+msgid "Вчера · "
+msgstr ""
+
+#: main.rs message_menu.rs
+msgid "Прочтения и реакции"
+msgstr ""
+
+#: main.rs
+msgid "Загружаем историю…"
+msgstr ""
+
+#: main.rs
+msgid "Ключ резервной копии ещё не получен. Откройте «Восстановить»."
+msgstr ""
+
+#: main.rs
+msgid "Получаем ключи комнаты…"
+msgstr ""
+
+#: main.rs
+msgid "Не удалось получить ключи комнаты. Для ручного повтора нажмите «История»."
+msgstr ""
+
+#: main.rs
+msgid "Для части событий пока нет подходящих ключей. При получении ключей сообщения откроются автоматически."
+msgstr ""
+
+#: main.rs
+msgid "Вы"
+msgstr ""
+
+#: main.rs
+msgid "Ответ"
+msgstr ""
+
+#: main.rs
+msgid "Исходное сообщение недоступно"
+msgstr ""
+
+#: main.rs
+msgid "Анна"
+msgstr ""
+
+#: main.rs
+msgid "Собеседник"
+msgstr ""
+
+#: main.rs
+msgid "Какой значок лучше видно в трее?"
+msgstr ""
+
+#: main.rs
+msgid "Мне нравится бирюзовый. А тебе?"
+msgstr ""
+
+#: main.rs
+msgid "Давай сравним на светлой панели."
+msgstr ""
+
+#: main.rs
+msgid "Дизайн TMTX"
+msgstr ""
+
+#: main.rs
+msgid "Готовы четыре варианта для панели."
+msgstr ""
+
+#: main.rs
+msgid "Михаил"
+msgstr ""
+
+#: main.rs
+msgid "Скину вечером"
+msgstr ""
+
+#: main.rs
+msgid "Походы"
+msgstr ""
+
+#: main.rs
+msgid "Прогноз отличный!"
+msgstr ""
+
+#: main.rs
+msgid "Дарья"
+msgstr ""
+
+#: main.rs
+msgid "Спасибо за фото!"
+msgstr ""
+
+#: main.rs
+msgid "Команда TMTX"
+msgstr ""
+
+#: main.rs
+msgid "Новая сборка готова"
+msgstr ""
+
+#: main.rs
+msgid "Иван"
+msgstr ""
+
+#: main.rs
+msgid "Созвонимся завтра"
+msgstr ""
+
+#: main.rs
+msgid "Работа"
+msgstr ""
+
+#: main.rs
+msgid "Друзья"
+msgstr ""
+
+#: main.rs
+msgid "Сообщение не отправлено. Черновик сохранён, повторите попытку."
+msgstr ""
+
+#: main.rs
+#, python-brace-format
+msgid "Импортировано ключей — {0} из {1}"
+msgstr ""
+
+#: main.rs
+#, python-brace-format
+msgid "Экспортировано ключей — {0}"
+msgstr ""
+
+#: main.rs
+msgid "Ключ резервной копии получен."
+msgstr ""
+
+#: main.rs
+msgid "Хранилище открыто, но ключ активной резервной копии недоступен."
+msgstr ""
+
+#: main.rs
+msgid "Не удалось открыть хранилище. Проверьте соединение и ключ или фразу."
+msgstr ""
+
+#: main.rs
+msgid "Ошибка поискового индекса"
+msgstr ""
+
+#: main.rs
+#, python-brace-format
+msgid "Операция остановлена. Подтверждено: {0}. Проверьте чат и права."
+msgstr ""
+
+#: main.rs
+msgid "Сообщение удалено или ключ ещё недоступен."
+msgstr ""
+
+#: main.rs
+msgid "Реакция обновлена"
+msgstr ""
+
+#: main.rs
+msgid "Не удалось обновить реакцию"
+msgstr ""
+
+#: main.rs
+msgid "Нет связи. Повторяем подключение…"
+msgstr ""
+
+#: main.rs
+msgid "Ошибка отправки отметки"
+msgstr ""
+
+#: main.rs
+msgid "Публичная отметка отправлена"
+msgstr ""
+
+#: main.rs
+msgid "Выйти из аккаунта?"
+msgstr ""
+
+#: main.rs
+msgid "Выход завершит сеанс и удалит его локальные ключи. Чтобы сохранить постоянный сеанс, просто закройте окно приложения."
+msgstr ""
+
+#: main.rs
+msgid "Очередь запросов занята. Повторите выход."
+msgstr ""
+
+#: main.rs
+msgid "Выйти из аккаунта"
+msgstr ""
+
+#: main.rs
+msgid "Отменить ответ"
+msgstr ""
+
+#: main.rs
+msgid "Вырезать"
+msgstr ""
+
+#: main.rs
+msgid "Вставить"
+msgstr ""
+
+#: main.rs
+msgid "Выделить всё"
+msgstr ""
+
+#: main.rs voice.rs
+msgid "Отправить"
+msgstr ""
+
+#: main.rs
+msgid "Добавить"
+msgstr ""
+
+#: main.rs
+msgid "Отправить  Enter"
+msgstr ""
+
+#: main.rs
+#, python-brace-format
+msgid "История · стр. {0} · сообщений {1}"
+msgstr ""
+
+#: main.rs message_menu.rs
+msgid "Раньше"
+msgstr ""
+
+#: main.rs
+msgid "Загрузить всю историю"
+msgstr ""
+
+#: main.rs
+msgid "К чату"
+msgstr ""
+
+#: main.rs
+#, python-brace-format
+msgid "Не удалось расшифровать событий: {0}. {1}"
+msgstr ""
+
+#: main.rs
+msgid "На этой странице нет текстовых сообщений."
+msgstr ""
+
+#: main.rs
+msgid "Начало доступной истории"
+msgstr ""
+
+#: main.rs
+msgid "Загрузка истории…"
+msgstr ""
+
+#: main.rs
+msgid "Поиск в чате  Ctrl+F"
+msgstr ""
+
+#: main.rs
+msgid "Вся"
+msgstr ""
+
+#: main.rs
+msgid "Вся история"
+msgstr ""
+
+#: main.rs
+msgid "Загрузить всю историю в этот чат"
+msgstr ""
+
+#: main.rs
+msgid "Сквозное шифрование"
+msgstr ""
+
+#: main.rs
+msgid "Демонстрация · без подключения к Matrix"
+msgstr ""
+
+#: main.rs
+msgid "Начало переписки"
+msgstr ""
+
+#: main.rs
+msgid "Загрузить раньше"
+msgstr ""
+
+#: main.rs
+msgid "Найденное сообщение"
+msgstr ""
+
+#: main.rs
+#, python-brace-format
+msgid "Переслано · {0}"
+msgstr ""
+
+#: main.rs
+#, python-brace-format
+msgid "Кому · {0}"
+msgstr ""
+
+#: main.rs
+#, python-brace-format
+msgid "Автор по данным отправителя · {0}"
+msgstr ""
+
+#: main.rs
+msgid "изменено"
+msgstr ""
+
+#: main.rs message_menu.rs
+msgid "Копировать текст"
+msgstr ""
+
+#: main.rs
+msgid "Дождитесь окончания передачи или остановите её."
+msgstr ""
+
+#: main.rs
+msgid "Обновляем реакцию…"
+msgstr ""
+
+#: main.rs voice.rs
+msgid "Очередь отправки занята"
+msgstr ""
+
+#: media/player/controls.rs
+msgid "Загрузка…"
+msgstr ""
+
+#: media/player/controls.rs
+msgid "Воспроизвести"
+msgstr ""
+
+#: media/player/controls.rs
+msgid "Выключить звук"
+msgstr ""
+
+#: media/player/controls.rs
+#, python-brace-format
+msgid "{0} КБ"
+msgstr ""
+
+#: media/player/controls.rs
+#, python-brace-format
+msgid "{0} МБ"
+msgstr ""
+
+#: media/player/mpv.rs
+msgid "Не удалось открыть запись. Проверьте формат и устройство звука."
+msgstr ""
+
+#: media/player/mpv.rs
+msgid "Формат записи не поддерживается. Можно сохранить файл."
+msgstr ""
+
+#: media/player/mpv.rs
+msgid "Не удалось загрузить системную библиотеку libmpv."
+msgstr ""
+
+#: media/player.rs
+msgid "Не удалось начать воспроизведение."
+msgstr ""
+
+#: media/player.rs
+msgid "Воспроизведение остановлено."
+msgstr ""
+
+#: media/transcript/engine.rs
+msgid "Не удалось загрузить модель. Проверьте подключение и повторите попытку."
+msgstr ""
+
+#: media/transcript/engine.rs
+msgid "Не удалось сохранить модель. Проверьте свободное место и права на папку."
+msgstr ""
+
+#: media/transcript/engine.rs
+msgid "Файл модели повреждён. Загрузите модель заново."
+msgstr ""
+
+#: media/transcript.rs media/transcript/engine.rs
+msgid "Не удалось распознать речь."
+msgstr ""
+
+#: media/transcript/engine.rs
+msgid "Не удалось разобрать речь."
+msgstr ""
+
+#: media/transcript/engine.rs
+msgid "Base · 142 МиБ"
+msgstr ""
+
+#: media/transcript/engine.rs
+msgid "Small · 466 МиБ"
+msgstr ""
+
+#: media/transcript.rs
+msgid "Распознавание речи"
+msgstr ""
+
+#: media/transcript.rs
+msgid "Не удалось сохранить выбор модели."
+msgstr ""
+
+#: media/transcript.rs
+msgid "Язык интерфейса"
+msgstr ""
+
+#: media/transcript.rs
+msgid "Автоопределение"
+msgstr ""
+
+#: media/transcript.rs
+msgid "Язык речи"
+msgstr ""
+
+#: media/transcript.rs
+msgid "Модель загружается при первом использовании. Распознавание выполняется на этом компьютере."
+msgstr ""
+
+#: media/transcript.rs
+msgid "Расшифровка голосовых"
+msgstr ""
+
+#: media/transcript.rs
+msgid "Загрузить модель Whisper с Hugging Face? Аудио и текст останутся на этом устройстве."
+msgstr ""
+
+#: media/transcript.rs
+msgid "Загрузить"
+msgstr ""
+
+#: media/transcript.rs
+msgid "Идёт расшифровка другой записи"
+msgstr ""
+
+#: media/transcript.rs
+msgid "Скрыть расшифровку"
+msgstr ""
+
+#: media/transcript.rs
+msgid "Расшифровать голосовое сообщение"
+msgstr ""
+
+#: media/transcript.rs
+#, python-brace-format
+msgid "Загрузка модели · {0} %"
+msgstr ""
+
+#: media/transcript.rs
+msgid "Распознаём речь…"
+msgstr ""
+
+#: media/transcript.rs
+msgid "Только для вас"
+msgstr ""
+
+#: media/viewer.rs
+msgid "Закрыть  Esc"
+msgstr ""
+
+#: media/viewer.rs
+msgid "В окно  F11"
+msgstr ""
+
+#: media/viewer.rs
+msgid "На весь экран  F11"
+msgstr ""
+
+#: media/viewer.rs
+msgid "Сохранить  Ctrl+S"
+msgstr ""
+
+#: media/viewer.rs
+msgid "Копировать  Ctrl+C"
+msgstr ""
+
+#: media/viewer.rs network/jobs.rs
+msgid "Изображение"
+msgstr ""
+
+#: media/viewer.rs
+msgid "Уменьшить"
+msgstr ""
+
+#: media/viewer.rs
+msgid "Увеличить"
+msgstr ""
+
+#: media/viewer.rs
+msgid "По размеру  0"
+msgstr ""
+
+#: media/viewer.rs
+#, python-brace-format
+msgid "{0} из {1}"
+msgstr ""
+
+#: media/viewer.rs
+msgid "Предыдущее фото"
+msgstr ""
+
+#: media/viewer.rs
+msgid "Следующее фото"
+msgstr ""
+
+#: media/viewer.rs
+msgid "Не удалось загрузить фото"
+msgstr ""
+
+#: media.rs
+msgid "Скачать файл"
+msgstr ""
+
+#: media.rs
+msgid "Изображение скопировано"
+msgstr ""
+
+#: media.rs
+msgid "Не удалось скопировать изображение"
+msgstr ""
+
+#: media.rs
+msgid "Просмотреть изображение"
+msgstr ""
+
+#: media.rs
+msgid "Загрузка остановлена. Поддерживаются зашифрованные файлы до 24 МиБ."
+msgstr ""
+
+#: media.rs
+msgid "Копирование…"
+msgstr ""
+
+#: media.rs
+msgid "Не удалось показать изображение."
+msgstr ""
+
+#: media.rs
+msgid "Сохранить файл"
+msgstr ""
+
+#: media.rs
+msgid "Полный путь · существующие файлы не заменяются"
+msgstr ""
+
+#: media.rs
+msgid "Полный путь"
+msgstr ""
+
+#: media.rs
+msgid "Сохранить как"
+msgstr ""
+
+#: media.rs
+msgid "Файл сохранён"
+msgstr ""
+
+#: media.rs
+msgid "Проверьте путь, права и наличие файла."
+msgstr ""
+
+#: media.rs
+msgid "Открытый чат"
+msgstr ""
+
+#: message_menu.rs
+msgid "Все реакции"
+msgstr ""
+
+#: message_menu.rs
+msgid "Снять реакцию"
+msgstr ""
+
+#: message_menu.rs
+msgid "Реакции передаются без шифрования"
+msgstr ""
+
+#: message_menu.rs
+msgid "Ответить"
+msgstr ""
+
+#: message_menu.rs
+msgid "Копировать изображение"
+msgstr ""
+
+#: message_menu.rs
+msgid "Изменить"
+msgstr ""
+
+#: message_menu.rs
+msgid "Выбрать"
+msgstr ""
+
+#: message_menu.rs
+msgid "Публично отметить прочитанным"
+msgstr ""
+
+#: message_menu.rs
+#, python-brace-format
+msgid "Прочитали ({0})   ·   Реакции ({1})"
+msgstr ""
+
+#: message_menu.rs
+msgid "Нет публичных отметок и реакций"
+msgstr ""
+
+#: message_menu.rs
+msgid "Дальше"
+msgstr ""
+
+#: message_menu.rs
+msgid "Прикрепить"
+msgstr ""
+
+#: message_menu.rs paste.rs
+msgid "Фото или видео"
+msgstr ""
+
+#: message_menu.rs network/jobs.rs paste.rs
+msgid "Файл"
+msgstr ""
+
+#: message_menu.rs
+msgid "Вставить из буфера обмена"
+msgstr ""
+
+#: navigation.rs
+msgid "Меню"
+msgstr ""
+
+#: navigation.rs
+msgid "Все"
+msgstr ""
+
+#: navigation.rs
+msgid "Личные"
+msgstr ""
+
+#: navigation.rs
+msgid "Комнаты"
+msgstr ""
+
+#: navigation.rs
+msgid "Новые"
+msgstr ""
+
+#: navigation.rs
+msgid "Пространства"
+msgstr ""
+
+#: navigation.rs settings.rs signin.rs
+msgid "Настройки"
+msgstr ""
+
+#: navigation.rs
+msgid "Свернуть или развернуть панель"
+msgstr ""
+
+#: navigation.rs
+msgid "Все пространства"
+msgstr ""
+
+#: navigation.rs
+msgid "Чаты"
+msgstr ""
+
+#: navigation.rs
+msgid "Нет доступных пространств"
+msgstr ""
+
+#: navigation.rs
+msgid "Поиск чатов и сообщений"
+msgstr ""
+
+#: navigation.rs
+msgid "Все чаты"
+msgstr ""
+
+#: navigation.rs
+msgid "В комнате"
+msgstr ""
+
+#: navigation.rs
+msgid "В этой категории нет чатов"
+msgstr ""
+
+#: navigation.rs
+msgid "Черновик"
+msgstr ""
+
+#: navigation.rs
+msgid "Вы: "
+msgstr ""
+
+#: navigation.rs
+#, python-brace-format
+msgid "Не расшифровано · {0}"
+msgstr ""
+
+#: navigation.rs
+msgid "Нет сообщений"
+msgstr ""
+
+#: navigation.rs
+msgid "Открыть чат"
+msgstr ""
+
+#: navigation.rs
+msgid "Поиск в комнате"
+msgstr ""
+
+#: navigation.rs
+msgid "Открепить чат"
+msgstr ""
+
+#: navigation.rs
+msgid "Закрепить чат"
+msgstr ""
+
+#: navigation.rs
+msgid "Включить все уведомления"
+msgstr ""
+
+#: navigation.rs
+msgid "Отключить уведомления"
+msgstr ""
+
+#: navigation.rs
+msgid "Отметить прочитанным"
+msgstr ""
+
+#: navigation.rs
+msgid "Отметить непрочитанным"
+msgstr ""
+
+#: navigation.rs
+msgid "Копировать название"
+msgstr ""
+
+#: navigation.rs
+msgid "Сообщения"
+msgstr ""
+
+#: network/backfill.rs
+msgid "Лимит временного сеанса достигнут"
+msgstr ""
+
+#: network/backfill.rs
+#, python-brace-format
+msgid "Обработано страниц — {0}"
+msgstr ""
+
+#: network/backfill.rs
+msgid "Часть истории недоступна. Повторите после восстановления ключей или сети."
+msgstr ""
+
+#: network/backfill.rs
+msgid "Индексация завершена"
+msgstr ""
+
+#: network/create.rs
+msgid "Укажите название комнаты"
+msgstr ""
+
+#: network/create.rs
+msgid "Для адреса используйте латиницу, цифры и символы . _ - ="
+msgstr ""
+
+#: network/create.rs
+msgid "Не удалось задать параметры комнаты"
+msgstr ""
+
+#: network/create.rs
+msgid "Сервер долго не отвечает"
+msgstr ""
+
+#: network/create.rs
+msgid "Каталог недоступен. Введите полный Matrix ID."
+msgstr ""
+
+#: network/create.rs
+msgid "Сеанс недоступен"
+msgstr ""
+
+#: network/create.rs
+msgid "Выберите другого пользователя"
+msgstr ""
+
+#: network/create.rs
+msgid "Не удалось открыть чат. Проверьте Matrix ID и права на приглашение."
+msgstr ""
+
+#: network/create.rs
+msgid "В локальную комнату можно пригласить только пользователей своего сервера."
+msgstr ""
+
+#: network/create.rs
+msgid "Не удалось создать комнату. Проверьте адрес комнаты и права на сервере."
+msgstr ""
+
+#: network/create.rs
+msgid "Зашифрованная комната пока недоступна."
+msgstr ""
+
+#: network/jobs.rs
+msgid "Голосовое сообщение"
+msgstr ""
+
+#: network/jobs.rs
+msgid "Сообщение закреплено"
+msgstr ""
+
+#: network/jobs.rs
+msgid "Сообщение откреплено"
+msgstr ""
+
+#: network/jobs.rs
+msgid "Сообщение переслано"
+msgstr ""
+
+#: network/jobs.rs
+#, python-brace-format
+msgid "Переслано сообщений — {0}"
+msgstr ""
+
+#: network/jobs.rs
+msgid "Сообщение удалено"
+msgstr ""
+
+#: network/jobs.rs
+#, python-brace-format
+msgid "Удалено сообщений — {0}"
+msgstr ""
+
+#: network/outbox.rs
+msgid "Не удалось загрузить очередь отправки."
+msgstr ""
+
+#: network.rs
+msgid "Не удалось запустить сетевой модуль."
+msgstr ""
+
+#: network.rs
+msgid "Не удалось обновить историю. Повторите попытку."
+msgstr ""
+
+#: network.rs
+msgid "Не удалось сохранить настройки чата на сервере."
+msgstr ""
+
+#: network.rs
+msgid "История недоступна. Повторите попытку."
+msgstr ""
+
+#: network.rs
+msgid "Сеанс сохранён."
+msgstr ""
+
+#: network.rs
+msgid "Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа."
+msgstr ""
+
+#: network.rs
+msgid "Очередь отправки недоступна."
+msgstr ""
+
+#: network.rs
+msgid "Служба верификации остановлена."
+msgstr ""
+
+#: network.rs
+msgid "Нет ответа сервера. Проверьте список чатов перед повтором."
+msgstr ""
+
+#: network.rs
+msgid "Не удалось сохранить настройку прочтений. Она действует только в этом сеансе."
+msgstr ""
+
+#: network.rs
+msgid "Дождитесь сохранения изменений"
+msgstr ""
+
+#: network.rs
+msgid "Очередь проверок занята. Повторите попытку."
+msgstr ""
+
+#: network.rs
+msgid "Дождитесь загрузки предыдущей страницы."
+msgstr ""
+
+#: network.rs
+msgid "Дождитесь окончания операции с ключами."
+msgstr ""
+
+#: network.rs
+msgid "Не удалось изменить очередь отправки."
+msgstr ""
+
+#: network.rs
+msgid "Подготовка индекса"
+msgstr ""
+
+#: network.rs
+msgid "Сеанс закрыт, но не удалось удалить локальные данные."
+msgstr ""
+
+#: network.rs
+msgid "Сеанс завершён."
+msgstr ""
+
+#: network.rs
+msgid "Сервер не подтвердил выход. Завершите сеанс TMTX на другом устройстве."
+msgstr ""
+
+#: network.rs
+#, python-brace-format
+msgid "Изображение · {0}"
+msgstr ""
+
+#: paste.rs
+msgid "До 8 файлов и 24 МиБ за одну отправку."
+msgstr ""
+
+#: paste.rs
+msgid "Нужен обычный локальный файл без символических ссылок."
+msgstr ""
+
+#: paste.rs
+msgid "Не удалось прочитать изображение. Максимум 24 млн пикселей."
+msgstr ""
+
+#: paste.rs
+msgid "Не удалось открыть окно выбора файлов. Перетащите файлы в чат."
+msgstr ""
+
+#: paste.rs
+msgid "Снимок.png"
+msgstr ""
+
+#: paste.rs
+msgid "Буфер обмена недоступен."
+msgstr ""
+
+#: paste.rs
+msgid "В буфере нет текста, PNG или локальных файлов."
+msgstr ""
+
+#: paste.rs
+#, python-brace-format
+msgid "В очередь добавлено вложений — {0}. Повторите попытку для оставшихся."
+msgstr ""
+
+#: paste.rs
+msgid "Ошибка чтения буфера."
+msgstr ""
+
+#: paste.rs
+msgid "Отправить вложения?"
+msgstr ""
+
+#: paste.rs
+msgid "Текст черновика останется в поле ввода."
+msgstr ""
+
+#: paste.rs
+#, python-brace-format
+msgid "{0} байт"
+msgstr ""
+
+#: paste.rs
+msgid "Отправить вложения"
+msgstr ""
+
+#: profile.rs
+msgid "Связка ключей недоступна. Проверьте Secret Service и secret-tool."
+msgstr ""
+
+#: profile.rs
+msgid "Сохранённый сеанс не найден."
+msgstr ""
+
+#: profile.rs
+msgid "Профиль уже существует. Выберите «Продолжить сохранённый сеанс»."
+msgstr ""
+
+#: profile.rs
+msgid "Не удалось открыть сохранённый профиль."
+msgstr ""
+
+#: profile.rs
+msgid "Открытие профиля отменено."
+msgstr ""
+
+#: profile.rs
+msgid "Связка ключей не ответила за минуту."
+msgstr ""
+
+#: profile.rs
+msgid "KWallet не смог открыть защищённый канал. Проверьте плагин OpenSSL для QCA."
+msgstr ""
+
+#: profile.rs
+msgid "Профиль используется другим процессом TMTX."
+msgstr ""
+
+#: search.rs
+msgid "Поисковый индекс очищен"
+msgstr ""
+
+#: search.rs
+msgid "Индекс недоступен. Поиск по открытым сообщениям."
+msgstr ""
+
+#: search.rs
+msgid "Совпадений нет"
+msgstr ""
+
+#: search.rs
+msgid "Первые 100 результатов"
+msgstr ""
+
+#: settings.rs
+msgid "Учётная запись"
+msgstr ""
+
+#: settings.rs
+msgid "Оформление"
+msgstr ""
+
+#: settings.rs
+msgid "Уведомления"
+msgstr ""
+
+#: settings.rs
+msgid "Поиск"
+msgstr ""
+
+#: settings.rs
+msgid "Обновления"
+msgstr ""
+
+#: settings.rs
+msgid "Уведомления и трей"
+msgstr ""
+
+#: settings.rs
+msgid "Делиться отметками прочтения"
+msgstr ""
+
+#: settings.rs
+msgid "Очередь занята. Настройка прочтений действует только в этом сеансе."
+msgstr ""
+
+#: settings.rs
+msgid "Участники чата увидят, до какого сообщения вы прочитали переписку."
+msgstr ""
+
+#: settings.rs
+msgid "Канал предварительных выпусков"
+msgstr ""
+
+#: settings.rs
+msgid "Профиль"
+msgstr ""
+
+#: settings.rs
+#, python-brace-format
+msgid "Устройство · {0}"
+msgstr ""
+
+#: settings.rs
+msgid "Безопасность и ключи"
+msgstr ""
+
+#: settings.rs
+msgid "Проверить устройство"
+msgstr ""
+
+#: settings.rs
+msgid "Импорт ключей"
+msgstr ""
+
+#: settings.rs
+msgid "Экспорт ключей"
+msgstr ""
+
+#: settings.rs
+msgid "Выйти"
+msgstr ""
+
+#: settings.rs
+msgid "Поиск по сообщениям"
+msgstr ""
+
+#: settings.rs
+msgid "Индексировать историю в фоне"
+msgstr ""
+
+#: settings.rs
+msgid "Индекс зашифрован и хранится на этом устройстве."
+msgstr ""
+
+#: settings.rs
+msgid "Очистить индекс и остановить фоновую индексацию? Переписка останется в чатах."
+msgstr ""
+
+#: settings.rs
+msgid "Очистить"
+msgstr ""
+
+#: settings.rs
+msgid "Очистить поисковый индекс"
+msgstr ""
+
+#: settings.rs
+msgid "Светлая"
+msgstr ""
+
+#: settings.rs
+msgid "Тёмная"
+msgstr ""
+
+#: settings.rs
+msgid "Лагуна"
+msgstr ""
+
+#: settings.rs
+msgid "Аврора"
+msgstr ""
+
+#: settings.rs
+msgid "Графит"
+msgstr ""
+
+#: settings.rs
+msgid "Океан"
+msgstr ""
+
+#: settings.rs
+msgid "Сакура"
+msgstr ""
+
+#: settings.rs
+msgid "Лес"
+msgstr ""
+
+#: settings.rs
+msgid "Насыщенность"
+msgstr ""
+
+#: settings.rs
+msgid "Мягкая"
+msgstr ""
+
+#: settings.rs
+msgid "Лёгкая"
+msgstr ""
+
+#: settings.rs
+msgid "Обычная"
+msgstr ""
+
+#: settings.rs
+msgid "Яркая"
+msgstr ""
+
+#: settings.rs
+msgid "Глубокая"
+msgstr ""
+
+#: settings.rs
+msgid "Градиент фона"
+msgstr ""
+
+#: settings.rs
+msgid "Узор в чате"
+msgstr ""
+
+#: settings.rs
+msgid "Только значки в боковой панели"
+msgstr ""
+
+#: settings.rs
+msgid "Не удалось сохранить настройки."
+msgstr ""
+
+#: settings.rs
+msgid "Сбросить оформление"
+msgstr ""
+
+#: settings.rs
+msgid "Очередь запросов занята. Повторите попытку."
+msgstr ""
+
+#: signin.rs
+msgid "Скрыть"
+msgstr ""
+
+#: signin.rs
+msgid "Показать"
+msgstr ""
+
+#: signin.rs
+msgid "Завершаем сеанс…"
+msgstr ""
+
+#: signin.rs
+msgid "Нет доступных зашифрованных комнат"
+msgstr ""
+
+#: signin.rs
+msgid "Синхронизируем чаты…"
+msgstr ""
+
+#: signin.rs
+msgid "Открываем сохранённый сеанс…"
+msgstr ""
+
+#: signin.rs
+msgid "Подключаемся к Matrix…"
+msgstr ""
+
+#: signin.rs
+msgid "Вход в TMTX"
+msgstr ""
+
+#: signin.rs
+msgid "Используйте свою учётную запись Matrix"
+msgstr ""
+
+#: signin.rs
+msgid "Имя пользователя"
+msgstr ""
+
+#: signin.rs
+msgid "Пароль"
+msgstr ""
+
+#: signin.rs
+msgid "Войти временно"
+msgstr ""
+
+#: signin.rs
+msgid "Продолжить сохранённый сеанс"
+msgstr ""
+
+#: signin.rs
+msgid "Дополнительные параметры"
+msgstr ""
+
+#: signin.rs
+msgid "Временный сеанс"
+msgstr ""
+
+#: signin.rs
+msgid "После закрытия приложения потребуется новый вход."
+msgstr ""
+
+#: updater.rs
+msgid "Проверка обновлений доступна в установленном пакете TMTX."
+msgstr ""
+
+#: updater.rs
+#, python-brace-format
+msgid "Версия {0} · {1}"
+msgstr ""
+
+#: updater.rs
+msgid "Проверяем GitHub…"
+msgstr ""
+
+#: updater.rs
+msgid "Загрузка и проверка подписи. Подтвердите установку в системном окне."
+msgstr ""
+
+#: updater.rs
+msgid "Установлено. Перезапустите TMTX."
+msgstr ""
+
+#: updater.rs
+msgid "APT автоматически установит необходимые зависимости из системных репозиториев."
+msgstr ""
+
+#: updater.rs
+#, python-brace-format
+msgid "Скачать и установить {0} ({1} МБ)"
+msgstr ""
+
+#: updater.rs
+msgid "Проверить обновления"
+msgstr ""
+
+#: updater.rs
+msgid "Новых выпусков нет"
+msgstr ""
+
+#: updater.rs
+msgid "Подпись недействительна. Установка заблокирована."
+msgstr ""
+
+#: updater.rs
+msgid "Установка отменена или завершилась ошибкой."
+msgstr ""
+
+#: updater.rs
+msgid "Ошибка загрузки. Проверьте сеть и повторите попытку."
+msgstr ""
+
+#: verification.rs
+msgid "Проверка не завершена. Повторите запрос."
+msgstr ""
+
+#: verification.rs
+msgid "Проверка отменена."
+msgstr ""
+
+#: verification.rs
+msgid "Время проверки истекло."
+msgstr ""
+
+#: verification.rs
+msgid "Проверка устройства завершена."
+msgstr ""
+
+#: verification.rs
+msgid "Не удалось отправить запрос. Проверьте сеть и наличие доверенного устройства."
+msgstr ""
+
+#: verification.rs
+msgid "Устройство не поддерживает проверку по эмодзи."
+msgstr ""
+
+#: verification.rs
+msgid "Устройство не согласовало эмодзи."
+msgstr ""
+
+#: verification.rs
+msgid "Эмодзи не совпали. Проверка отклонена."
+msgstr ""
+
+#: verification.rs
+msgid "Собака"
+msgstr ""
+
+#: verification.rs
+msgid "Кошка"
+msgstr ""
+
+#: verification.rs
+msgid "Лев"
+msgstr ""
+
+#: verification.rs
+msgid "Лошадь"
+msgstr ""
+
+#: verification.rs
+msgid "Единорог"
+msgstr ""
+
+#: verification.rs
+msgid "Свинья"
+msgstr ""
+
+#: verification.rs
+msgid "Слон"
+msgstr ""
+
+#: verification.rs
+msgid "Кролик"
+msgstr ""
+
+#: verification.rs
+msgid "Панда"
+msgstr ""
+
+#: verification.rs
+msgid "Петух"
+msgstr ""
+
+#: verification.rs
+msgid "Пингвин"
+msgstr ""
+
+#: verification.rs
+msgid "Черепаха"
+msgstr ""
+
+#: verification.rs
+msgid "Рыба"
+msgstr ""
+
+#: verification.rs
+msgid "Осьминог"
+msgstr ""
+
+#: verification.rs
+msgid "Бабочка"
+msgstr ""
+
+#: verification.rs
+msgid "Цветок"
+msgstr ""
+
+#: verification.rs
+msgid "Дерево"
+msgstr ""
+
+#: verification.rs
+msgid "Кактус"
+msgstr ""
+
+#: verification.rs
+msgid "Гриб"
+msgstr ""
+
+#: verification.rs
+msgid "Земля"
+msgstr ""
+
+#: verification.rs
+msgid "Луна"
+msgstr ""
+
+#: verification.rs
+msgid "Облако"
+msgstr ""
+
+#: verification.rs
+msgid "Банан"
+msgstr ""
+
+#: verification.rs
+msgid "Яблоко"
+msgstr ""
+
+#: verification.rs
+msgid "Клубника"
+msgstr ""
+
+#: verification.rs
+msgid "Кукуруза"
+msgstr ""
+
+#: verification.rs
+msgid "Пицца"
+msgstr ""
+
+#: verification.rs
+msgid "Торт"
+msgstr ""
+
+#: verification.rs
+msgid "Улыбка"
+msgstr ""
+
+#: verification.rs
+msgid "Робот"
+msgstr ""
+
+#: verification.rs
+msgid "Шляпа"
+msgstr ""
+
+#: verification.rs
+msgid "Очки"
+msgstr ""
+
+#: verification.rs
+msgid "Гаечный ключ"
+msgstr ""
+
+#: verification.rs
+msgid "Дед Мороз"
+msgstr ""
+
+#: verification.rs
+msgid "Палец вверх"
+msgstr ""
+
+#: verification.rs
+msgid "Зонт"
+msgstr ""
+
+#: verification.rs
+msgid "Песочные часы"
+msgstr ""
+
+#: verification.rs
+msgid "Часы"
+msgstr ""
+
+#: verification.rs
+msgid "Подарок"
+msgstr ""
+
+#: verification.rs
+msgid "Лампочка"
+msgstr ""
+
+#: verification.rs
+msgid "Книга"
+msgstr ""
+
+#: verification.rs
+msgid "Карандаш"
+msgstr ""
+
+#: verification.rs
+msgid "Скрепка"
+msgstr ""
+
+#: verification.rs
+msgid "Ножницы"
+msgstr ""
+
+#: verification.rs
+msgid "Замок"
+msgstr ""
+
+#: verification.rs
+msgid "Ключ"
+msgstr ""
+
+#: verification.rs
+msgid "Молоток"
+msgstr ""
+
+#: verification.rs
+msgid "Телефон"
+msgstr ""
+
+#: verification.rs
+msgid "Флаг"
+msgstr ""
+
+#: verification.rs
+msgid "Поезд"
+msgstr ""
+
+#: verification.rs
+msgid "Велосипед"
+msgstr ""
+
+#: verification.rs
+msgid "Самолёт"
+msgstr ""
+
+#: verification.rs
+msgid "Кубок"
+msgstr ""
+
+#: verification.rs
+msgid "Мяч"
+msgstr ""
+
+#: verification.rs
+msgid "Гитара"
+msgstr ""
+
+#: verification.rs
+msgid "Труба"
+msgstr ""
+
+#: verification.rs
+msgid "Колокол"
+msgstr ""
+
+#: verification.rs
+msgid "Якорь"
+msgstr ""
+
+#: verification.rs
+msgid "Наушники"
+msgstr ""
+
+#: verification.rs
+msgid "Папка"
+msgstr ""
+
+#: verification.rs
+msgid "Кнопка"
+msgstr ""
+
+#: verification.rs
+msgid "Проверка устройства"
+msgstr ""
+
+#: verification.rs
+#, python-brace-format
+msgid "Запрос проверки с устройства {0}"
+msgstr ""
+
+#: verification.rs
+msgid "Принимайте запрос, только если сами начали проверку на другом устройстве."
+msgstr ""
+
+#: verification.rs
+msgid "Продолжите проверку по эмодзи на другом устройстве."
+msgstr ""
+
+#: verification.rs
+#, python-brace-format
+msgid "Сравните с устройством {0}"
+msgstr ""
+
+#: verification.rs
+msgid "Все семь эмодзи должны совпасть в том же порядке."
+msgstr ""
+
+#: verification.rs
+msgid "Ждём подтверждения второго устройства…"
+msgstr ""
+
+#: verification.rs
+msgid "Принять запрос"
+msgstr ""
+
+#: verification.rs
+msgid "Все 7 совпадают"
+msgstr ""
+
+#: verification.rs
+msgid "Не совпадают"
+msgstr ""
+
+#: verification.rs
+msgid "Отменить проверку"
+msgstr ""
+
+#: voice/audio.rs
+msgid "Не удалось записать звук. Проверьте микрофон и доступ к нему."
+msgstr ""
+
+#: voice.rs voice/audio.rs
+msgid "Не удалось подготовить голосовое сообщение."
+msgstr ""
+
+#: voice/audio.rs
+msgid "Формат этой записи не поддерживается для расшифровки."
+msgstr ""
+
+#: voice/audio.rs
+msgid "Не удалось прочитать аудиодорожку. Возможно, запись повреждена."
+msgstr ""
+
+#: voice/audio.rs
+msgid "Не удалось запустить FFmpeg. Проверьте установку приложения."
+msgstr ""
+
+#: voice/audio.rs
+msgid "Запись длиннее 15 минут. Расшифровка доступна для более коротких сообщений."
+msgstr ""
+
+#: voice/audio.rs
+msgid "Подготовка аудио заняла слишком много времени. Повторите попытку."
+msgstr ""
+
+#: voice/audio.rs
+msgid "Слишком короткая запись."
+msgstr ""
+
+#: voice.rs
+msgid "Записать голосовое сообщение"
+msgstr ""
+
+#: voice.rs
+msgid "Нажмите для записи или удерживайте и отпустите для отправки"
+msgstr ""
+
+#: voice.rs
+msgid "Удалить запись"
+msgstr ""
+
+#: voice.rs
+msgid "Влево — отменить, вверх — закрепить"
+msgstr ""
+
+#: voice.rs
+msgid "Прослушать запись"
+msgstr ""
+
+#: voice.rs
+msgid "Остановить запись"
+msgstr ""

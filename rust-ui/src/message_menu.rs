@@ -45,15 +45,10 @@ impl Menu<'_> {
             ),
             (egui::Popup::menu(time), id.with("details"), time.clicked()),
         ] {
-            let frame = Frame::popup(ui.style())
-                .fill(self.colors.base)
-                .corner_radius(16)
-                .inner_margin(7)
-                .stroke(Stroke::new(1., self.colors.edge));
             popup
                 .id(key)
                 .width(WIDTH + 16.)
-                .frame(frame)
+                .frame(menu_frame(ui, self.colors))
                 .layout(Layout::top_down(Align::Min))
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .show(|ui| {
@@ -91,6 +86,7 @@ impl Menu<'_> {
                 let more = !state.expanded && col == 7;
                 let i = order[row * 8 + col];
                 let (key, label) = REACTIONS[i];
+                let label = crate::i18n::gettext(label);
                 let own = self
                     .reactions
                     .get(key)
@@ -111,7 +107,11 @@ impl Menu<'_> {
                     egui::WidgetInfo::labeled(
                         egui::WidgetType::Button,
                         enabled,
-                        if more { "Все реакции" } else { label },
+                        if more {
+                            gettext!("Все реакции")
+                        } else {
+                            label
+                        },
                     )
                 });
                 if more {
@@ -122,7 +122,7 @@ impl Menu<'_> {
                         state.expanded = true;
                     }
                     r.on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text("Все реакции");
+                        .on_hover_text(gettext!("Все реакции"));
                 } else {
                     if hover || own {
                         ui.painter()
@@ -143,19 +143,19 @@ impl Menu<'_> {
                         egui::CursorIcon::Wait
                     })
                     .on_hover_text(if own {
-                        "Снять реакцию"
+                        gettext!("Снять реакцию")
                     } else {
-                        "Реакции передаются без шифрования"
+                        gettext!("Реакции передаются без шифрования")
                     });
                 }
             }
         }
         divider(ui, c.edge);
         let row = |ui: &mut Ui, icon, text| item(ui, icon, text, c);
-        if row(ui, Glyph::Reply, "Ответить") {
+        if row(ui, Glyph::Reply, gettext!("Ответить")) {
             pick = Some(Choice::Reply);
         }
-        if row(ui, Glyph::Copy, "Копировать текст") {
+        if row(ui, Glyph::Copy, gettext!("Копировать текст")) {
             ui.ctx().copy_text(room.body(m).into());
             ui.close();
         }
@@ -164,18 +164,20 @@ impl Menu<'_> {
             if m.media
                 .as_ref()
                 .is_some_and(|m| m.kind == crate::network::MediaKind::Image)
-                && row(ui, Glyph::Image, "Копировать изображение")
+                && row(ui, Glyph::Image, gettext!("Копировать изображение"))
             {
                 pick = Some(Choice::CopyImage);
             }
-            if m.sender == self.me && m.media.is_none() && row(ui, Glyph::Edit, "Изменить")
+            if m.sender == self.me
+                && m.media.is_none()
+                && row(ui, Glyph::Edit, gettext!("Изменить"))
             {
                 pick = Some(Choice::Prompt(Prompt::Edit(
                     m.id.clone(),
                     room.formatted(m).editable(),
                 )));
             }
-            if row(ui, Glyph::Forward, "Переслать") {
+            if row(ui, Glyph::Forward, gettext!("Переслать")) {
                 pick = Some(Choice::Prompt(Prompt::Forward(single(), None, true)));
             }
             if room.rights.pin {
@@ -184,31 +186,32 @@ impl Menu<'_> {
                     ui,
                     Glyph::Pin,
                     if pinned {
-                        "Открепить"
+                        gettext!("Открепить")
                     } else {
-                        "Закрепить"
+                        gettext!("Закрепить")
                     },
                 ) {
                     pick = Some(Choice::Prompt(Prompt::Pin(m.id.clone(), !pinned)));
                 }
             }
-            if row(ui, Glyph::Select, "Выбрать") {
+            if row(ui, Glyph::Select, gettext!("Выбрать")) {
                 pick = Some(Choice::Select);
             }
             if room.archive.is_none()
                 && room.id.is_some()
                 && m.sender != self.me
                 && self.index + 1 == room.messages.len()
-                && row(ui, Glyph::Read, "Публично отметить прочитанным")
+                && row(ui, Glyph::Read, gettext!("Публично отметить прочитанным"))
             {
                 pick = Some(Choice::Read);
             }
         }
         divider(ui, c.edge);
-        if row(ui, Glyph::Info, "Прочтения и реакции") {
+        if row(ui, Glyph::Info, gettext!("Прочтения и реакции")) {
             state.details = Some(0);
         }
-        if self.live && room.can_delete(m, self.me) && row(ui, Glyph::Delete, "Удалить") {
+        if self.live && room.can_delete(m, self.me) && row(ui, Glyph::Delete, gettext!("Удалить"))
+        {
             pick = Some(Choice::Prompt(Prompt::Delete(single())));
         }
         pick
@@ -216,7 +219,7 @@ impl Menu<'_> {
 
     fn details(&self, ui: &mut Ui, mut page: usize) -> Option<usize> {
         let c = self.colors;
-        if item(ui, Glyph::Back, "Назад", c) {
+        if item(ui, Glyph::Back, gettext!("Назад"), c) {
             return None;
         }
         divider(ui, c.edge);
@@ -227,12 +230,16 @@ impl Menu<'_> {
         page = page.min(pages - 1);
         ui.add_space(5.);
         ui.label(
-            RichText::new(format!("Прочитали ({})   ·   Реакции ({n})", readers.len()))
-                .font(appearance::semibold(14.)),
+            RichText::new(gettext!(
+                "Прочитали ({0})   ·   Реакции ({1})",
+                readers.len(),
+                n
+            ))
+            .font(appearance::semibold(14.)),
         );
         ui.add_space(5.);
         if readers.is_empty() && n == 0 {
-            ui.label("Нет публичных отметок и реакций");
+            ui.label(gettext!("Нет публичных отметок и реакций"));
         }
         let people = readers.into_iter().map(|who| (None, who)).chain(
             self.reactions
@@ -260,14 +267,14 @@ impl Menu<'_> {
             divider(ui, c.edge);
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(page > 0, egui::Button::new("Раньше"))
+                    .add_enabled(page > 0, egui::Button::new(gettext!("Раньше")))
                     .clicked()
                 {
                     page -= 1;
                 }
                 ui.label(format!("{} / {pages}", page + 1));
                 if ui
-                    .add_enabled(page + 1 < pages, egui::Button::new("Дальше"))
+                    .add_enabled(page + 1 < pages, egui::Button::new(gettext!("Дальше")))
                     .clicked()
                 {
                     page += 1;
@@ -276,6 +283,88 @@ impl Menu<'_> {
         }
         Some(page)
     }
+}
+
+fn menu_frame(ui: &Ui, c: appearance::Colors) -> Frame {
+    Frame::popup(ui.style())
+        .fill(c.base)
+        .corner_radius(16)
+        .inner_margin(7)
+        .stroke(Stroke::new(1., c.edge))
+}
+
+pub fn attachments(
+    ui: &mut Ui,
+    draft: egui::Id,
+    enabled: bool,
+    c: appearance::Colors,
+) -> Option<paste::Source> {
+    use paste::Source;
+    let id = draft.with("attachments");
+    let open = egui::Popup::is_id_open(ui.ctx(), id);
+    let (rect, button) = ui.allocate_exact_size(
+        vec2(34., 34.),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    let label = gettext!("Прикрепить");
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    let (bg, ink) = if open {
+        (c.button, c.button_text)
+    } else if enabled && (button.hovered() || button.has_focus()) {
+        (c.selected, c.accent)
+    } else {
+        (c.soft, c.dim)
+    };
+    ui.painter().circle_filled(rect.center(), 17., bg);
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        "+",
+        FontId::proportional(23.),
+        ink,
+    );
+    if !enabled {
+        return None;
+    }
+    let mut button = button.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if !open && !button.clicked() {
+        button = button.on_hover_text(label);
+    }
+    let mut selected = None;
+    egui::Popup::menu(&button)
+        .id(id)
+        .align(egui::RectAlign::TOP_START)
+        .gap(8.)
+        .width(WIDTH + 16.)
+        .frame(menu_frame(ui, c))
+        .layout(Layout::top_down(Align::Min))
+        .show(|ui| {
+            ui.set_width(WIDTH);
+            ui.spacing_mut().item_spacing.y = 0.;
+            if item(ui, Glyph::Image, gettext!("Фото или видео"), c) {
+                selected = Some(Source::Media);
+            }
+            if item(ui, Glyph::Document, gettext!("Файл"), c) {
+                selected = Some(Source::File);
+            }
+            divider(ui, c.edge);
+            if item(
+                ui,
+                Glyph::Clipboard,
+                gettext!("Вставить из буфера обмена"),
+                c,
+            ) {
+                selected = Some(Source::Clipboard(None));
+            }
+            if selected.is_some() {
+                ui.close();
+            }
+        });
+    selected
 }
 
 fn divider(ui: &mut Ui, color: Color32) {
@@ -294,6 +383,8 @@ enum Glyph {
     Delete,
     Pin,
     Image,
+    Document,
+    Clipboard,
     Info,
     Read,
     More,
@@ -380,6 +471,32 @@ fn draw(ui: &Ui, center: Pos2, icon: Glyph, color: Color32) {
             frame(-8., -7., 16., 14.);
             line(&[(-7., 5.), (-2., 0.), (1., 3.), (4., 0.), (8., 4.)]);
             p.circle_filled(at(3., -3.), 1.4, color);
+        }
+        Glyph::Document => {
+            line(&[
+                (-6., -8.),
+                (1., -8.),
+                (6., -3.),
+                (6., 8.),
+                (-6., 8.),
+                (-6., -8.),
+            ]);
+            line(&[(1., -8.), (1., -3.), (6., -3.)]);
+            line(&[(-3., 1.), (3., 1.)]);
+            line(&[(-3., 4.), (1., 4.)]);
+        }
+        Glyph::Clipboard => {
+            line(&[
+                (-3., -6.),
+                (-7., -6.),
+                (-7., 8.),
+                (7., 8.),
+                (7., -6.),
+                (3., -6.),
+            ]);
+            frame(-3., -8., 6., 4.);
+            line(&[(-3., 0.), (3., 0.)]);
+            line(&[(-3., 4.), (2., 4.)]);
         }
         Glyph::Edit => {
             line(&[

@@ -10,6 +10,13 @@ trap 'rm -rf -- "$work"' EXIT
 root="$work/root"
 bash packaging/rust/deb-stage.sh "$out" "$root"
 
+# Cinnamon's application list can replace a themed icon with a gear when
+# its lookup cache is stale. Use a GFileIcon there and keep hicolor for the panel.
+launcher="$root/usr/share/applications/$name.desktop"
+test -s "$root/usr/share/pixmaps/$name.png"
+sed -i "s|^Icon=.*|Icon=/usr/share/pixmaps/$name.png|" "$launcher"
+desktop-file-validate "$launcher"
+
 for suite in noble resolute; do
     if [[ $suite == noble ]]; then base=24.04 mint=22 glibc=2.39; else base=26.04 mint=27 glibc=2.43; fi
     echo "$base 0.1.0-$rev" >"$root/usr/lib/$name/target"

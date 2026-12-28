@@ -69,7 +69,7 @@ impl Dialog {
         c: Colors,
     ) {
         let members = self.step == Step::Members;
-        if !members && row(ui, 3, "Создать комнату", false, c) {
+        if !members && row(ui, 3, gettext!("Создать комнату"), false, c) {
             self.reset_query();
             self.step = Step::Members;
             self.focus = true;
@@ -79,7 +79,7 @@ impl Dialog {
             egui::TextEdit::singleline(&mut self.query)
                 .id_salt("people-search")
                 .char_limit(255)
-                .hint_text("Имя или @user:server")
+                .hint_text(gettext!("Имя или @user:server"))
                 .desired_width(f32::INFINITY)
                 .margin(egui::Margin::symmetric(12, 9)),
         );
@@ -104,18 +104,18 @@ impl Dialog {
                 self.due = None;
                 self.looking = session.request(Command::People(self.serial, q.into()));
                 if !self.looking {
-                    self.error = Some("Очередь занята. Повторите поиск.");
+                    self.error = Some(gettext!("Очередь занята. Повторите поиск."));
                 }
             }
         }
         let hint = if self.looking {
-            "Поиск…"
+            gettext!("Поиск…")
         } else if q.is_empty() || self.due.is_some() {
-            "Поиск людей на сервере Matrix"
+            gettext!("Поиск людей на сервере Matrix")
         } else if exact.is_none() && self.people.is_empty() {
-            "Введите полный Matrix ID или уточните имя"
+            gettext!("Введите полный Matrix ID или уточните имя")
         } else {
-            "Проверьте Matrix ID собеседника"
+            gettext!("Проверьте Matrix ID собеседника")
         };
         ui.weak(hint);
         let mut selected = None;
@@ -195,7 +195,7 @@ impl Dialog {
     }
     fn submit(&mut self, session: &Session, request: Start) {
         self.busy = session.request(Command::Start(request));
-        self.error = (!self.busy).then_some("Очередь занята. Повторите попытку.");
+        self.error = (!self.busy).then_some(gettext!("Очередь занята. Повторите попытку."));
     }
     fn show(
         &mut self,
@@ -221,7 +221,10 @@ impl Dialog {
     fn privacy(&mut self, ui: &mut Ui, c: Colors) {
         let g = &mut self.group;
         ui.horizontal(|ui| {
-            for (v, label) in [(false, "По приглашению"), (true, "Открытая")] {
+            for (v, label) in [
+                (false, gettext!("По приглашению")),
+                (true, gettext!("Открытая")),
+            ] {
                 let selected = g.public == v;
                 let button = egui::Button::new(RichText::new(label).color(if selected {
                     c.button_text
@@ -240,18 +243,28 @@ impl Dialog {
             }
         });
         if g.public {
-            ui.weak("Любой пользователь может войти.");
-            switch(ui, &mut g.listed, "Показывать в каталоге сервера", c);
+            ui.weak(gettext!("Любой пользователь может войти."));
+            switch(
+                ui,
+                &mut g.listed,
+                gettext!("Показывать в каталоге сервера"),
+                c,
+            );
         } else {
-            ui.weak("Войти можно только по приглашению.");
+            ui.weak(gettext!("Войти можно только по приглашению."));
         }
-        switch(ui, &mut g.local, "Только пользователи моего сервера", c);
+        switch(
+            ui,
+            &mut g.local,
+            gettext!("Только пользователи моего сервера"),
+            c,
+        );
         ui.horizontal(|ui| {
-            ui.label("История");
+            ui.label(gettext!("История"));
             let options = [
-                (History::Joined, "С момента вступления"),
-                (History::Invited, "С момента приглашения"),
-                (History::Shared, "Вся доступная участникам"),
+                (History::Joined, gettext!("С момента вступления")),
+                (History::Invited, gettext!("С момента приглашения")),
+                (History::Shared, gettext!("Вся доступная участникам")),
             ];
             egui::ComboBox::from_id_salt("visibility")
                 .width(258.)
@@ -262,8 +275,10 @@ impl Dialog {
                     }
                 });
         });
-        ui.colored_label(c.accent, "Сквозное шифрование включено");
-        ui.weak("Для чтения старых сообщений нужны ключи. Гостевой доступ отключён.");
+        ui.colored_label(c.accent, gettext!("Сквозное шифрование включено"));
+        ui.weak(gettext!(
+            "Для чтения старых сообщений нужны ключи. Гостевой доступ отключён."
+        ));
     }
     fn contents(
         &mut self,
@@ -281,17 +296,17 @@ impl Dialog {
             ui,
             1,
             match step {
-                Step::People | Step::Confirm => "Новый чат",
-                Step::Members => "Участники комнаты",
-                Step::Room => "Создать комнату",
-                Step::Privacy => "Доступ к комнате",
+                Step::People | Step::Confirm => gettext!("Новый чат"),
+                Step::Members => gettext!("Участники комнаты"),
+                Step::Room => gettext!("Создать комнату"),
+                Step::Privacy => gettext!("Доступ к комнате"),
             },
             c,
         );
         if self.busy {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Ждём ответ сервера…");
+                ui.label(gettext!("Ждём ответ сервера…"));
             });
             return;
         }
@@ -302,8 +317,8 @@ impl Dialog {
             Step::People | Step::Members => {
                 self.people(ui, session, avatars, me, c);
                 if step == Step::Members {
-                    ui.small(format!(
-                        "Выбрано — {}. Можно создать комнату без приглашений.",
+                    ui.small(gettext!(
+                        "Выбрано — {0}. Можно создать комнату без приглашений.",
                         self.group.invite.len()
                     ));
                 }
@@ -312,14 +327,17 @@ impl Dialog {
                 if let Some(id) = &self.direct {
                     ui.strong(id.as_str());
                 }
-                ui.label("Если зашифрованный чат уже есть, он откроется. Иначе собеседник получит приглашение.");
+                ui.label(gettext!("Если зашифрованный чат уже есть, он откроется. Иначе собеседник получит приглашение."));
             }
             Step::Room => {
                 let g = &mut self.group;
                 for (field, hint) in [
-                    (&mut g.name, "Название комнаты"),
-                    (&mut g.topic, "Описание (необязательно)"),
-                    (&mut g.alias, "Адрес без # и сервера (необязательно)"),
+                    (&mut g.name, gettext!("Название комнаты")),
+                    (&mut g.topic, gettext!("Описание (необязательно)")),
+                    (
+                        &mut g.alias,
+                        gettext!("Адрес без # и сервера (необязательно)"),
+                    ),
                 ] {
                     ui.add(
                         egui::TextEdit::singleline(field)
@@ -329,7 +347,7 @@ impl Dialog {
                             .margin(egui::Margin::symmetric(10, 9)),
                     );
                 }
-                ui.weak("Название, адрес и описание видны серверу.");
+                ui.weak(gettext!("Название, адрес и описание видны серверу."));
                 if let Err(reason) = g.validate() {
                     ok = false;
                     if !g.name.is_empty() {
@@ -345,15 +363,15 @@ impl Dialog {
             ui.colored_label(c.warning, e);
         }
         if !online {
-            ui.colored_label(c.warning, "Нет подключения");
+            ui.colored_label(c.warning, gettext!("Нет подключения"));
         }
         ui.separator();
         ui.horizontal(|ui| {
             if ui
                 .button(if step == Step::People {
-                    "Отмена"
+                    gettext!("Отмена")
                 } else {
-                    "Назад"
+                    gettext!("Назад")
                 })
                 .clicked()
             {
@@ -373,9 +391,9 @@ impl Dialog {
             if step != Step::People {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let label = match step {
-                        Step::Confirm => "Начать чат",
-                        Step::Privacy => "Создать",
-                        _ => "Далее",
+                        Step::Confirm => gettext!("Начать чат"),
+                        Step::Privacy => gettext!("Создать"),
+                        _ => gettext!("Далее"),
                     };
                     next = ui
                         .add_enabled(
@@ -433,8 +451,10 @@ pub fn pencil(ui: &mut Ui, c: Colors) -> bool {
     );
     ui.painter()
         .line_segment([at + vec2(2., -5.), at + vec2(5., -2.)], stroke);
-    b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Новый чат"));
-    b.on_hover_text("Новый чат или комната · Ctrl+N")
+    b.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, gettext!("Новый чат"))
+    });
+    b.on_hover_text(gettext!("Новый чат или комната · Ctrl+N"))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
 }
