@@ -286,12 +286,20 @@ mod tests {
         let mut list = json!([
             release("0.1.0-10", "arch"),
             release("0.1.0-2", "24.04"),
-            release("0.1.0-4", "26.04")
+            release("0.1.0-4", "26.04"),
+            release("0.1.0-7", "debian12"),
+            release("0.1.0-8", "debian13"),
+            release("0.1.0-5", "debian10"),
+            release("0.1.0-6", "debian11")
         ]);
         for (t, v) in [
             ("arch", "0.1.0-10"),
             ("24.04", "0.1.0-2"),
             ("26.04", "0.1.0-4"),
+            ("debian10", "0.1.0-5"),
+            ("debian11", "0.1.0-6"),
+            ("debian12", "0.1.0-7"),
+            ("debian13", "0.1.0-8"),
         ] {
             assert_eq!(latest(&list, t, "0.1.0-1"), Ok(Some((v.into(), 100))));
             assert_eq!(latest(&list, t, v), Ok(None));
@@ -299,7 +307,13 @@ mod tests {
         list[0]["assets"][1]["size"] = json!(0);
         list[1]["draft"] = json!(true);
         list[2]["assets"][0]["size"] = json!(LIMIT + 1);
-        for t in ["arch", "24.04", "26.04"] {
+        list[3]["assets"][1]["state"] = json!("new");
+        list[4]["assets"][1]["name"] = json!("wrong.sig");
+        list[5]["assets"][0]["state"] = json!("new");
+        list[6]["assets"][1]["name"] = json!("wrong.sig");
+        for t in [
+            "arch", "24.04", "26.04", "debian10", "debian11", "debian12", "debian13",
+        ] {
             assert_eq!(latest(&list, t, "0.1.0-1"), Ok(None));
         }
     }

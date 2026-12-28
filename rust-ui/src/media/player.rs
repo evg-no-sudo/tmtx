@@ -61,7 +61,7 @@ impl Player {
 }
 
 fn playback(
-    decoder: mpv::Decoder,
+    mut decoder: mpv::Decoder,
     video: bool,
     rx: mpsc::Receiver<Control>,
     output: Arc<Mutex<Output>>,
@@ -86,7 +86,11 @@ fn playback(
         } else if start.elapsed() > Duration::from_secs(12) {
             return Err("Не удалось начать воспроизведение.");
         }
-        let frame = decoder.frame()?;
+        let frame = if status.ready && !status.paused {
+            decoder.frame()?
+        } else {
+            None
+        };
         // Never hold the mailbox while decoding or waiting on the audio system.
         // Overwrite stale frames if the UI is slow or in the background.
         {

@@ -1,31 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Narrow binding to libmpv.so.2. The handle, software renderer and anonymous
+//! Narrow binding to system libmpv. The handle, software renderer and anonymous
 //! file live on a single playback thread. No callbacks into Rust or the UI.
 use std::{
     ffi::{CStr, CString, c_char, c_void},
     fs::File,
     io::Write,
     os::fd::{AsRawFd, FromRawFd},
-    ptr::null_mut,
     sync::OnceLock,
 };
 
+#[cfg(feature = "mpv1")]
+mod legacy;
+#[cfg(feature = "mpv1")]
+const LIBRARY: &str = "libmpv.so.1";
+#[cfg(not(feature = "mpv1"))]
+const LIBRARY: &str = "libmpv.so.2";
+
 type Ptr = *mut c_void;
 type Str = *const c_char;
+#[cfg(not(feature = "mpv1"))]
 #[repr(C)]
 struct Param(i32, Ptr);
 
 macro_rules! api {
-    ($($name:ident: $sig:ty),+ $(,)?) => {
-        struct Api { _library: libloading::Library, $($name: $sig,)+ }
+    ($($(#[$attr:meta])* $name:ident: $sig:ty),+ $(,)?) => {
+        struct Api { _library: libloading::Library,
+            #[cfg(feature = "mpv1")]
+            legacy: legacy::Api,
+            $($(#[$attr])* $name: $sig,)+ }
         impl Api {
             fn load() -> Option<Self> {
-                // SAFETY: signatures from libmpv client.h and render.h, ABI 2.
+                // SAFETY: signatures from libmpv client.h and render.h.
                 // Keep the library loaded for the lifetime of every function pointer.
                 unsafe {
-                    let library = libloading::Library::new("libmpv.so.2").ok()?;
+                    let library = libloading::Library::new(LIBRARY).ok()?;
                     Some(Self {
-                        $($name: *library.get::<$sig>(stringify!($name).as_bytes()).ok()?,)+
+                        #[cfg(feature = "mpv1")]
+                        legacy: legacy::Api::load(&library)?,
+                        $($(#[$attr])* $name: *library.get::<$sig>(stringify!($name).as_bytes()).ok()?,)+
                         _library: library,
                     })
                 }
@@ -41,9 +53,13 @@ api! {
     mpv_set_property_string: unsafe extern "C" fn(Ptr, Str, Str) -> i32,
     mpv_get_property: unsafe extern "C" fn(Ptr, Str, i32, Ptr) -> i32,
     mpv_wait_event: unsafe extern "C" fn(Ptr, f64) -> *const i32,
+    #[cfg(not(feature = "mpv1"))]
     mpv_render_context_create: unsafe extern "C" fn(*mut Ptr, Ptr, *mut Param) -> i32,
+    #[cfg(not(feature = "mpv1"))]
     mpv_render_context_update: unsafe extern "C" fn(Ptr) -> u64,
+    #[cfg(not(feature = "mpv1"))]
     mpv_render_context_render: unsafe extern "C" fn(Ptr, *mut Param) -> i32,
+    #[cfg(not(feature = "mpv1"))]
     mpv_render_context_free: unsafe extern "C" fn(Ptr),
     mpv_terminate_destroy: unsafe extern "C" fn(Ptr),
 }
@@ -67,7 +83,12 @@ fn container(data: &[u8]) -> Option<&'static CStr> {
 pub(super) struct Decoder {
     api: &'static Api,
     handle: Ptr,
+    #[cfg(not(feature = "mpv1"))]
     renderer: Ptr,
+    #[cfg(feature = "mpv1")]
+    video: bool,
+    #[cfg(feature = "mpv1")]
+    last: Option<std::time::Instant>,
     _input: File,
 }
 
@@ -85,7 +106,7 @@ impl Decoder {
         let api = API
             .get_or_init(Api::load)
             .as_ref()
-            .ok_or("Для воспроизведения нужна библиотека libmpv.so.2.")?;
+            .ok_or("Не удалось загрузить системную библиотеку libmpv.")?;
         // SAFETY: memfd_create returns a new owned fd or -1. No pathname on disk.
         let fd = unsafe { libc::memfd_create(c"tmtx-media".as_ptr(), libc::MFD_CLOEXEC) };
         if fd < 0 {
@@ -101,10 +122,15 @@ impl Decoder {
             if handle.is_null() {
                 return Err(ERROR);
             }
-            let mut decoder = Self {
+            let decoder = Self {
                 api,
                 handle,
-                renderer: null_mut(),
+                #[cfg(not(feature = "mpv1"))]
+                renderer: std::ptr::null_mut(),
+                #[cfg(feature = "mpv1")]
+                video,
+                #[cfg(feature = "mpv1")]
+                last: None,
                 _input: input,
             };
             for (name, value) in [
@@ -120,7 +146,12 @@ impl Decoder {
                 (c"keep-open", c"yes"),
                 (c"osc", c"no"),
                 (c"osd-level", c"0"),
+                #[cfg(not(feature = "mpv1"))]
                 (c"vo", c"libmpv"),
+                #[cfg(feature = "mpv1")]
+                (c"vo", c"null"),
+                #[cfg(feature = "mpv1")]
+                (c"vf", c"scale=512:288"),
                 (c"vid", if video { c"auto" } else { c"no" }),
             ] {
                 check((api.mpv_set_option_string)(
@@ -130,12 +161,15 @@ impl Decoder {
                 ))?;
             }
             check((api.mpv_initialize)(handle))?;
+            #[cfg(not(feature = "mpv1"))]
+            let mut decoder = decoder;
+            #[cfg(not(feature = "mpv1"))]
             if video {
                 let mut params = [
                     Param(1, c"sw".as_ptr().cast_mut().cast()),
-                    Param(0, null_mut()),
+                    Param(0, std::ptr::null_mut()),
                 ];
-                let mut renderer = null_mut();
+                let mut renderer = std::ptr::null_mut();
                 check((api.mpv_render_context_create)(
                     &mut renderer,
                     handle,
@@ -184,7 +218,16 @@ impl Decoder {
         rc >= 0 && n != 0
     }
 
-    pub fn frame(&self) -> Result<Option<eframe::egui::ColorImage>> {
+    #[cfg(feature = "mpv1")]
+    pub fn frame(&mut self) -> Result<Option<eframe::egui::ColorImage>> {
+        if !self.video {
+            return Ok(None);
+        }
+        self.api.legacy.frame(self.handle, &mut self.last)
+    }
+
+    #[cfg(not(feature = "mpv1"))]
+    pub fn frame(&mut self) -> Result<Option<eframe::egui::ColorImage>> {
         if self.renderer.is_null()
             || unsafe { (self.api.mpv_render_context_update)(self.renderer) } & 1 == 0
         {
@@ -200,7 +243,7 @@ impl Decoder {
             Param(18, c"rgb0".as_ptr().cast_mut().cast()),
             Param(19, (&raw mut stride).cast()),
             Param(20, pixels.as_mut_ptr().cast()),
-            Param(0, null_mut()),
+            Param(0, std::ptr::null_mut()),
         ];
         // SAFETY: the aligned u32 buffer covers stride * H including padding.
         // mpv does not retain the buffer. Ignore the unused byte of RGB0.
@@ -219,6 +262,7 @@ impl Drop for Decoder {
     fn drop(&mut self) {
         // No other thread can use either handle. Free the renderer before core.
         unsafe {
+            #[cfg(not(feature = "mpv1"))]
             if !self.renderer.is_null() {
                 (self.api.mpv_render_context_free)(self.renderer);
             }

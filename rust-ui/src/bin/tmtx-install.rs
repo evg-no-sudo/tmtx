@@ -34,6 +34,25 @@ fn run(program: &str, args: &[&str], input: Option<&str>) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+fn deb_version(target: &str, v: &str) -> String {
+    if let Some(release) = target.strip_prefix("debian") {
+        format!("{v}+deb{release}")
+    } else {
+        format!("{v}+ubuntu{target}")
+    }
+}
+
+#[test]
+fn deb_versions() {
+    assert_eq!(deb_version("24.04", "0.1.0-25"), "0.1.0-25+ubuntu24.04");
+    for release in ["10", "11", "12", "13"] {
+        assert_eq!(
+            deb_version(&format!("debian{release}"), "0.1.0-25"),
+            format!("0.1.0-25+deb{release}")
+        );
+    }
+}
+
 fn install(v: &str) -> Option<()> {
     let lock = fs::File::open(DIR).ok()?;
     lock.try_lock().ok()?;
@@ -118,7 +137,7 @@ fn install(v: &str) -> Option<()> {
             return None;
         }
     } else {
-        let expected = format!("{v}+ubuntu{target}");
+        let expected = deb_version(&target, v);
         let query = || {
             run(
                 "/usr/bin/dpkg-query",
@@ -126,7 +145,7 @@ fn install(v: &str) -> Option<()> {
                 None,
             )
         };
-        if query()? != format!("install ok installed {current}+ubuntu{target}") {
+        if query()? != format!("install ok installed {}", deb_version(&target, &current)) {
             return None;
         }
         for (field, val) in [

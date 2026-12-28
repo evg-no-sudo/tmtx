@@ -28,12 +28,18 @@ pub fn installed() -> Option<(String, String)> {
     let data = std::fs::read_to_string(format!("{DIR}/target")).ok()?;
     let (target, current) = data.trim().split_once(' ')?;
     version(current)?;
-    matches!(target, "arch" | "24.04" | "26.04").then(|| (target.into(), current.into()))
+    matches!(
+        target,
+        "arch" | "24.04" | "26.04" | "debian10" | "debian11" | "debian12" | "debian13"
+    )
+    .then(|| (target.into(), current.into()))
 }
 
 pub fn filename(target: &str, v: &str) -> String {
     if target == "arch" {
         format!("{NAME}-{v}-x86_64.pkg.tar.zst")
+    } else if target.starts_with("debian") {
+        format!("{NAME}_{v}-{target}_amd64.deb")
     } else {
         format!("{NAME}_{v}-ubuntu{target}_amd64.deb")
     }
@@ -53,6 +59,16 @@ pub fn verify(sig: &Path, package: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn debian_and_ubuntu_have_distinct_package_identities() {
+        for release in ["10", "11", "12", "13"] {
+            let target = format!("debian{release}");
+            assert_eq!(
+                filename(&target, "0.1.0-25"),
+                format!("{NAME}_0.1.0-25-debian{release}_amd64.deb")
+            );
+        }
+    }
     #[test]
     fn strict_versions() {
         assert!(version("0.1.0-10") > version("0.1.0-9"));

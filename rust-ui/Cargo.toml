@@ -6,10 +6,16 @@ publish = false
 default-run = "tmtx-ui-preview"
 license = "GPL-3.0-or-later"
 
+[features]
+# Only for the Debian 10/11 packages with system mpv 0.29/0.32.
+mpv1 = []
+debian10 = ["mpv1", "glutin-winit/prefer-egl"]
+
 [dependencies]
+glutin-winit = { version = "0.5", default-features = false, optional = true }
 winit = { version = "0.30", default-features = false, features = ["wayland", "x11", "wayland-csd-adwaita"] }
 ksni = "0.4"
-zbus = {version="6",default-features=false,features=["tokio"]}
+zbus = {version="6.9",default-features=false,features=["tokio"]}
 blake3 = "1"
 base64 = "0.22.1"
 chacha20poly1305 = "0.11"
@@ -40,6 +46,7 @@ matrix-sdk-crypto = "=0.21.0"
 
 # Preserve binary-only paste requests that upstream's text path discards.
 [patch.crates-io]
+glutin-winit = { path = "vendor/glutin-winit" }
 egui-winit = { path = "vendor/egui-winit" }
 
 # Reduce resident code size without rebuilding every dependency in release mode.

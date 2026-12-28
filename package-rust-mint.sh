@@ -8,19 +8,7 @@ name=tmtx-rust-preview
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 root="$work/root"
-install -Dm755 "$out/$name" "$root/usr/bin/$name"
-install -Dm644 rust-ui/README.md "$root/usr/share/doc/$name/README.md"
-install -Dm644 rust-ui/LICENSE "$root/usr/share/doc/$name/copyright"
-cat rust-ui/vendor/egui-winit/LICENSE-APACHE >>"$root/usr/share/doc/$name/copyright"
-desktop-file-validate "packaging/mint/$name.desktop"
-install -Dm644 "packaging/mint/$name.desktop" "$root/usr/share/applications/$name.desktop"
-bash packaging/rust/icons.sh "$root/usr/share/icons/hicolor"
-install -Dm644 rust-ui/icon.png "$root/usr/share/pixmaps/$name.png"
-install -Dm755 "$out/tmtx-install" "$root/usr/lib/$name/install"
-install -Dm644 packaging/rust/dev.tmtx.rustpreview.update.policy "$root/usr/share/polkit-1/actions/dev.tmtx.rustpreview.update.policy"
-gpg --batch --dearmor <packaging/arch/tmtx.asc >"$root/usr/lib/$name/release.gpg"
-mkdir "$root/DEBIAN"
-chmod -R go-w "$root"
+bash packaging/rust/deb-stage.sh "$out" "$root"
 
 for suite in noble resolute; do
     if [[ $suite == noble ]]; then base=24.04 mint=22 glibc=2.39; else base=26.04 mint=27 glibc=2.43; fi

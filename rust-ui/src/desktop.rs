@@ -15,9 +15,17 @@ const SHOW: u8 = 1;
 const HIDE: u8 = 2;
 const QUIT: u8 = 3;
 static ACTION: AtomicU8 = AtomicU8::new(0);
-static AVAILABLE: AtomicBool = AtomicBool::new(false);
+const STARTING: u8 = 0;
+const UNAVAILABLE: u8 = 1;
+const AVAILABLE: u8 = 2;
+static TRAY_STATE: AtomicU8 = AtomicU8::new(STARTING);
+
+fn tray_available() -> bool {
+    TRAY_STATE.load(SeqCst) == AVAILABLE
+}
+
 static NOTIFY: AtomicBool = AtomicBool::new(true);
-static CLOSE: AtomicBool = AtomicBool::new(false);
+static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 static MAIN: OnceLock<winit::event_loop::EventLoopProxy<eframe::UserEvent>> = OnceLock::new();
 static CONTEXT: Mutex<Option<egui::Context>> = Mutex::new(None);
@@ -157,12 +165,13 @@ impl ksni::Tray for Tray {
         .collect()
     }
     fn tray_unavailable(&self, _: ksni::Error) -> bool {
-        AVAILABLE.store(false, SeqCst);
-        action(SHOW);
+        TRAY_STATE.store(UNAVAILABLE, SeqCst);
+        // Hidden::about_to_wait restores the window without overriding a queued Quit.
+        wake();
         true
     }
     fn tray_available(&self) {
-        AVAILABLE.store(true, SeqCst);
+        TRAY_STATE.store(AVAILABLE, SeqCst);
         wake()
     }
 }
@@ -208,11 +217,11 @@ fn path() -> Option<std::path::PathBuf> {
 }
 pub fn settings(ui: &mut egui::Ui, colors: appearance::Colors) {
     let mut n = NOTIFY.load(SeqCst);
-    let mut c = CLOSE.load(SeqCst);
+    let mut c = CLOSE_TO_TRAY.load(SeqCst);
     let mut changed = settings::switch(ui, &mut n, "Уведомления в фоне", colors);
     ui.weak("Без текста сообщения на экране.");
     ui.add_space(12.);
-    let available = AVAILABLE.load(SeqCst);
+    let available = tray_available();
     changed |= ui
         .add_enabled_ui(available, |ui| {
             settings::switch(ui, &mut c, "При закрытии скрывать в трей", colors)
@@ -222,14 +231,16 @@ pub fn settings(ui: &mut egui::Ui, colors: appearance::Colors) {
         action(HIDE);
     }
     if !available {
-        ui.small("Системный трей недоступен");
+        ui.small("Трей недоступен. Крестик закроет приложение.");
+    } else if c {
+        ui.weak("Для выхода выберите «Завершить работу» в меню значка.");
     }
     if FAILED.load(SeqCst) {
         ui.small("Служба уведомлений недоступна");
     }
     if changed {
         NOTIFY.store(n, SeqCst);
-        CLOSE.store(c, SeqCst);
+        CLOSE_TO_TRAY.store(c, SeqCst);
         if let Some(p) = path() {
             let save = || -> std::io::Result<()> {
                 let d = p.parent().unwrap();
@@ -255,7 +266,7 @@ pub fn start(proxy: winit::event_loop::EventLoopProxy<eframe::UserEvent>) {
             .is_ok()
         {
             NOTIFY.store(b[0] == 1, SeqCst);
-            CLOSE.store(b[1] == 1, SeqCst);
+            CLOSE_TO_TRAY.store(b[1] == 1, SeqCst);
         }
     }
     let (tx, mut rx) = tokio::sync::mpsc::channel(1);
@@ -271,8 +282,10 @@ pub fn start(proxy: winit::event_loop::EventLoopProxy<eframe::UserEvent>) {
         };
         rt.block_on(async move {
             tokio::spawn(async move {
-                if let Ok(handle) = Tray(0).spawn().await {
-                    AVAILABLE.store(true, SeqCst);
+                // Keep watching when the desktop panel starts after TMTX. With
+                // this option spawn can succeed after calling tray_unavailable.
+                if let Ok(handle) = Tray(0).assume_sni_available(true).spawn().await {
+                    let _ = TRAY_STATE.compare_exchange(STARTING, AVAILABLE, SeqCst, SeqCst);
                     wake();
                     while counts.changed().await.is_ok() {
                         let n = *counts.borrow_and_update();
@@ -280,9 +293,9 @@ pub fn start(proxy: winit::event_loop::EventLoopProxy<eframe::UserEvent>) {
                             break;
                         }
                     }
-                    AVAILABLE.store(false, SeqCst);
-                    action(SHOW);
                 }
+                TRAY_STATE.store(UNAVAILABLE, SeqCst);
+                wake();
             });
             while rx.recv().await.is_some() {
                 let ok = matches!(
@@ -337,6 +350,16 @@ pub struct Window {
     pub frame_dark: Option<bool>,
     pub maximize: bool,
 }
+fn window_action(action: u8, close: bool, close_to_tray: bool, available: bool) -> u8 {
+    if action == QUIT || (close && !(close_to_tray && available)) {
+        QUIT
+    } else if close || action == HIDE {
+        if available { HIDE } else { 0 }
+    } else {
+        action
+    }
+}
+
 impl eframe::App for Window {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let a = ACTION.swap(0, SeqCst);
@@ -366,8 +389,8 @@ impl eframe::App for Window {
             }
             return;
         }
-        let hide_on_close = CLOSE.load(SeqCst) && AVAILABLE.load(SeqCst);
-        if self.quitting || a == QUIT || (close && !hide_on_close) {
+        let a = window_action(a, close, CLOSE_TO_TRAY.load(SeqCst), tray_available());
+        if self.quitting || a == QUIT {
             self.quitting = true;
             HIDDEN.store(false, SeqCst);
             if let Some(session) = app.session.as_mut() {
@@ -393,7 +416,7 @@ impl eframe::App for Window {
         if a == SHOW {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
-        if (a == HIDE || (close && CLOSE.load(SeqCst))) && AVAILABLE.load(SeqCst) {
+        if a == HIDE {
             HIDDEN.store(true, SeqCst);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -477,13 +500,24 @@ impl winit::application::ApplicationHandler<eframe::UserEvent> for Hidden<'_> {
         app.request_visible_history();
         let a = ACTION.swap(0, SeqCst);
         self.quit = a == QUIT;
-        if self.quit || show || a == SHOW || !AVAILABLE.load(SeqCst) {
+        if self.quit || show || a == SHOW || !tray_available() {
             events.exit();
         }
     }
 }
 pub fn attach(ctx: &egui::Context) {
     *CONTEXT.lock().unwrap() = Some(ctx.clone());
+}
+
+#[test]
+fn closing_requires_a_reachable_tray_and_respects_explicit_exit() {
+    assert_eq!(window_action(0, true, true, true), HIDE);
+    assert_eq!(window_action(0, true, false, true), QUIT);
+    assert_eq!(window_action(0, true, true, false), QUIT);
+    assert_eq!(window_action(QUIT, true, true, true), QUIT);
+    assert_eq!(window_action(QUIT, false, true, true), QUIT);
+    assert_eq!(window_action(HIDE, false, false, true), HIDE);
+    assert_eq!(window_action(HIDE, false, true, false), 0);
 }
 
 #[test]
