@@ -72,7 +72,7 @@ Saved profiles keep encrypted records and keyed search tokens in `store/search-v
 
 Scroll up for earlier messages. After five pages without visible messages, click **Load earlier messages** to continue. The main timeline normally keeps up to 500 messages. Use **History** for older pages, **Earlier** and **Later** to navigate and **Back to chat** to return. New messages continue to arrive.
 
-Choose **Full history** to load all available pages for one room. Pause stops after the current request. Resume retries a failed or repeated page token. Use **Top** to jump to the beginning. After scrolling up, click the down arrow above the composer to return to the latest message. This also takes you out of the archive view and keeps your draft. This removes the 500-message limit for that room until the end of the session. Large chats can use substantial memory. The app lays out visible rows and a small margin. Server access limits and missing keys still apply.
+Choose **Full history** to load all available pages for one room. Pause stops after the current request. Resume retries a failed or repeated page token. Use **Top** to jump to the beginning. After scrolling up, click the down arrow above the composer to return to the latest message. The number above the arrow counts incoming messages that arrive while you browse older ones, even in muted rooms. Returning to the bottom clears the count. The arrow also exits the archive view and keeps your draft. This removes the 500-message limit for that room until the end of the session. Large chats can use substantial memory. The app lays out visible rows and a small margin. Server access limits and missing keys still apply.
 
 ## Voice messages
 
@@ -142,7 +142,7 @@ Starting with 0.1.0-29 the package is `tmtx`. Install it manually once when swit
 
 ## Debian packages for amd64
 
-For Debian 13, choose `tmtx_0.1.0-30-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 30 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
+For Debian 13, choose `tmtx_0.1.0-31-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 31 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
 
 ## Third-party components
 

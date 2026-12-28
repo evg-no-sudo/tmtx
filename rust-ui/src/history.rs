@@ -104,20 +104,61 @@ impl Room {
     }
 }
 
+// Only count live arrivals while browsing older messages. Matrix notification
+// counts also depend on push rules and can be zero in muted rooms.
+#[derive(Default)]
+pub(super) struct JumpUnread {
+    pub(super) tracking: bool,
+    pub(super) messages: BTreeSet<String>,
+    // Wait for decryption to distinguish messages from reactions and edits.
+    pub(super) pending: BTreeSet<String>,
+}
+
+impl JumpUnread {
+    pub(super) fn set_tracking(&mut self, away: bool) {
+        if self.tracking && !away {
+            self.messages.clear();
+            self.pending.clear();
+        }
+        self.tracking = away;
+    }
+
+    pub(super) fn resolve(&mut self, event: &str, incoming: bool) {
+        if self.pending.remove(event) && incoming {
+            self.messages.insert(event.to_owned());
+        }
+    }
+
+    pub(super) fn forget(&mut self, event: &str) {
+        self.messages.remove(event);
+        self.pending.remove(event);
+    }
+}
+
 // Paint over the timeline without reserving space or changing measured rows.
 pub(super) fn jump_button(
     ui: &egui::Ui,
     bounds: egui::Rect,
     c: appearance::Colors,
     enabled: bool,
+    unread: usize,
 ) -> bool {
     use egui::{Color32, Rect, Sense, Stroke, Vec2, vec2};
     let center = bounds.right_bottom() - vec2(25., 25.);
-    let rect = Rect::from_center_size(center, Vec2::splat(44.));
+    let mut rect = Rect::from_center_size(center, Vec2::splat(44.));
+    let badge_center = center - vec2(0., 22.);
+    if unread > 0 {
+        rect.min.y = badge_center.y - 11.;
+    }
     if !bounds.contains_rect(rect) {
         return false;
     }
     let label = gettext!("К последнему сообщению");
+    let hint = if unread > 0 {
+        format!("{label} · {unread}")
+    } else {
+        label.to_owned()
+    };
     let response = ui.interact(
         rect,
         egui::Id::new("chat-jump-to-latest"),
@@ -127,7 +168,7 @@ pub(super) fn jump_button(
             Sense::hover()
         },
     );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &hint));
     let p = ui.painter();
     let hover = enabled && response.hovered();
     p.circle_filled(center + vec2(0., 2.), 22., Color32::from_black_alpha(32));
@@ -152,10 +193,23 @@ pub(super) fn jump_button(
         ],
         stroke,
     );
+    if unread > 0 {
+        let text = if unread > 99 {
+            "99+".into()
+        } else {
+            unread.to_string()
+        };
+        let galley = p.layout_no_wrap(text, egui::FontId::proportional(12.), c.base);
+        let size = vec2((galley.size().x + 12.).max(20.), 20.);
+        let badge = Rect::from_center_size(badge_center, size);
+        p.rect_filled(badge.expand(2.), 12., c.base);
+        p.rect_filled(badge, 10., c.accent);
+        p.galley(badge_center - galley.size() * 0.5, galley, c.base);
+    }
     enabled
         && response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(label)
+            .on_hover_text(hint)
             .clicked()
 }
 

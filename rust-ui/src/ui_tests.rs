@@ -2811,3 +2811,120 @@ fn jump_from_history_returns_to_the_live_tail() {
     assert!(s.jump_button().is_none());
     assert_eq!(s.app.rooms[0].draft, "черновик");
 }
+
+#[test]
+fn jump_badge_counts_live_incoming_messages_only() {
+    let mut s = Screen::new(840., 600.);
+    let room = &mut s.app.rooms[0];
+    let id = room.id.clone().unwrap();
+    let sample = room.messages[0].clone();
+    let incoming = |event: &str| Message {
+        id: event.into(),
+        body: "Новое сообщение".into(),
+        ..sample.clone()
+    };
+    room.muted = true;
+    room.messages = (0..35).map(|i| incoming(&format!("$row{i}"))).collect();
+    s.settle();
+    let wheel = |delta| {
+        vec![
+            Event::PointerMoved(pos2(635., 280.)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., delta),
+                modifiers: Modifiers::NONE,
+            },
+        ]
+    };
+    s.frame(wheel(380.));
+    for _ in 0..30 {
+        s.frame(vec![]);
+    }
+    let plain = s.jump_button().unwrap();
+    s.app.apply(Update::Text(id.clone(), incoming("$new")));
+    s.app.apply(Update::Text(id.clone(), incoming("$new")));
+    s.app.apply(Update::Text(
+        id.clone(),
+        Message {
+            sender: s.app.me.clone(),
+            ..incoming("$self")
+        },
+    ));
+    s.app.apply(Update::Flags(id.clone(), true, 0));
+    s.app.apply(Update::Reaction(
+        id.clone(),
+        "$react".into(),
+        "$new".into(),
+        "👍".into(),
+        sample.sender.clone(),
+    ));
+    s.app.apply(Update::Text(id.clone(), incoming("$second")));
+    s.settle();
+    let button = s.jump_button().unwrap();
+    assert!(button.contains(s.find("2").center()));
+    assert_eq!(plain.bottom(), button.bottom());
+    assert_eq!(s.app.rooms[0].unread, 0);
+    s.app.apply(Update::Removed(id.clone(), "$new".into()));
+    s.settle();
+    assert!(button.contains(s.find("1").center()));
+    s.frame(wheel(-2500.));
+    for _ in 0..60 {
+        s.frame(vec![]);
+    }
+    assert!(s.jump_button().is_none());
+    s.frame(wheel(380.));
+    s.settle();
+    assert_eq!(s.jump_button(), Some(plain));
+}
+
+#[test]
+fn jump_badge_in_archive_waits_for_decryption_and_resets_on_click() {
+    let mut s = Screen::new(900., 620.);
+    let room = &mut s.app.rooms[0];
+    let id = room.id.clone().unwrap();
+    let sample = room.messages[0].clone();
+    let event = |name: &str| {
+        Update::Text(
+            id.clone(),
+            Message {
+                id: name.into(),
+                ..sample.clone()
+            },
+        )
+    };
+    s.app.apply(Update::Undecrypted(id.clone(), "$old".into()));
+    s.app.apply(Update::History(
+        id.clone(),
+        Page::Recent,
+        None,
+        vec![event("$archive")],
+    ));
+    s.settle();
+    let plain = s.jump_button().unwrap();
+    s.app.apply(Update::Resolved(
+        id.clone(),
+        "$old".into(),
+        Some(Box::new(event("$old"))),
+    ));
+    s.app.apply(Update::Undecrypted(id.clone(), "$new".into()));
+    s.settle();
+    assert_eq!(s.jump_button(), Some(plain));
+    s.app.apply(Update::Resolved(
+        id.clone(),
+        "$new".into(),
+        Some(Box::new(event("$new"))),
+    ));
+    s.settle();
+    assert!(s.jump_button().unwrap().contains(s.find("1").center()));
+    for i in 1..=99 {
+        s.app.apply(event(&format!("$live{i}")));
+    }
+    s.settle();
+    let badge = s.find("99+");
+    assert!(s.jump_button().unwrap().contains_rect(badge));
+    s.click(badge.center(), PointerButton::Primary);
+    s.settle();
+    assert!(s.app.rooms[0].archive.is_none());
+    assert!(s.jump_button().is_none());
+    assert!(s.app.rooms[0].jump_unread.messages.is_empty());
+}

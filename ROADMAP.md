@@ -10,6 +10,7 @@
 
 | Release | Result | Scope |
 | --- | --- | --- |
+| [0.1.0-31](docs/qa/QA-0.1.0-31.md) | The jump button counts new messages while you browse history. | Checked encrypted chat, muted notifications, redactions and returning from the archive. |
 | [0.1.0-30](docs/qa/QA-0.1.0-30.md) | Jump to the latest message, record voice messages, transcribe locally and choose from five interface languages. | Checked scrolling, draft retention, voice exchange with Element Desktop and Whisper Base transcription. |
 | [0.1.0-29](docs/qa/QA-0.1.0-29.md) | Package and executable renamed to `tmtx`. The new profile leaves the previous one intact. | One-time [manual installation](INSTALL.md). Separate profiles tested, Mint packages launched on virtual X11 and Wayland displays. |
 | [0.1.0-28](docs/qa/QA-0.1.0-28.md) | The desktop app is now TMTX. An existing session kept its device ID and private read receipt preference. | Isolated X11 sessions with a local Matrix server and keyring. |

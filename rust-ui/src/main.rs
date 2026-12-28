@@ -166,6 +166,7 @@ struct Room {
     outbox: Vec<Message>,
     upload_progress: BTreeMap<String, u8>,
     reveal_tail: bool,
+    jump_unread: history::JumpUnread,
     reacting: bool,
     reply: Option<String>,
     failed: BTreeSet<String>,
@@ -331,6 +332,7 @@ impl Room {
             self.at_start = false;
             self.earlier = None;
             let id = self.messages[0].id.clone();
+            self.jump_unread.forget(&id);
             self.missing.remove(&id, &mut self.messages);
             if !self.has_target(&id) {
                 self.reactions.retain(|_, (target, _, _)| target != &id);
@@ -482,6 +484,7 @@ impl Room {
         }
         for id in &removed {
             self.edits.retain(|e, edit| e != id && &edit.target != id);
+            self.jump_unread.forget(id);
             archive.missing.remove(id, &mut archive.messages);
             self.missing.remove(id, &mut self.messages);
         }
@@ -1028,7 +1031,11 @@ impl Preview {
             Update::Verification(dialog) => self.verification = Some(dialog),
             Update::Undecrypted(id, event) => {
                 if let Some(room) = self.by_id(&id) {
+                    if room.jump_unread.tracking && !room.has_target(&event) {
+                        room.jump_unread.pending.insert(event.clone());
+                    }
                     if let Some(old) = room.missing.add(event, &room.messages) {
+                        room.jump_unread.forget(&old);
                         if !room.has_target(&old) {
                             room.reactions.retain(|_, (id, _, _)| id != &old);
                         }
@@ -1036,12 +1043,14 @@ impl Preview {
                 }
             }
             Update::Resolved(id, event, update) => {
+                let text = match update.as_deref() {
+                    Some(Update::Text(r, m)) if r == &id && m.id == event => Some(m),
+                    _ => None,
+                };
+                let incoming = text.is_some_and(|m| m.sender != self.me);
                 if let Some(room) = self.by_id(&id) {
-                    let text = match update.as_deref() {
-                        Some(Update::Text(r, m)) if r == &id => Some(m),
-                        _ => None,
-                    };
                     let mut relevant = room.missing.resolve(&event, text, &mut room.messages);
+                    room.jump_unread.resolve(&event, relevant && incoming);
                     if let Some(a) = &mut room.archive {
                         relevant |= a.missing.resolve(&event, text, &mut a.messages);
                     }
@@ -1246,16 +1255,22 @@ impl Preview {
                 }
             }
             Update::Text(id, msg) => {
-                let public_due = self.synced && self.share_reads && msg.sender != self.me;
+                let incoming = msg.sender != self.me;
+                let public_due = self.synced && self.share_reads && incoming;
                 if let Some(room) = self.by_id(&id) {
                     if let Some(existing) = room.messages.iter_mut().find(|m| m.id == msg.id) {
                         if msg.media.is_some() && existing.media.is_none() {
                             *existing = msg;
                         }
-                    } else if !room
+                    } else if room
                         .missing
                         .resolve(&msg.id, Some(&msg), &mut room.messages)
                     {
+                        room.jump_unread.resolve(&msg.id, incoming);
+                    } else {
+                        if incoming && room.jump_unread.tracking {
+                            room.jump_unread.messages.insert(msg.id.clone());
+                        }
                         // Muted rooms may have a zero notification count.
                         room.public_due = public_due.then(|| msg.id.clone());
                         room.messages.push(msg);
@@ -1319,6 +1334,7 @@ impl Preview {
                     if room.reply.as_ref() == Some(&event) {
                         room.reply = None;
                     }
+                    room.jump_unread.forget(&event);
                     room.missing.remove(&event, &mut room.messages);
                     if let Some(a) = &mut room.archive {
                         a.missing.remove(&event, &mut a.messages);
@@ -2632,13 +2648,16 @@ impl Preview {
                 let room = &mut self.rooms[current];
                 room.previous_offset = offset;
                 let below = timeline.content_size.y - timeline.inner_rect.height() - offset;
+                let away = room.archive.is_some() || below > 8.;
+                room.jump_unread.set_tracking(away);
                 if !reveal
-                    && (room.archive.is_some() || below > 8.)
+                    && away
                     && history::jump_button(
                         ui,
                         timeline_bounds,
                         c,
                         room.archive.is_none() || !room.loading,
+                        room.jump_unread.messages.len(),
                     )
                 {
                     if room.archive.is_some() {

@@ -52,9 +52,9 @@ bash scripts/rust/build-rust.sh
 
 | Цель | Пример команды | Что потребуется |
 | --- | --- | --- |
-| Mint 22.x и 27 | `bash scripts/rust/package-rust-mint.sh 30` | dpkg-deb, desktop-file-validate, сборка с совместимой glibc для обеих систем |
-| Arch Linux и CachyOS | `bash scripts/rust/package-rust-arch.sh 30` | makepkg, pacman, bsdtar |
-| Debian 12 | `bash scripts/rust/package-rust-debian.sh 30 12` | dpkg-deb, desktop-file-validate, окружение целевого Debian или `DEBIAN_SYSROOT` |
+| Mint 22.x и 27 | `bash scripts/rust/package-rust-mint.sh 31` | dpkg-deb, desktop-file-validate, сборка с совместимой glibc для обеих систем |
+| Arch Linux и CachyOS | `bash scripts/rust/package-rust-arch.sh 31` | makepkg, pacman, bsdtar |
+| Debian 12 | `bash scripts/rust/package-rust-debian.sh 31 12` | dpkg-deb, desktop-file-validate, окружение целевого Debian или `DEBIAN_SYSROOT` |
 
 Собирайте каждый пакет в окружении целевой версии. При использовании `DEBIAN_SYSROOT` отдельно настройте CMake для сборки Whisper с совместимыми заголовками C и C++. Разделяйте каталоги сборки для разных систем. Проверяйте версии символов glibc и libstdc++ с загрузчиком целевой системы.
 
