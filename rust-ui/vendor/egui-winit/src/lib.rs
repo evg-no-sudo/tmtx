@@ -365,6 +365,11 @@ impl State {
                             .push(egui::Event::Ime(egui::ImeEvent::Preedit(text.clone())));
                     }
                     winit::event::Ime::Commit(text) => {
+                        // TMTX: IBus on X11 can commit each letter without a preedit.
+                        // TextEdit needs the current cursor anchor for each new commit.
+                        // This is a no-op if a composition is already active.
+                        #[cfg(target_os = "linux")]
+                        self.ime_event_enable();
                         self.egui_input
                             .events
                             .push(egui::Event::Ime(egui::ImeEvent::Commit(text.clone())));

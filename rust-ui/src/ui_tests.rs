@@ -2448,6 +2448,42 @@ fn public_reads_only_mark_visible_incoming_events_and_reset_on_logout() {
 }
 
 #[test]
+fn timeline_scrollbar_clears_outgoing_avatars_even_on_hover() {
+    for (width, count) in [(720., 30), (1360., 500)] {
+        let mut s = Screen::new(width, 600.);
+        let (session, _rx) = Session::fixture();
+        s.app.session = Some(session);
+        s.app.apply(Update::Online(true));
+        let room = &mut s.app.rooms[0];
+        let sample = room.messages[1].clone();
+        room.messages = (0..count)
+            .map(|i| Message {
+                id: format!("$out{i}"),
+                ..sample.clone()
+            })
+            .collect();
+        s.settle();
+        let avatar = s.find("В").center().x;
+        s.frame(vec![Event::PointerMoved(pos2(width - 6., 300.))]);
+        for _ in 0..15 {
+            s.frame(vec![]);
+        }
+        let bar = s
+            .boxes
+            .iter()
+            .map(|(_, rect)| *rect)
+            .find(|r| r.right() > width - 24. && r.width() <= 12. && r.height() > 300.)
+            .expect("timeline scrollbar");
+        assert!(bar.width() >= 9., "scrollbar did not expand: {bar:?}");
+        assert_eq!(s.find("В").center().x, avatar);
+        assert!(
+            bar.left() >= avatar + 19. + 3.,
+            "avatar at {avatar}, bar {bar:?}"
+        );
+    }
+}
+
+#[test]
 fn offline_local_echo_is_visible_at_the_end_of_a_virtualized_timeline() {
     let mut s = Screen::new(900., 620.);
     let (session, _rx) = Session::fixture();

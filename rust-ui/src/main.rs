@@ -2020,7 +2020,13 @@ impl Preview {
                 let virtualized = room.archive.is_none()
                     && (room.visible().len() >= 80 || room.download.is_some());
                 let mut rows = room.rows.borrow_mut();
+                // Let the floating scrollbar expand into the panel's right margin.
+                // Keep the same line width for layout, cached heights and hover.
+                let message_width = ui.available_width();
+                let bar = ui.spacing().scroll;
+                ui.set_max_width(message_width + bar.bar_width + bar.bar_inner_margin);
                 let mut scroll = egui::ScrollArea::vertical()
+                    .auto_shrink([false, true])
                     .id_salt((
                         "chat",
                         &room.id,
@@ -2029,15 +2035,14 @@ impl Preview {
                     ))
                     .stick_to_bottom(jump.is_none() && focus.is_none())
                     .animated(!virtualized);
-                if virtualized
-                    && let Some(y) = rows.prepare(room.visible(), ui.available_width(), jump)
-                {
+                if virtualized && let Some(y) = rows.prepare(room.visible(), message_width, jump) {
                     scroll = scroll.vertical_scroll_offset(y);
                 }
                 if reveal && virtualized && !room.visible().is_empty() {
                     scroll = scroll.vertical_scroll_offset(rows.y(room.visible().len()));
                 }
                 let timeline = scroll.show_viewport(ui, |ui, viewport| {
+                    ui.set_max_width(message_width);
                     ui.multiply_opacity(fade);
                     if room.archive.is_none()
                         && room.download.is_none()
