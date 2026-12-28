@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 test -f src/rust/Cargo.lock
 mkdir -p tools
 if [[ -f /etc/linuxmint/info ]]; then
-  exec bash prepare-mint.sh
+  exec bash scripts/qt/prepare-mint.sh
 fi
 pacman -Sp --print-format '%l %h' cmake ninja nasm clang20 llvm20-libs squashfs-tools > deps/current-packages
 while read -r url hash; do
@@ -14,4 +14,4 @@ while read -r url hash; do
   echo "$hash  $file" | sha256sum -c -
   bsdtar xf "$file" -C tools usr
 done <deps/current-packages
-bash prepare-common.sh
+bash scripts/qt/prepare-common.sh

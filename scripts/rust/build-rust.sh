@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 if [[ -x tools/bin/cargo && -d deps/qa10-ui-cargo ]]; then
     export PATH="$PWD/tools/bin:$PATH" CARGO_HOME="$PWD/deps/qa10-ui-cargo"
     export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/deps/qa10-ui-target}"

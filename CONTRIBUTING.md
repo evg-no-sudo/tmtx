@@ -1,48 +1,58 @@
-# Как помочь TMTX
+**English** · [Русский](CONTRIBUTING.ru.md)
 
-## Сообщить об ошибке
+# Contribute to TMTX
 
-Проверьте [открытые задачи](https://github.com/evg-no-sudo/tmtx/issues) и [дорожную карту](ROADMAP.md). Если проблема новая, [создайте задачу](https://github.com/evg-no-sudo/tmtx/issues/new).
+## Report a problem
 
-Укажите версию TMTX, пакет, дистрибутив, рабочий стол и тип сеанса (X11 или Wayland). Опишите последовательность действий, ожидаемый результат и что произошло. Для ошибки ввода пригодятся раскладка и метод ввода. Для сообщений укажите тип чата и версию второго клиента.
+Check [existing issues](https://github.com/evg-no-sudo/tmtx/issues) and the [roadmap](ROADMAP.md) before [opening an issue](https://github.com/evg-no-sudo/tmtx/issues/new). Include the version, package, distribution, desktop, X11 or Wayland, steps to reproduce, expected result and actual result. For input problems include the keyboard layout and input method. For messaging include the room type and the other client's version.
 
-Воспроизводите проблему на тестовом аккаунте. Перед публикацией проверьте снимки экрана и журналы. Уберите личные сообщения, идентификаторы, адреса серверов и данные для входа. Никогда не прикладывайте токены, ключи восстановления, файлы экспорта или профиль.
+Use a test account. Remove personal data, IDs, server addresses and credentials from logs and screenshots. Never attach tokens, recovery keys, exports or profile data.
 
-## Запустить из исходников
+## Source layout
 
-Основной клиент находится в [rust-ui](rust-ui/), предыдущий — в [src](src/). Для разработки на Linux x86_64 нужны актуальный стабильный Rust с Cargo, компилятор нативных зависимостей, Python 3 и binutils. Запускайте команды из корня проекта.
+| Directory | Contents |
+| --- | --- |
+| [rust-ui](rust-ui/) | Current client, installer and tests |
+| [scripts/rust](scripts/rust/) | Build and package entry points |
+| [packaging](packaging/) | Package metadata, icons, signature tooling and integration tests |
+| [docs/qa](docs/qa/) | Release test reports |
+| [src](src/) and [scripts/qt](scripts/qt/) | Previous Qt client and its build and test tools |
+
+## Run from source
+
+Use current stable Rust and Cargo, a native compiler, Python 3 and binutils on x86_64 Linux. Run commands from the repository root.
 
 ```bash
 cargo run --manifest-path rust-ui/Cargo.toml --locked -- --demo
 ```
 
-Демонстрация работает автономно. Для подключения к серверу замените `--demo` на `--matrix`. Клиент может открыть сохранённый профиль. Для тестов с сервером используйте отдельное окружение с тестовой учётной записью.
+Demo mode works offline. Replace `--demo` with `--matrix` to connect to a server. Use a separate test environment because the app can open an existing saved profile.
 
-## Проверить изменения
+## Test changes
 
 ```bash
 cargo fmt --manifest-path rust-ui/Cargo.toml -- --check
 cargo test --manifest-path rust-ui/Cargo.toml --locked
 ```
 
-Отдельные проверки запускают локальные сетевые службы. Для них выполните `cargo test --manifest-path rust-ui/Cargo.toml --locked -- --ignored`. Для проверки русского ввода после сборки выполните `bash rust-ui/tests/ibus-x11.sh release/rust/tmtx-rust-preview`. Нужны Xvfb, xauth, D-Bus, IBus с XIM, setxkbmap, xdotool, xclip, libXtst и локаль ru_RU.UTF-8.
+Run local networking tests with `cargo test --manifest-path rust-ui/Cargo.toml --locked -- --ignored`. After building, run `bash rust-ui/tests/ibus-x11.sh release/rust/tmtx-rust-preview` to check Cyrillic input. It requires Xvfb, xauth, D-Bus, IBus with XIM, setxkbmap, xdotool, xclip, libXtst and the ru_RU.UTF-8 locale.
 
-В описании изменения укажите, какую проблему оно решает, как её воспроизвести и где проверено исправление. Для изменений интерфейса приложите снимки светлой и тёмной тем с демонстрационными данными.
+Explain what changed and how you verified it. For UI work, include light and dark screenshots with sample data.
 
-## Собрать пакеты
+## Build packages
 
 ```bash
-bash build-rust.sh
+bash scripts/rust/build-rust.sh
 ```
 
-Сценарий выполняет тесты, собирает клиент и установщик в профиле `dev` и помещает их в `release/rust/`. Для упаковки нужны GnuPG, `gdk-pixbuf-thumbnailer` с поддержкой SVG (librsvg) и инструменты целевой системы.
+The script runs tests and builds the client and installer in the `dev` profile under `release/rust/`. Packaging requires GnuPG, `gdk-pixbuf-thumbnailer` with librsvg, and distribution tools.
 
-| Цель | Пример команды | Что потребуется |
+| Target | Example | Requirements |
 | --- | --- | --- |
-| Mint 22.x и 27 | `bash package-rust-mint.sh 27` | dpkg-deb, desktop-file-validate, сборка с совместимой glibc для обеих систем |
-| Arch Linux и CachyOS | `bash package-rust-arch.sh 27` | makepkg, pacman, bsdtar |
-| Debian 12 | `bash package-rust-debian.sh 27 12` | dpkg-deb, desktop-file-validate, окружение целевого Debian или `DEBIAN_SYSROOT` |
+| Mint 22.x and 27 | `bash scripts/rust/package-rust-mint.sh 28` | dpkg-deb, desktop-file-validate and a compatible glibc baseline |
+| Arch Linux and CachyOS | `bash scripts/rust/package-rust-arch.sh 28` | makepkg, pacman, bsdtar |
+| Debian 12 | `bash scripts/rust/package-rust-debian.sh 28 12` | dpkg-deb, desktop-file-validate, matching Debian or `DEBIAN_SYSROOT` |
 
-Первый аргумент — ревизия пакета. Для нового выпуска задайте новый номер. Второй аргумент для Debian — версия системы от 10 до 13. Сценарий Debian сам пересобирает исполняемые файлы под выбранную систему. [Параметры сборки Debian](rust-ui/README.md#пакеты-debian-для-amd64).
+The first argument is the package revision. Use a new number for each release. Debian also takes the major version from 10 to 13 and rebuilds the binaries for it. See [Debian packages](rust-ui/README.md#debian-packages-for-amd64).
 
-При подготовке выпуска обновите ссылки и примеры в README и инструкции по установке, приложите отчёт о проверке и отметьте завершённые задачи в дорожной карте. Разделяйте проверки на целевой ОС, симуляцию установки и тесты исполняемого файла на другом дистрибутиве.
+Keep `tmtx-rust-preview` identifiers, the `rust-v` tag prefix and the Secret Service attributes stable across display name changes. Test upgrades from an earlier package. Update both language versions of the release links, install examples and roadmap. Document which checks ran on target systems, which used APT simulation and which ran binaries on another distribution.

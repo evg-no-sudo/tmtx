@@ -18,6 +18,8 @@ for package in sys.argv[1:]:
         subprocess.run(["desktop-file-validate", desktop], check=True)
         os.environ["PATH"] = str(share.parent / "bin") + os.pathsep + os.environ["PATH"]
         entry = Gio.DesktopAppInfo.new_from_filename(str(desktop))
+        assert entry.get_name() == "TMTX"
+        assert entry.get_executable() == name
         assert entry.get_icon().to_string() == name
         assert entry.get_startup_wm_class() == name
         icons = share / "icons"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 root=$PWD
 export PACKAGER="TMTX local test packages <build@tmtx.invalid>"
 rel=${1:?Specify a new positive pkgrel}

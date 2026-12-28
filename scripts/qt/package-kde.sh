@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Assemble from the Linux Mint build. No client invocation or installation.
 set -euo pipefail
-cd "$(dirname "$0")"
-source env.sh
+cd "$(dirname "$0")/../.."
+source scripts/qt/env.sh
 : "${QT_ROOT:?Linux Mint Qt SDK required}"
 QT_ROOT="$ROOT/tools/qt-kde"
 test -f "$QT_ROOT/lib/libQt6Core.so.6.12.1"
@@ -29,7 +29,7 @@ cp src/{LICENSE,LEGAL,THIRD_PARTY_NOTICES.md} "$dest/licenses/"
 cp /usr/share/doc/libssl3t64/copyright "$dest/licenses/OpenSSL"
 cp deps/ffmpeg-7.1.6/COPYING.LGPLv2.1 "$dest/licenses/FFmpeg"
 cp /usr/share/common-licenses/LGPL-3 "$dest/licenses/Qt"
-cp KDE.md power-check.py "$dest/"
+cp docs/qt/KDE.md docs/qt/KDE.ru.md scripts/qt/power-check.py "$dest/"
 # Walk DT_NEEDED without executing the client. Never import system Qt plugins.
 python3 - "$dest" "$QT_ROOT" <<'PY'
 from pathlib import Path

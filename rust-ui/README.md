@@ -1,169 +1,139 @@
-# TMTX на Rust · руководство пользователя
+**English** · [Русский](README.ru.md)
 
-TMTX — клиент Matrix для Linux с поддержкой X11 и Wayland. Основная версия находится в публичном бета-тестировании. Пакет называется `tmtx-rust-preview`. Профиль предыдущего клиента Qt хранится отдельно.
+# TMTX user guide
 
-[Установка](https://github.com/evg-no-sudo/tmtx/blob/main/INSTALL.md) · [Сообщения](#сообщения-и-форматирование) · [Поиск](#локальный-поиск) · [Вложения](#вложения-и-буфер-обмена) · [Восстановление](#проверка-своего-устройства-по-эмодзи) · [Обновления](#установленные-пакеты)
+TMTX is a Matrix desktop client for Linux on X11 and Wayland. The current public beta uses a separate profile from the older Qt client. For a first look, use a test account or run `tmtx-rust-preview --demo` without connecting to Matrix.
 
-## Первый вход
+[Installation](https://github.com/evg-no-sudo/tmtx/blob/main/INSTALL.md) · [Messages](#messages-and-formatting) · [Search](#local-search) · [Files](#attachments-and-playback) · [Recovery](#verify-a-device-and-restore-keys) · [Updates](#updates)
 
-Запустите `tmtx-rust-preview` для входа в Matrix или `tmtx-rust-preview --demo` для автономной демонстрации. Для первой проверки рекомендуем тестовый аккаунт. При запуске TMTX открывает сохранённый профиль. Если профиля нет, появится форма входа. На экране входа укажите полный HTTPS-адрес своего сервера Matrix без пути, имя пользователя и пароль. Перенаправления отключены. Проверяйте адрес до ввода пароля.
+## Sign in
 
-Для нового входа по умолчанию включено сохранение сеанса. Для временного входа откройте «Дополнительные параметры» и отметьте «Временный сеанс». Клиент сохраняет сеанс и случайный ключ локальной базы в Secret Service через secret-tool. Базы Matrix SDK находятся в ~/.local/share/tmtx-rust-preview/store. Пароль учётной записи в профиль не записывается. Поддерживается один сохранённый профиль. Второй процесс не может открыть его одновременно с первым. Для KWallet 6 нужен работающий Secret Service и плагин OpenSSL для QCA Qt 6. В Ubuntu 26.04 он входит в пакет libqca-qt6-plugins. Это зависимость службы KDE, сам TMTX не использует Qt. При следующем запуске клиент автоматически попытается открыть сохранённый профиль. Если связка ключей заблокирована, разблокируйте её и выберите «Продолжить сохранённый сеанс». Кнопка «Выйти» завершает сеанс и удаляет сохранённые локальные ключи при подтверждении сервера.
+Launch **TMTX** from your desktop or run `tmtx-rust-preview`. Enter the full HTTPS origin of your homeserver, without a path, your username and your password. Check the address before entering your password. Redirects are disabled.
 
-После нового входа без доступа к резервной копии появится предложение подтвердить устройство. Можно отложить проверку и нажать «Восстановить» под поиском чатов или в настройках учётной записи. В отдельном окне выберите «Ключ восстановления» или «Парольная фраза». Фраза должна быть настроена для хранилища Matrix, все пробелы сохраняются. Можно подтвердить устройство через другой клиент, если он передаёт ключ резервной копии. Когда SDK получит доступ к резервной копии, клиент обработает чаты в фоне. Повторять ввод для каждой комнаты не требуется.
+By default, TMTX saves one session. For a temporary session, open «Дополнительные параметры» and select «Временный сеанс». The saved profile uses Secret Service via `secret-tool` for session credentials and a random database key. The account password is not stored. Matrix SDK databases are under `~/.local/share/tmtx-rust-preview/store`. Only one process can open this profile at a time.
 
-Кнопка с карандашом над списком чатов или Ctrl+N открывает поиск людей по имени и Matrix ID. Подтвердите выбор собеседника, чтобы открыть существующий зашифрованный диалог или пригласить его в новый. Пункт «Создать комнату» открывает выбор участников, названия, описания и адреса. По умолчанию вход по приглашению. У открытой комнаты отдельно настраивается публикация в каталоге. При создании можно ограничить участие своим сервером и выбрать доступ к истории. Шифрование включено, гости отключены.
+For KWallet 6, enable Secret Service and the QCA Qt 6 OpenSSL plugin (`libqca-qt6-plugins` on Ubuntu 26.04). If the keyring is locked, unlock it and choose «Продолжить сохранённый сеанс». Logging out removes the saved local keys after the server confirms logout. **Do not log out to update the app.**
 
-## Сообщения и форматирование
+After sync, choose a chat. The app starts with the logo in the conversation area. Restoring from the tray keeps your selected chat.
 
-После синхронизации справа виден логотип TMTX, пока вы не выберете чат. При возврате из трея выбранный чат остаётся открытым. Поле сообщения сохраняет переносы строк при вставке. Shift+Enter добавляет новую строку, Enter отправляет сообщение.
+## Chats and spaces
 
-После редактирования сообщения всплывающая подсказка не появляется. Подтверждения других действий плавно исчезают за три секунды. Ошибки остаются до нажатия на крестик. Время показа системных уведомлений о новых сообщениях зависит от рабочего окружения Linux.
+Press **Ctrl+N** or click the pencil to search by name or Matrix ID. Confirm to open an existing encrypted conversation or invite someone to a new one. Choose «Создать комнату» to set the room name, members, description, address and history access. Rooms are encrypted, invite-only by default and closed to guests. You can restrict membership to your server. Directory listing is a separate choice for open rooms.
 
-Для оформления выделите текст в поле сообщения и откройте «Форматирование» правой кнопкой мыши. Можно ввести разметку вручную или использовать сочетания клавиш. До отправки маркеры видны в черновике.
+The sidebar lists encrypted rooms you have joined. Pick a space above search to include rooms in its nested spaces. Choose «Все пространства» and «Все» to search all available chats. Right-click a chat to pin it, change notifications, mark it read, search or copy its name. Stars reflect the server's `m.favourite` tag.
 
-| Стиль | Пример | Клавиши |
-|---|---|---|
-| Жирный | `**важно**` | Ctrl+B |
-| Курсив | `__курсив__` или `*курсив*` | Ctrl+I |
-| Подчёркивание | `++срок++` | Ctrl+U |
-| Зачёркивание | `~~отменено~~` | Ctrl+Shift+S |
-| Код | `` `x = 1` `` | Ctrl+Shift+M |
-| Блок кода | Три обратные кавычки до и после блока | Ctrl+Shift+D |
-| Цитата | `> Строка цитаты` | Ctrl+Shift+Q |
-| Спойлер | `\|\|развязка\|\|` | Ctrl+Shift+P |
-| Ссылка | `[Matrix](https://matrix.org/)` | Ctrl+K |
+## Messages and formatting
 
-Чтобы оставить маркеры в тексте, экранируйте их обратной косой чертой, например `\**пример\**`. В чате нажмите на спойлер, чтобы показать или снова скрыть его. Спойлер скрывает текст только визуально. Наведите мышь на ссылку HTTP или HTTPS, чтобы увидеть адрес. Ctrl+щелчок открывает её в браузере.
+**Enter** sends. **Shift+Enter** adds a line. Pasting preserves line breaks. Drafts are separate for each room. Select text and right-click «Форматирование», use a shortcut or type markup directly.
 
-Для Matrix клиент передаёт обычный текст и HTML с оформлением. В обычной версии вместо скрытого фрагмента передаётся «[Спойлер]». Входящие сообщения без HTML отображаются как присланы, даже если в них есть маркеры Markdown.
+| Style | Markup | Shortcut |
+| --- | --- | --- |
+| Bold | `**important**` | Ctrl+B |
+| Italic | `__text__` or `*text*` | Ctrl+I |
+| Underline | `++text++` | Ctrl+U |
+| Strikethrough | `~~text~~` | Ctrl+Shift+S |
+| Inline code | `` `x = 1` `` | Ctrl+Shift+M |
+| Code block | Three backticks before and after the block | Ctrl+Shift+D |
+| Quote | `> Quote` | Ctrl+Shift+Q |
+| Spoiler | `\|\|ending\|\|` | Ctrl+Shift+P |
+| Link | `[Matrix](https://matrix.org/)` | Ctrl+K |
 
-## Отправка без сети и отметки прочтения
+Escape literal markup with a backslash. TMTX sends both plain text and formatted HTML. A spoiler is a visual cover only. Click to reveal or hide it. The plain fallback replaces it with «[Спойлер]». Incoming plain text is displayed as sent. Hover over HTTP or HTTPS links to inspect them and Ctrl-click to open the browser.
 
-TMTX показывает зашифрованные комнаты, в которые аккаунт уже вступил. Он отправляет и принимает текст, показывает Matrix ID отправителя, хранит отдельные черновики и ищет по локальному индексу загруженной переписки. После первой синхронизации можно продолжать писать даже при обрыве связи. Текст и ответы сразу появляются в переписке, а поле ввода остаётся свободным. Часы рядом со временем означают, что сообщение ждёт подтверждения сервера. Одна галочка означает, что сервер принял сообщение. Две появляются после публичной отметки прочтения хотя бы от одного другого участника. Собственные отметки не учитываются.
+Right-click a message to reply, edit your text, forward or select several messages. Click a quote to jump to the original when available. Forwarding adds the original author's Matrix ID by default. This is sender-supplied attribution. You can omit it. Confirm the destination room before forwarding. Files are encrypted again. Deleting a selection requires permission for all items. The server checks each one, so some deletions may fail. Pinning exposes event IDs to the server.
 
-Matrix SDK повторяет отправку из очереди по порядку в каждом чате. В сохранённом профиле очередь хранится в локальном хранилище SDK и восстанавливается после перезапуска. Временный сеанс хранит её до закрытия приложения. Если отправка остановлена из-за ошибки, можно повторить её или убрать сообщение из очереди. После подтверждения вложения попадают в ту же очередь. Пока файл загружается, его отправку можно отменить.
+## Delivery and read receipts
 
-Для ответа щёлкните правой кнопкой по тексту и выберите «Ответить». Цитата строится из доступного сообщения. Щелчок по цитате прокручивает ленту к оригиналу. Выбор сохраняется отдельно для каждой комнаты, включая случай неудачной отправки.
+After the first sync you can continue composing during a network outage. Text and replies immediately appear in the timeline. The Matrix SDK retries in order within each chat. A saved session retains the queue across restarts. **Closing a temporary session discards unsent messages.** Retry or remove failed items. Attachments enter the queue after confirmation and you can cancel an active upload.
 
-Чтобы поставить реакцию, нажмите на время сообщения и выберите значок. Семь частых реакций видны сразу, остальные открываются кнопкой со стрелкой. Порядок зависит от добавленных вами реакций. В сохранённом профиле локально хранятся счётчики по значкам без привязки к сообщениям. Повторное нажатие снимает вашу реакцию. В этом клиенте Matrix SDK отправляет реакции открыто даже в зашифрованных комнатах. Сервер видит автора, значок и идентификатор сообщения. Текст сообщения в реакцию не включается.
+| Mark | Meaning |
+| --- | --- |
+| Clock | Waiting for the server |
+| ✓ | Accepted by the server |
+| ✓✓ | At least one other participant sent a public receipt for this or a later loaded message in the main timeline |
 
-Пункт «Прочтения и реакции» в меню сообщения показывает доступные публичные отметки и авторов реакций. Учитываются отметки на самом сообщении и последующих загруженных сообщениях основной ленты. В список прочитавших не попадают приватные отметки и прочтения в отдельных ветках. Публичную отметку можно отправить вручную для последнего входящего сообщения. При этом участники комнаты смогут увидеть ваш Matrix ID. По умолчанию участники чата видят, до какого сообщения вы прочитали переписку. Если настройка ещё не задана, публикация включится и при обновлении. Чтобы отправлять автоматические отметки приватно, отключите «Настройки → Уведомления → Делиться отметками прочтения». TMTX сохраняет ваш выбор в профиле. Если собеседник использует только приватные отметки, после доставки останется одна галочка.
+Private and thread-only receipts do not count. To send automatic receipts privately, turn off «Настройки → Уведомления → Делиться отметками прочтения». Public receipts are on by default if you have no saved preference. «Прочтения и реакции» lists visible receipts and reactions.
 
-## Действия с сообщениями
+Click the timestamp to react. Seven frequent reactions appear first. Choose the same one again to remove it. Frequency counts are local. **Reactions are sent in the clear**, even in encrypted rooms. The server can see the author, emoji and target event ID.
 
-Правой кнопкой откройте меню. Можно отредактировать свой текст, переслать сообщение или выбрать несколько. В режиме выбора отметьте нужные сообщения для копирования текста, пересылки или удаления. Действие «Удалить» доступно только при наличии прав на весь выбор. Сервер проверяет каждое событие отдельно. Операция может выполниться частично.
+## Local search
 
-При пересылке выберите другую зашифрованную комнату, проверьте её идентификатор и подтвердите отправку. По умолчанию в текст или подпись к файлу добавляется Matrix ID автора. Чтобы убрать эту строку, выключите «Указать Matrix ID автора». Подпись добавляет отправитель, она не удостоверяет авторство оригинала. Файлы шифруются заново. Получатели могут сохранить копию. Закрепление и открепление требуют соответствующих прав. Сервер видит идентификаторы закреплённых событий. Переход к сообщению доступен в пределах открытой страницы.
+Use **Ctrl+F** for the current room and **Ctrl+Shift+F** for the selected chats. Search is case-insensitive and returns up to 100 matches, including attachment names. Click a result or choose «Показать в истории» to fetch its context. This sends the event ID to the server. Your query stays local.
 
-По правому щелчку на чате доступны закрепление, управление уведомлениями, отметка прочтения, поиск и копирование названия. Закреплённые чаты отмечены звездой и сортируются по серверной метке m.favourite. Ctrl+F открывает поиск в чате, Ctrl+Shift+F — общий поиск. В переписке дни разделены датами. Наведите мышь на время сообщения для просмотра полной даты. В редакторе доступны выделение, вырезание, копирование и вставка текста. В меню сообщения есть копирование текста и ответ на сообщение.
+The index covers downloaded, decrypted history. Sync, edits, deletions and newly received keys update it. A deleted message may remain visible until the deletion arrives. Background indexing fetches up to 100 events per page at least two seconds apart without downloading attachments or marking rooms read. Temporary sessions limit each pass to ten pages across all rooms.
 
-## Локальный поиск
+Saved profiles keep encrypted records and keyed search tokens in `store/search-v1.sqlite`. Record sizes, edit times, database structure and repeated tokens can still be observed. Temporary sessions use memory. Turn off «Индексировать историю в фоне» to stop background work. «Очистить поисковый индекс» clears indexed content and progress but retains deletion markers. Loading messages again can index them again.
 
-Введите часть текста в строку над списком чатов. «Все чаты» учитывает выбранные пространство и фильтр. «В комнате» ограничивает результаты текущим чатом. Поиск без учёта регистра показывает до 100 совпадений, включая имена вложений и текст ранее открытых страниц. Нажатие на совпадение в открытой ленте прокручивает её к сообщению. У остальных результатов и закреплений нажмите «Показать в истории». Клиент запросит у сервера контекст события (до 40 соседних событий), выделит цель и прокрутит ленту к ней. «К чату» возвращает к текущей переписке. Для перехода сервер получает идентификатор события. Поисковый запрос остаётся на устройстве.
+## Chat history
 
-Индекс пополняется при синхронизации, загрузке истории и получении недостающих ключей. Обрабатываются полученные правки и удаления. Пока клиент не получил извещение об удалении, локальная копия может оставаться в результатах. Если часть истории отсутствует, загрузите соответствующие страницы через «История». После синхронизации клиент по очереди запрашивает историю зашифрованных комнат. За один запрос загружается до 100 событий, между запросами проходит не менее двух секунд. Фоновый обход не скачивает вложения и не посылает отметки прочтения. При выходе из приложения обход останавливается. Для сохранённого профиля позиции обхода шифруются и записываются вместе с сообщениями. Страницы с недоступными ключами будут запрошены повторно при следующем обходе.
+Scroll up for earlier messages. After five pages without visible messages, click «Загрузить раньше» to continue. The main timeline normally keeps up to 500 messages. Use «История» for older pages, «Раньше» and «Позже» to navigate and «К чату» to return. New messages continue to arrive.
 
-Во временном сеансе каждый обход ограничен десятью страницами суммарно по всем комнатам. В настройках можно остановить обход или вновь включить «Индексировать историю в фоне», например после восстановления ключей. Очистка индекса останавливает обход и сбрасывает сохранённые позиции. При большом архиве следите за свободным местом и расходом трафика.
+Choose «Вся история» to load all available pages for one room. Pause stops after the current request. Resume retries a failed or repeated page token. Use «К началу» and «Вниз» to navigate. This removes the 500-message limit for that room until the end of the session. Large chats can use substantial memory. The app lays out visible rows and a small margin. Server access limits and missing keys still apply.
 
-Для сохранённого профиля база store/search-v1.sqlite содержит зашифрованные записи XChaCha20-Poly1305 и поисковые метки BLAKE3 с ключом. Разные ключи выводятся из случайного секрета профиля. Структура базы, размеры записей, время правок и повторяемость меток остаются наблюдаемыми. Во временном сеансе индекс работает в памяти. При ошибке индекса доступен поиск по открытым сообщениям. «Настройки» → «Очистить поисковый индекс» удаляет документы и метки поиска. Отметки удалённых событий сохраняются для защиты от повторного добавления. Новые и повторно загруженные сообщения индексируются снова.
+## Attachments and playback
 
-## Загрузка истории
+Use **+**, drag files into the window, or paste with **Ctrl+V** or **Shift+Insert**. The clipboard accepts `image/png` and `text/uri-list`. On Wayland this depends on compositor support or XWayland. On GNOME without XWayland, install `wl-clipboard` for images and files.
 
-Сначала загружается открытый чат, затем закреплённые и остальные. При открытии чата клиент дополняет короткую ленту из синхронизации. При прокрутке к верхнему краю он запрашивает предыдущую страницу, даже если продолжается восстановление другого чата. После пяти страниц без новых видимых сообщений автозагрузка приостанавливается. Чтобы продолжить или повторить запрос после ошибки, нажмите «Загрузить раньше». В обычном режиме в основной ленте хранится до 500 сообщений. Для более старых открывается постраничная история. Клиент запрашивает до 100 событий комнаты на страницу. «Раньше» и «Позже» переключают страницы, «К чату» возвращает к текущей переписке. Пока вы читаете историю, новые сообщения поступают в основную ленту. «История» повторно загружает последнюю страницу. У каждой комнаты своя открытая страница. Загрузка страниц истории пополняет поисковый индекс. Если на странице нет текстовых сообщений, можно перейти дальше, пока сервер возвращает указатель следующей страницы. Нерасшифрованные события учитываются отдельно. Если ключи отсутствуют в резервной копии, этот способ не вернёт соответствующую переписку. Чтобы завершить сессию на сервере, нажмите «Выйти» и дождитесь подтверждения. При аварийном завершении или недоступности сети проверьте список устройств в другом клиенте и завершите оставшуюся сессию TMTX Rust Preview.
+Review the room, file list and previews before confirming. **Esc** cancels. Select up to eight nonempty regular files totalling 24 MiB. Server limits may be lower. Directories and symlinks are rejected. PNG and JPEG images can contain up to 24 million pixels and measure up to 16,384 pixels per side. Photos retain metadata, including possible location information. Screenshots are encoded as PNG. Files are separate encrypted events. Draft text and replies stay in the composer. After a partial failure, check which files remain before retrying.
 
-## Вся история одного чата
+TMTX checks file extensions and headers for audio and video. Recognized media use `m.audio` or `m.video`. Other files use `m.file`. Click play or the video to download it fully and play inline. Click again to pause, drag the slider to seek, use the speaker to mute and the down arrow to save. Switching chats, hiding the window in the tray or starting another recording stops playback.
 
-Нажмите «Вся история» в заголовке чата или «История» → «Загрузить всю историю». Клиент продолжает загружать страницы по очереди, даже если на них нет текста. Запросы прекращаются, когда сервер больше не возвращает указатель следующей страницы. Повторяющийся указатель или ошибка прерывают загрузку. Нажмите «Продолжить», чтобы повторить запрос. Кнопка «Пауза» останавливает обход после текущего запроса. Для навигации используйте «К началу» и «Вниз».
+Debian 10 and 11 use system `libmpv.so.1`. Other builds use `libmpv.so.2`. Mint and Debian 12–13 packages depend on `libmpv2`, Arch and CachyOS on `mpv`. Decrypted data reaches the player through an anonymous in-memory file descriptor. If a codec is unavailable, save the original for an external player.
 
-В этом режиме лимит в 500 сообщений снят для выбранной комнаты до конца сеанса. Загруженные сообщения занимают оперативную память, объём зависит от размера переписки. Лента размечает видимые строки и небольшой запас. После перезапуска доступность поиска определяется локальным индексом. Если сервер ограничивает историю или отсутствуют ключи, загрузка всех страниц сама по себе этого не исправит.
+PNG and JPEG previews up to 8 MiB with known sizes can load automatically. Click the thumbnail or eye icon to open the viewer. Use the arrow keys to browse, scroll or double-click to zoom, drag to pan, **0** to reset, **F11** for full screen, **Ctrl+C** to copy, **Ctrl+S** to save and **Esc** to close. Manual downloads support up to 24 MiB. Choose a new full path. Saved files are unencrypted. The saved profile's encrypted media cache targets 128 MiB after cleanup. The SQLite file may be larger. Temporary sessions use memory.
 
-## Вложения и буфер обмена
+## Notifications and tray
 
-В зашифрованной комнате скопируйте снимок экрана или файлы, щёлкните по полю сообщения и нажмите Ctrl+V либо Shift+Insert. Можно воспользоваться кнопкой «+», пунктом «Вставить» контекстного меню или перетащить файлы в окно. Для скриншотов нужен формат image/png, для файлов из файлового менеджера — text/uri-list. Поддержка Wayland зависит от протокола управления буфером у композитора или доступности моста XWayland. В GNOME без XWayland установите пакет wl-clipboard для работы с PNG и файлами.
+Background notifications show «Новое сообщение» without names, room titles or message content. Notification rules determine the tray count, capped visually at 99+. Reading the end of an active chat updates it after server confirmation. Background sync and browsing older history do not clear it. Marking a chat read from the list uses a private receipt.
 
-Перед отправкой проверьте комнату, список и миниатюры. Нажмите «Отправить вложения» или отмените действие кнопкой либо Escape. За раз можно выбрать до восьми непустых обычных файлов, вместе до 24 МиБ. Сервер может устанавливать меньший предел. Каталоги и ссылки на файлы отклоняются. PNG и JPEG отправляются как изображения до 24 млн пикселей с каждой стороной до 16384 пикселей. Фотографии из файлов передаются с исходными метаданными, включая возможную геолокацию. Скриншот кодируется в PNG. Для аудио и видео TMTX проверяет расширение и заголовок файла. Распознанные записи отправляются как m.audio или m.video, остальные файлы — как m.file.
+Closing the window normally hides it in the tray when available. To change this, toggle «Настройки → Уведомления → При закрытии скрывать в трей». The tray requires StatusNotifierItem. GNOME may need AppIndicator. Without a tray, closing exits. Choose «Завершить работу» to quit. Hiding keeps sync running. Lock the desktop to protect the open session.
 
-Для воспроизведения нажмите треугольник в сообщении или само видео. TMTX загрузит зашифрованное вложение целиком и воспроизведёт его прямо в чате. Если отправитель приложил зашифрованную миниатюру видео, она может загрузиться заранее. Нажмите ещё раз для паузы. Щёлкните по шкале или перетащите ползунок для перемотки. Значок динамика отключает и включает звук, стрелка вниз сохраняет оригинал. После окончания записи кнопка воспроизведения запускает её с начала. При запуске другой записи, смене чата или скрытии окна в трей воспроизведение останавливается.
+## Appearance and avatars
 
-В Debian 10 и 11 используется системная libmpv.so.1. Остальным сборкам нужна libmpv.so.2. Пакеты TMTX устанавливают зависимость libmpv2 в Debian 12, Debian 13 и Linux Mint и mpv в Arch Linux и CachyOS. При ручной сборке установите соответствующий пакет. Для воспроизведения расшифрованные данные передаются библиотеке через анонимный файловый дескриптор в памяти. Если кодек недоступен, можно сохранить оригинал и открыть его в другом проигрывателе.
+Open settings from the login screen or the bottom of the sidebar. Six palettes support light and dark modes and five saturation levels. Toggle the gradient and pattern separately. Display preferences live in `$XDG_CONFIG_HOME/tmtx-rust-preview/appearance`, usually under `~/.config`. They survive logout.
 
-Вложения отправляются отдельными зашифрованными событиями Matrix, текст и ответ в черновике не отправляются вместе с ними. При частичном сбое повторить можно только оставшиеся вложения, предварительно проверьте чат.
+Room photos take priority over profile photos. TMTX can fetch originals up to 2 MiB if thumbnails fail. PNG, JPEG, GIF and WebP are supported with one frame for animations. Missing photos use initials or the room icon. Hover over a group member's name to see their Matrix ID.
 
-PNG и JPEG до 8 МиБ с известным размером загружаются для показа в ленте. Чтобы открыть изображение, нажмите на миниатюру или значок глаза, если миниатюры нет. Стрелка вниз открывает диалог сохранения файла. В просмотрщике стрелки влево и вправо переключают изображения загруженной ленты. Колесо и двойной щелчок меняют масштаб. Увеличенное фото можно перетаскивать. Щелчок по процентам или клавиша 0 возвращает исходный масштаб. F11 переключает полноэкранный режим, Ctrl+C копирует, Ctrl+S открывает сохранение, Esc закрывает просмотр. В диалоге сохранения укажите полный путь к новому файлу. Файлы сохраняются в открытом виде. Вложения до 24 МиБ можно загружать вручную. Отмена останавливает текущую операцию, уже отправленные события останутся в комнате.
+Saved sessions preload avatars from the media cache using an encrypted list of up to 128 entries. Matrix sync delivers changes. Visible fallback profiles are checked every 15 minutes. A temporary error keeps the previous photo and retries after a minute.
 
-В сохранённом профиле используется зашифрованный медиакэш SDK. Целевой предел данных после очистки составляет 128 МиБ. Физический размер базы SQLite может быть больше. Во временном сеансе кэш находится в памяти.
+## Verify a device and restore keys
 
-## Уведомления и трей
+After signing in, use a trusted session or choose «Восстановить» to enter a recovery key or previously configured passphrase. Preserve all spaces. To verify, choose «Проверить устройство» and open another trusted session for the same account. Accept only requests you initiated. Compare all seven emoji in order on both screens. Confirm on both only if they match. Otherwise reject. Verification times out after five minutes. QR codes and verifying other users are not supported.
 
-В фоне клиент отправляет в службу уведомлений только «Новое сообщение» без имени, названия комнаты и содержимого. Учитываются правила уведомлений Matrix для новых расшифрованных сообщений. В настройках уведомления можно отключить. Несколько быстрых оповещений объединяются.
+A backup key may arrive after verification. Once available, TMTX processes the open room first, then pinned rooms and the rest. Incoming keys trigger decryption retries. If gaps remain, check the same dates on a trusted device and allow its backup to finish. Try «История» again. **Do not reset the backup to fix missing messages.** Verification cannot restore keys absent from the backup and all your devices.
 
-Число на значке трея суммирует непрочитанные уведомления Matrix по доступным зашифрованным комнатам. Оно зависит от правил уведомлений. Если в активном окне виден конец переписки, TMTX отправляет серверу отметку прочтения в соответствии с настройками профиля. После подтверждения обновляются счётчики в списке чатов и трее. Скрытое окно, просмотр старой страницы истории и фоновая загрузка не сбрасывают счётчик. Команда «Отметить прочитанным» в списке чатов также использует приватную отметку. При числе выше 99 отображается «99+». Для трея требуется StatusNotifierItem. В GNOME может потребоваться расширение AppIndicator. Нажмите значок приложения для скрытия или возврата окна. При возврате сохраняется развёрнутый режим или прежний размер. В Wayland позицию окна выбирает оконный менеджер. Доступны команды «Показать TMTX», «Скрыть в трей» и «Завершить работу». По умолчанию крестик скрывает окно в трей. Чтобы закрывать приложение крестиком, отключите «Настройки → Уведомления → При закрытии скрывать в трей». Обновление не меняет ранее сохранённую настройку. Если трей недоступен, крестик завершает работу. Если панель появится позже, TMTX зарегистрирует значок автоматически. В трее синхронизация продолжается. Скрытие окна не блокирует профиль. Для блокировки используйте блокировку рабочего стола.
+## Import keys from Qt or Element Desktop
 
-## Оформление и навигация
+1. On a device that can read the history, export room keys from encryption settings. In Element Desktop look under advanced settings.
+2. Choose a separate passphrase. Transfer the encrypted file to your device and store the passphrase separately.
+3. Sign into the same account with a saved session. Open «Настройки → Учётная запись → Импорт ключей». Select the file, drop it on the import window or enter its full path. Enter the exact file passphrase.
+4. Wait for the import count and check older messages before removing any previous profile. Reimporting the same file may yield zero new keys.
 
-Откройте настройки в правом верхнем углу окна входа или внизу панели чатов. «Лагуна», «Аврора», «Графит», «Океан», «Сакура» и «Лес» поддерживают светлую и тёмную темы и пять уровней насыщенности. Градиент и узор можно отключить отдельно. Кнопка меню переключает компактный режим. Изменения сохраняются в файле tmtx-rust-preview/appearance в каталоге XDG_CONFIG_HOME (обычно ~/.config). Этот файл содержит только параметры отображения. Настройки доступны до входа и сохраняются после выхода.
+To export, choose «Экспорт ключей» in account settings. Use a new filename and confirm a separate passphrase of at least 12 characters. TMTX supports encrypted Megolm v1 files up to 128 MiB. Only import trusted exports for your account. The file contains session keys. Message history must still be available from Matrix. The SDK may back up imported keys. Device verification is separate.
 
-Над поиском выберите пространство Matrix. В список попадут доступные зашифрованные комнаты этого пространства и его вложенных пространств, в которые вы вступили. Можно также нажать «Пространства» слева. Фильтры «Все», «Личные», «Комнаты» и «Новые» применяются внутри выбранного пространства. «Новые» использует счётчик непрочитанных уведомлений сервера. Для поиска по всем доступным перепискам выберите «Все пространства» и «Все». Двойная галочка у времени исходящего сообщения появляется при наличии публичной отметки другого участника на этом или более позднем загруженном сообщении.
+## Calls
 
-## Аватары и участники
+Calls are experimental. Click the phone icon and choose a method. Keep TMTX running while using the browser tab. Linux requires `xdg-open` and a WebRTC browser. One call can be active at a time.
 
-Для видимых сообщений и списка чатов TMTX использует фото участника комнаты, а при его недоступности запрашивает профиль через Matrix SDK. Если миниатюра не загружается, клиент пробует оригинал до 2 МиБ. Поддерживаются PNG, JPEG, GIF и WebP, для анимации показан один кадр. Если фото недоступно, отображается буква имени или значок комнаты. Наведите указатель на имя в группе, чтобы увидеть Matrix ID. Ответ включает цитату. Если адресат указан в начале сообщения и в данных об упоминаниях Matrix, он помечен словом «Кому».
+- **MatrixRTC** uses the Element Call widget for direct and group calls. The default is `https://call.element.io/room/`. The widget receives room, participant, device and call data. Choose a trusted widget. Set `TMTX_ELEMENT_CALL_URL` to an HTTPS URL without a query or fragment to use your own. See [server setup](https://github.com/element-hq/element-call/blob/main/docs/self_hosting.md).
+- **Element Classic** supports encrypted one-to-one chats using [Matrix VoIP](https://spec.matrix.org/latest/client-server-api/#voice-over-ip). Direct connections may reveal your IP address to the other person. TMTX requests TURN from the homeserver. Without TURN some networks may prevent a connection. Group calls, transfers and adding video mid-call are unsupported in this mode.
 
-При повторном запуске TMTX заранее загружает аватары из локального медиакеша параллельно с синхронизацией. В сохранённом профиле хранится зашифрованный список до 128 последних записей с адресами фотографий и временем проверки. Временный сеанс ничего из этого не записывает на диск.
+The local page at `127.0.0.1` must connect within 45 seconds. Do not share its one-time address. Refreshing will not resume the call. The Matrix password and access token stay out of the browser. End the call from the tab or the phone button in TMTX.
 
-Обновления фото комнат и их участников приходят через Matrix вместе с остальными изменениями. Если клиенту приходится использовать общий профиль пользователя, он проверяет его раз в 15 минут, пока аватар виден. При временной ошибке остаётся предыдущее фото, повторная попытка выполняется через минуту. Если сервер подтвердил отсутствие фото, показываются инициалы.
+## Updates
 
-## Перенос истории из TMTX Qt и Element Desktop
+TMTX checks GitHub releases once at startup outside demo mode. For a manual check, open «Настройки → Обновления → Проверить обновления». The updater matches `rust-v` releases to your package target and verifies the signature before requesting authorization and before installation. Quit from the tray and relaunch after updating.
 
-1. На устройстве, где читаются нужные сообщения, откройте «Настройки → Шифрование». В Qt выберите «Экспорт ключей комнат», в Element Desktop прокрутите до раздела «Дополнительно» и нажмите «Экспортировать ключи».
-2. Задайте отдельную парольную фразу для файла. Сохраните зашифрованный файл и перенесите его на своё устройство. Храните фразу отдельно. Файл содержит ключи всех доступных локально сессий Megolm.
-3. В TMTX Rust войдите в тот же аккаунт с сохранением сеанса. В «Настройки → Учётная запись → Импорт ключей» выберите файл, перетащите его в открытое окно импорта или укажите полный путь. Введите фразу от файла с точным сохранением пробелов и нажмите «Импортировать».
-4. Дождитесь счётчика новых или обновлённых ключей. Клиент автоматически повторит расшифровку доступных событий. Откройте нужную дату и проверьте сообщения до удаления старого профиля. При повторном импорте того же файла счётчик новых ключей может быть нулевым.
+The package name remains `tmtx-rust-preview` to preserve upgrades. When moving between Debian releases, manually install the matching DEB. APT can fetch required dependencies from configured repositories. If an installer from 0.1.0-23 or earlier cannot resolve them, install the new DEB through APT once.
 
-Для переноса в обратную сторону откройте «Настройки → Учётная запись → Экспорт ключей». Укажите новое имя файла и дважды введите отдельную фразу длиной от 12 символов. В Element Desktop откройте «Настройки → Шифрование → Дополнительно → Импортировать ключи».
+## Debian packages for amd64
 
-Поддерживается зашифрованный формат Megolm v1 до 128 МиБ. Импортируйте только доверенные файлы своего аккаунта. При включённом резервном копировании SDK может сохранить импортированные ключи в резервной копии. Подтверждение устройства выполняется отдельно. Файл не содержит текст переписки, пароль аккаунта и данные входа. Для чтения необходимы доступ к событиям и подходящие ключи. Ключи, которых нет ни на одном устройстве и в резервной копии, вернуть этим способом нельзя.
+For Debian 13, choose `tmtx-rust-preview_0.1.0-28-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 28 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
 
-## Проверка своего устройства по эмодзи
+## Third-party components
 
-Нажмите «Проверить устройство» и откройте другой доверенный сеанс того же аккаунта. Можно также начать проверку в Element и нажать «Принять запрос» в TMTX. Принимайте только запрос, который сами инициировали. Чтобы посмотреть идентификатор текущего устройства TMTX, наведите указатель на свой Matrix ID.
+The emoji picker includes seven categories and 3,736 Unicode options. Sheets `emoji/1.png` through `emoji/8.png` come from [Telegram Desktop resources](https://github.com/telegramdesktop/tdesktop/tree/bd702c452113f5bca52843154c809dc882ba0b81/Telegram/Resources/emoji) via TMTX Qt. Cells were reduced from 72 to 36 pixels. Update the images together with `table.txt` and `sections.txt` from the codegen_emoji table for lib_ui 632ae6ac4e1750900bbb2f40241b2e60eea00cef.
 
-Сравните все семь символов по порядку на двух экранах. Если они совпадают, подтвердите это на обоих устройствах. Если отличается хотя бы один, нажмите «Не совпадают». При неожиданном запросе отмените проверку. Результат появится после завершения обмена в Matrix SDK. Время ожидания ограничено пятью минутами. Проверка других пользователей и QR-коды пока не поддерживаются.
-
-При подтверждении другим устройством ключ резервной копии может прийти уже после сверки эмодзи. Если получен ключ той же копии, набор доступных в ней сообщений одинаков для обоих способов восстановления. Успешная верификация не гарантирует, что в резервной копии есть все старые ключи. После получения доступа к резервной копии TMTX запрашивает ключи открытой комнаты, если в ней остались нерасшифрованные события. Другие комнаты с пропусками проверяются по очереди, даже если вы их не открываете. Если ключ резервной копии ещё не получен, используйте «Восстановить» и введите ключ или парольную фразу в самом приложении. Если копия загружена, но остались пропуски, проверьте, открываются ли те же сообщения в Element, и дождитесь завершения резервного копирования на том устройстве. Для повторной загрузки нажмите «История».
-
-## Если ключи приходят позже
-
-При поступлении ключей от Matrix SDK клиент повторяет расшифровку событий соответствующей комнаты и сеанса. SDK также запрашивает отдельные недостающие ключи при ошибке расшифровки. Если резервная копия доступна и в очереди остаются события, клиент проверяет версию и метку изменения копии через 20, 40, 120 и 360 секунд после предыдущего шага. При первом ответе и при изменении копии он повторяет загрузку ключей для комнат с пропусками. При неизменной копии повторяет неудачные запросы. После последней проверки фоновый опрос прекращается. При обычном завершении сеанса клиент даёт SDK до 10 секунд на отправку ключей в действующую копию. В памяти хранится до 512 зашифрованных событий размером до 64 КиБ каждое на весь клиент. Более старые события можно повторно запросить через «История». При получении ключей тексты появляются на исходных местах. Счётчик включает также события других типов. Если нужного сеанса нет в резервной копии, проверьте доступность истории на другом доверенном устройстве. Не сбрасывайте резервную копию для устранения этой ошибки.
-
-## Звонки (экспериментальная поддержка)
-
-Откройте чат и нажмите трубку рядом с поиском. Выберите способ связи. На Linux нужны `xdg-open` из xdg-utils и браузер с WebRTC. Окно откроется в системном браузере. Для ответа на входящий звонок подтвердите действие в TMTX. Оставьте приложение запущенным. Чтобы завершить разговор, нажмите «Завершить» во вкладке или снова нажмите трубку в TMTX. Одновременно поддерживается один звонок.
-
-- **MatrixRTC** работает через виджет Element Call в личных чатах и комнатах. Для групп доступны начало звонка и подключение к существующему. Для собственного сервера проверьте [настройку LiveKit и авторизации MatrixRTC](https://github.com/element-hq/element-call/blob/main/docs/self_hosting.md). Клиент использует ключи участников для шифрования звонка. По умолчанию загружается `https://call.element.io/room/`. Виджет получает сведения о комнате, участниках, устройстве и данные звонка. Выбирайте доверенный виджет. Чтобы использовать собственный, задайте `TMTX_ELEMENT_CALL_URL` с адресом HTTPS без параметров и фрагмента. Адрес виден в меню до подключения.
-- **Element Classic** доступен в зашифрованных личных чатах с двумя подключёнными участниками. Используются [события Matrix VoIP](https://spec.matrix.org/latest/client-server-api/#voice-over-ip) и WebRTC. При прямом соединении собеседник может видеть ваш IP-адрес. TMTX запрашивает TURN на вашем сервере Matrix. Если TURN недоступен, за NAT или межсетевым экраном соединение может не установиться. Групповые звонки по старой схеме, перевод звонка и добавление камеры к уже начатому аудиозвонку не поддерживаются.
-
-TMTX открывает одноразовый веб-интерфейс на 127.0.0.1. Страница должна подключиться в течение 45 секунд. Обновление вкладки не возобновляет звонок. Пароль и токен сеанса Matrix в браузер не передаются. Не пересылайте адрес локальной вкладки. Для теста виджета с локальным сервером выполните `cargo test --locked local_call_widget_handshake -- --ignored` в каталоге rust-ui.
-
-## Установленные пакеты
-
-TMTX Rust Preview работает рядом с предыдущим клиентом Qt. Для обновлений установите первый пакет вручную. При запуске приложение один раз запрашивает список выпусков evg-no-sudo/tmtx на GitHub. Для ручной проверки откройте «Настройки» → «Обновления» → «Проверить обновления». Демо-режим пропускает автоматическую проверку. Установщик выбирает только выпуски rust-v для своей платформы и проверяет подпись до запроса Polkit и перед установкой. После обновления выберите «Завершить работу» в меню значка трея и запустите программу снова. Если трея нет, закройте окно крестиком. В Debian, Mint и Ubuntu установщик разрешает APT загрузить недостающие обязательные зависимости из настроенных системных репозиториев. Обновления с удалением пакетов запрещены. Если старый установщик (до 0.1.0-23 включительно) не может обновить TMTX из-за недостающей зависимости, один раз откройте новый DEB в системном менеджере пакетов. Он установит зависимости вместе с TMTX.
-
-## Пакеты Debian для amd64
-
-Используйте файл с номером вашей системы, например `tmtx-rust-preview_0.1.0-27-debian13_amd64.deb` для Debian 13. Устанавливайте через APT, чтобы получить системные зависимости. При переходе между выпусками Debian установите соответствующий новый пакет вручную. Встроенное обновление выбирает пакеты только для установленного варианта.
-
-Для сборки на соответствующем Debian выполните из корня проекта `bash package-rust-debian.sh 27 13`, заменив аргументы номером сборки и номером Debian (10–13). Для сборки на более новой системе можно задать `DEBIAN_SYSROOT` с распакованными libc6, libc6-dev и libgcc целевого выпуска и стандартными путями /lib и /lib64. Сборки для 10 и 11 используют отдельный режим `mpv1`. Проигрыватель читает кадры из памяти без записи видео на диск.
-
-Пакеты Debian 10 и 11 предназначены для проверки совместимости. Для работы с реальными сообщениями и вложениями используйте поддерживаемую ОС и актуальные исправления безопасности. Старые библиотеки и кодеки в пакет не включены.
-
-## Сторонние компоненты
-
-Кнопка со смайлом рядом с полем ввода открывает семь категорий и общий список из 3736 вариантов. В Matrix передаётся обычный текст Unicode. Отображение встроенных эмодзи не требует специального шрифта. Листы `emoji/1.png` – `emoji/8.png` получены из ресурсов [Telegram Desktop](https://github.com/telegramdesktop/tdesktop/tree/bd702c452113f5bca52843154c809dc882ba0b81/Telegram/Resources/emoji) из Qt-версии TMTX. Размер ячейки уменьшен с 72 до 36 пикселей. Индексы и разделы в `table.txt` и `sections.txt` соответствуют таблице codegen_emoji для lib_ui 632ae6ac4e1750900bbb2f40241b2e60eea00cef. Обновляйте их вместе с изображениями.
-
-Символы для проверки устройств в sas.png и реакции в reactions.png отрисованы шрифтом Noto Color Emoji (Google, SIL Open Font License 1.1).
-
-Изменённый egui-winit 0.32.3 в vendor/egui-winit распространяется по Apache-2.0. В src/lib.rs добавлены поддержка вставки из двоичного буфера, идентификатор окна для Cinnamon и обработка ввода через IBus без предварительного редактирования.
+Verification and reaction images use Noto Color Emoji (Google, SIL Open Font License 1.1). The modified egui-winit 0.32.3 in `vendor/egui-winit` uses Apache-2.0. Changes in `src/lib.rs` cover binary clipboard data, the Cinnamon window identifier and IBus commits without preedit.
 
 Open Sans Regular and SemiBold — digitized data copyright © 2010–2011 Google Corporation. Licensed under the Apache License 2.0 (see vendor/egui-winit/LICENSE-APACHE).

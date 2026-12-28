@@ -1,27 +1,33 @@
-# Установка TMTX на Linux
+**English** · [Русский](INSTALL.ru.md)
 
-[Выбрать пакет](README.md#скачать) · [Руководство](rust-ui/README.md) · [Ограничения](ROADMAP.md)
+# Install TMTX on Linux
 
-Для версии на Rust нужен Linux x86_64. В меню она называется **TMTX Rust Preview**, имя пакета и команды запуска — `tmtx-rust-preview`. Клиент на Qt можно оставить установленным.
+[Choose a package](README.md#download) · [User guide](rust-ui/README.md) · [Known issues](ROADMAP.md)
 
-## 1. Выберите пакет
+The desktop entry is **TMTX**. The Linux x86_64 package and executable retain the name `tmtx-rust-preview`. The previous Qt app can stay installed.
 
-В [выпуске 0.1.0-27](https://github.com/evg-no-sudo/tmtx/releases/tag/rust-v0.1.0-27) скачайте пакет и одноимённый файл с окончанием `.sig`. Если не уверены в версии системы, выполните `cat /etc/os-release`.
+## Upgrade an existing installation
 
-- **Mint 22.x** использует пакет `ubuntu24.04`, **Mint 27** — `ubuntu26.04`.
-- **Debian** использует пакет с номером вашей системы, например `debian12`. После перехода на новый выпуск Debian вручную установите соответствующий DEB. Пакеты Debian 10 и 11 предназначены для проверки совместимости. На Plasma 5.14 выбирайте X11.
-- **Arch Linux и CachyOS** используют один пакет `.pkg.tar.zst`.
+In Settings → Updates, click «Проверить обновления». Keep your account signed in. After installation, quit from the tray and start TMTX again. The same saved profile, device and preferences are reused. An existing Matrix device or keyring entry may still show its original label.
 
-## 2. Проверьте подпись
+## 1. Download your package
 
-Сохраните [открытый ключ проекта](https://raw.githubusercontent.com/evg-no-sudo/tmtx/rust-v0.1.0-27/packaging/arch/tmtx.asc) как `tmtx.asc` в папку с загрузками. Откройте в ней терминал. В примере указан пакет Mint 22.3. Для другой системы замените имя файла в первой строке.
+Get the package and matching `.sig` file from [release 0.1.0-28](https://github.com/evg-no-sudo/tmtx/releases/tag/rust-v0.1.0-28). Check `cat /etc/os-release` if unsure of your distribution version.
+
+- **Mint 22.x** uses `ubuntu24.04`. **Mint 27** uses `ubuntu26.04`.
+- **Debian** uses a separate build per major version. For example, choose `debian12` for Debian 12. Install the matching DEB manually after a distribution upgrade. Debian 10 and 11 packages are for compatibility testing. Use X11 on Plasma 5.14.
+- **Arch Linux and CachyOS** share the `.pkg.tar.zst` package.
+
+## 2. Verify the signature
+
+Save the [project public key](https://raw.githubusercontent.com/evg-no-sudo/tmtx/rust-v0.1.0-28/packaging/arch/tmtx.asc) as `tmtx.asc` in your download directory. Open a terminal there. Replace the filename below with the one you downloaded. The example uses Mint 22.3.
 
 ```bash
-pkg=tmtx-rust-preview_0.1.0-27-ubuntu24.04_amd64.deb
+pkg=tmtx-rust-preview_0.1.0-28-ubuntu24.04_amd64.deb
 gpg --show-keys --fingerprint tmtx.asc
 ```
 
-Сверьте отпечаток ключа проекта по независимому каналу. Для 0.1.0-27 он равен `B008 7791 464A F8BD 10BB  8F57 1BD4 9CAA D782 28ED`. При несовпадении остановитесь. В том же терминале проверьте подпись пакета с отдельной временной связкой ключей.
+Confirm the fingerprint independently. For 0.1.0-28 it is `B008 7791 464A F8BD 10BB  8F57 1BD4 9CAA D782 28ED`. Stop on a mismatch. In the same terminal, verify the signature with a temporary keyring.
 
 ```bash
 (
@@ -33,36 +39,34 @@ gpg --show-keys --fingerprint tmtx.asc
 )
 ```
 
-Продолжайте только при успешной проверке. Для дополнительной сверки доступен [файл SHA-256](https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-27/SHA256SUMS-0.1.0-27).
+Continue only if verification succeeds. [SHA-256 checksums](https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/SHA256SUMS-0.1.0-28) are also available.
 
-## 3. Установите и запустите
+## 3. Install and launch
 
-Закройте предыдущий экземпляр через меню трея «Завершить работу». Выполните в том же терминале команду для своей системы.
+Quit any running instance from the tray. In the same terminal, use the command for your distribution.
 
-### Linux Mint и Debian
+### Linux Mint and Debian
 
-APT установит обязательные зависимости из системных репозиториев, включая библиотеку проигрывателя.
+APT installs required dependencies, including the media playback library, from your configured repositories.
 
 ```bash
 sudo apt install "./$pkg"
 ```
 
-### Arch Linux и CachyOS
+### Arch Linux and CachyOS
 
-Убедитесь, что переменная `pkg` содержит имя проверенного `.pkg.tar.zst`.
+Check that `pkg` points to the verified `.pkg.tar.zst` file.
 
 ```bash
 sudo pacman -U "./$pkg"
 ```
 
-### Первый запуск
+### First launch
 
-Откройте **TMTX Rust Preview** из меню или запустите `tmtx-rust-preview`. Для сохранения сеанса разблокируйте системную связку ключей. Для входа без сохранения выберите «Дополнительные параметры → Временный сеанс».
+Start **TMTX** from the menu or run `tmtx-rust-preview`. Unlock the system keyring to save a session. Choose «Дополнительные параметры → Временный сеанс» for a temporary one.
 
-При первом входе оставьте доступным доверенное устройство. [Подтвердите новый сеанс](rust-ui/README.md#проверка-своего-устройства-по-эмодзи) или введите ключ восстановления. Если часть сообщений всё ещё недоступна, проверьте [доступ к резервной копии](rust-ui/README.md#если-ключи-приходят-позже).
+Keep a trusted device available. [Verify the session or use your recovery key](rust-ui/README.md#verify-a-device-and-restore-keys).
 
-## Дальнейшие обновления
+## Future updates
 
-При запуске TMTX запрашивает список выпусков с GitHub. Ручная проверка находится в разделе **Настройки → Обновления → Проверить обновления**. Встроенный установщик выбирает выпуск для установленного варианта пакета и проверяет подпись. После установки полностью завершите работу приложения и запустите его снова.
-
-Если у вас установлена версия 0.1.0-23 или более ранняя и обновление останавливается из-за зависимостей, установите свежий DEB через APT по инструкции выше. При закрытии крестиком приложение по умолчанию остаётся в доступном системном трее.
+At startup, TMTX checks GitHub for releases. The updater selects the installed package variant and verifies its signature. If an installer from 0.1.0-23 or earlier cannot resolve dependencies, install a new DEB once through APT as described above. Closing the window normally hides it in the tray. Use «Завершить работу» to exit completely.

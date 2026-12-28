@@ -1,10 +1,12 @@
+[English](QT.md) · **Русский**
+
 # TMTX на Qt · 1.0.0-11
 
-Документация предыдущего клиента. Для новой установки перейдите к [TMTX на Rust](README.md). Профили двух клиентов независимы. [Перенос ключей](rust-ui/README.md#перенос-истории-из-tmtx-qt-и-element-desktop) доступен через зашифрованный файл.
+Документация предыдущего клиента. Для новой установки перейдите к [TMTX на Rust](../../README.ru.md). Профили двух клиентов независимы. [Перенос ключей](../../rust-ui/README.ru.md#перенос-истории-из-tmtx-qt-и-element-desktop) доступен через зашифрованный файл.
 
 Экспериментальный клиент Matrix для Arch Linux и CachyOS с KDE Plasma 6 Wayland. Основан на [TeleMatrix 1.0.0](https://github.com/gecka/TeleMatrix) и Matrix Rust SDK 0.21.0.
 
-[Скачать выпуск](https://github.com/evg-no-sudo/tmtx/releases/tag/v1.0.0-11) · [Установка и обновления](ARCH.md) · [План развития](ROADMAP.md) · [Хранилище ключей и энергопотребление](KDE.md)
+[Скачать выпуск](https://github.com/evg-no-sudo/tmtx/releases/tag/v1.0.0-11) · [Установка и обновления](ARCH.ru.md) · [План развития](../../ROADMAP.ru.md) · [Хранилище ключей и энергопотребление](KDE.ru.md)
 
 Клиент поддерживает русский интерфейс, личные чаты, комнаты и пространства Matrix, сквозное шифрование и восстановление по ключу или ранее настроенной парольной фразе. Уведомления о шифровании и правах доступа остаются видимыми при сворачивании служебных записей.
 
@@ -30,6 +32,6 @@
 
 ## Исходники
 
-Исходный код клиента находится в src, упаковка и проверка выпусков в packaging. Для сборки см. [ARCH.md](ARCH.md). После подготовки окружения тесты запускаются командами `bash test.sh rust`, `bash test.sh cpp`, `bash test-kde.sh` и `bash test-ui.sh --isolated`.
+Исходный код клиента находится в src, упаковка и проверка выпусков в packaging. Для сборки см. [ARCH.ru.md](ARCH.ru.md). После подготовки окружения тесты запускаются командами `bash scripts/qt/test.sh rust`, `bash scripts/qt/test.sh cpp`, `bash scripts/qt/test-kde.sh` и `bash scripts/qt/test-ui.sh --isolated`.
 
-Проект распространяется на условиях [GPL-3.0-or-later](LICENSE) с [исключением для OpenSSL](src/LEGAL). Сохранены [уведомления о сторонних компонентах](src/THIRD_PARTY_NOTICES.md).
+Проект распространяется на условиях [GPL-3.0-or-later](../../LICENSE) с [исключением для OpenSSL](../../src/LEGAL). Сохранены [уведомления о сторонних компонентах](../../src/THIRD_PARTY_NOTICES.md).

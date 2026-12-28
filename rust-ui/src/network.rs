@@ -365,7 +365,7 @@ async fn connect(login: Login, profile: &mut Option<Profile>) -> Option<Client> 
     client
         .matrix_auth()
         .login_username(login.user.trim(), &login.password)
-        .initial_device_display_name("TMTX Rust Preview")
+        .initial_device_display_name("TMTX")
         .send()
         .await
         .ok()?;
@@ -1506,7 +1506,7 @@ async fn run(
             }
             "Сеанс завершён."
         }
-        _ => "Сервер не подтвердил выход. Завершите сеанс TMTX Rust Preview на другом устройстве.",
+        _ => "Сервер не подтвердил выход. Завершите сеанс TMTX на другом устройстве.",
     }
 }
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")"
-source env.sh
+cd "$(dirname "$0")/../.."
+source scripts/qt/env.sh
 export CARGO_NET_OFFLINE=true HOME=$ROOT/deps/test-home QT_QPA_PLATFORM=offscreen
 unset DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
 mkdir -p "$HOME"
@@ -24,5 +24,5 @@ for line in sys.stdin:
  cpp) cmake -S src -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTELEMATRIX_BUILD_TESTS=ON
  cmake --build build-tests -j3 --target telematrix_cpp_tests
  ctest --test-dir build-tests --output-on-failure ;;
- *) echo "Usage: bash test.sh cpp|rust" >&2; exit 2 ;;
+ *) echo "Usage: bash scripts/qt/test.sh cpp|rust" >&2; exit 2 ;;
 esac

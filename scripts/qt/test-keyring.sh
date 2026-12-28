@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Integration test for an empty, disposable wallet. No host session sockets.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 bin=$(find src/rust/target/debug/deps -name 'telematrix_protocol-*' -type f -executable -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
 test -n "$bin"
 lib64=usr/lib

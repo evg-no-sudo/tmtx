@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 root=$PWD
 export PACKAGER="TMTX local test packages <build@tmtx.invalid>"
 rel=${1:?Specify a new positive pkgrel}
@@ -21,14 +21,14 @@ WRAP
  chmod +x "$PACMAN"
  args=(--config "$root/deps/arch/etc/makepkg.conf" --nodeps)
 fi
-cp "$repo/tmtx-rust-preview" rust-ui/icon.png packaging/mint/tmtx-rust-preview.desktop rust-ui/README.md rust-ui/LICENSE "$work/"
+cp "$repo/tmtx-rust-preview" rust-ui/icon.png packaging/mint/tmtx-rust-preview.desktop rust-ui/README.md rust-ui/README.ru.md rust-ui/LICENSE "$work/"
 cat rust-ui/vendor/egui-winit/LICENSE-APACHE >>"$work/LICENSE"
 cp "$repo/tmtx-install" packaging/rust/dev.tmtx.rustpreview.update.policy "$work/"
 gpg --batch --dearmor <packaging/arch/tmtx.asc >"$work/release.gpg"
 bash packaging/rust/icons.sh "$work/hicolor"
 tar -C "$work" -cf "$work/hicolor.tar" hicolor
 cd "$work"
-hashes=$(sha256sum tmtx-rust-preview icon.png tmtx-rust-preview.desktop README.md LICENSE tmtx-install dev.tmtx.rustpreview.update.policy release.gpg hicolor.tar | awk '{printf "%s ",$1}')
+hashes=$(sha256sum tmtx-rust-preview icon.png tmtx-rust-preview.desktop README.md README.ru.md LICENSE tmtx-install dev.tmtx.rustpreview.update.policy release.gpg hicolor.tar | awk '{printf "%s ",$1}')
 sed "s/@REL@/$rel/;s/@HASHES@/$hashes/" "$root/packaging/arch/PKGBUILD.rust.in" >PKGBUILD
 PKGEXT=.pkg.tar.zst makepkg --noconfirm "${args[@]}"
 if [[ -n ${TMTX_PACMAN_DIR:-} ]]; then

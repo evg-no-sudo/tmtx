@@ -6,6 +6,7 @@ root=${2:?package staging directory}
 name=tmtx-rust-preview
 install -Dm755 "$binaries/$name" "$root/usr/bin/$name"
 install -Dm644 rust-ui/README.md "$root/usr/share/doc/$name/README.md"
+install -Dm644 rust-ui/README.ru.md "$root/usr/share/doc/$name/README.ru.md"
 install -Dm644 rust-ui/LICENSE "$root/usr/share/doc/$name/copyright"
 cat rust-ui/vendor/egui-winit/LICENSE-APACHE >>"$root/usr/share/doc/$name/copyright"
 desktop-file-validate "packaging/mint/$name.desktop"

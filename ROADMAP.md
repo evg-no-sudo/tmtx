@@ -1,54 +1,57 @@
-# Дорожная карта TMTX
+**English** · [Русский](ROADMAP.ru.md)
 
-[Скачать](README.md#скачать) · [Руководство](rust-ui/README.md) · [Сообщить о проблеме](https://github.com/evg-no-sudo/tmtx/issues)
+# TMTX roadmap
 
-**Текущий этап — публичная бета для Linux.** Основная разработка идёт в [rust-ui](rust-ui/). Клиент на [Qt](QT.md) остаётся доступен для перехода и сравнения. Ближайшая цель — надёжная работа с повседневной перепиской при перезапуске приложения, смене сети и восстановлении сеанса.
+[Download](README.md#download) · [User guide](rust-ui/README.md) · [Report an issue](https://github.com/evg-no-sudo/tmtx/issues)
 
-## Что уже проверили
+**Current stage — public beta for Linux.** Development focuses on the [Rust client](rust-ui/). The [Qt client](docs/qt/QT.md) remains available for migration and comparison. The priority is reliable everyday messaging across restarts, connection changes and session recovery.
 
-| Выпуск | Результат | Границы проверки |
+## Release checks
+
+| Release | Result | Scope |
 | --- | --- | --- |
-| [0.1.0-27](QA-0.1.0-27.md) | Исправили ввод кириллицы с IBus и перекрытие аватаров полосой прокрутки. Прошли 150 тестов. | Ввод проверяли на Mint 22.3 в X11, в том числе с исполняемыми файлами четырёх сборок Debian. |
-| [0.1.0-26](QA-0.1.0-26.md) | Очередь пережила обрыв сети и перезапуск сохранённого профиля. Проверили публичные и приватные отметки, вторую галочку в группе. | Локальный Synapse и тестовые сеансы. Участник с приватными отметками не даёт второй галочки. |
-| [0.1.0-25](QA-0.1.0-25.md) | Двусторонний обмен текстом, Markdown, файлами, изображениями, аудио и видео. Проверили уведомления и трей. | Debian 10 и 12, KDE на виртуальных дисплеях X11. В Wayland проверяли запуск. |
+| [0.1.0-28](docs/qa/QA-0.1.0-28.md) | The desktop app is now TMTX. An existing session kept its device ID and private read receipt preference. | Isolated X11 sessions with a local Matrix server and keyring. |
+| [0.1.0-27](docs/qa/QA-0.1.0-27.md) | Fixed Cyrillic input with IBus and scrollbar overlap on avatars. 150 tests passed. | Mint 22.3 X11, including binaries from four Debian packages. |
+| [0.1.0-26](docs/qa/QA-0.1.0-26.md) | Messages survived disconnection and a saved session restart. Checked private and public receipts and group read status. | Local Synapse and test accounts. |
+| [0.1.0-25](docs/qa/QA-0.1.0-25.md) | Exchanged text, Markdown, files, images, audio and video in both directions. Checked notifications and tray behavior. | Debian 10 and 12 on virtual KDE X11 displays. Wayland startup only. |
 
-## Следующее обновление · окно, ввод и уведомления
+## Next update · windows, input and notifications
 
-- [ ] Устранить смещение окна при возврате из трея. В Plasma 5.14 и 5.27 на X11 окно сдвигалось вниз на 29 пикселей, на 5.14 ещё и вправо на 4 пикселя.
-- [ ] Проверить ввод после Enter без повторного щелчка, смену раскладки, вставку нескольких строк и поиск в Cinnamon и Plasma под X11 и Wayland.
-- [ ] Проверить возврат из трея после перезапуска панели. При отсутствии трея оставить доступный способ завершить работу. Проверить обновление счётчика при переходе к концу чата и чтении старых страниц.
-- [ ] Для старого KWin без `xdg_wm_base` проверить переход на доступный XWayland. В Plasma 5.14 пока использовать X11.
+- [ ] Fix the 29-pixel downward shift when restoring a window from the tray on Plasma 5.14 and 5.27 under X11. Plasma 5.14 also shifted it right by four pixels.
+- [ ] Check typing immediately after Enter, layout switching, multiline paste and search in Cinnamon and Plasma on X11 and Wayland.
+- [ ] Test panel restarts, missing tray support, notification counts at the end of a conversation and when browsing older history.
+- [ ] Check XWayland fallback on older KWin without `xdg_wm_base`. Use X11 for Plasma 5.14 for now.
 
-**Как проверим.** Десять циклов скрытия и возврата для обычного и развёрнутого окна, разные масштабы и два монитора. Окно остаётся доступным, в X11 сохраняет положение, после отправки можно сразу печатать. Счётчик совпадает с уведомлениями Matrix, фоновое чтение истории его не обнуляет.
+**Acceptance checks.** Repeat ten hide and restore cycles in normal and maximized states, at different scales and with two displays. Windows remain accessible, position is preserved on X11 and typing works immediately after sending. Unread counts follow Matrix notifications. Background history loads leave counts intact.
 
-## Затем · история, ключи и отправка
+## History, keys and delivery
 
-- [ ] На свежем входе сравнить доступную историю с Element Desktop и Web. Проверить подтверждение другим устройством, ключом и парольной фразой, позднее получение ключей и закрытие во время восстановления.
-- [ ] Проверить заблокированную связку ключей, KWallet, заполненный диск, перенос профиля с резервной копией и откат.
-- [ ] Повторить обрыв сети до и после подтверждения сервером. В личном чате и группе сверить порядок сообщений, повторную отправку и отметки в обе стороны с Element.
-- [ ] Измерить прокрутку длинной переписки с фотографиями. Проверить поиск во время индексации, редактирование и удаление после перезапуска, вложенные пространства.
+- [ ] Compare fresh sign-ins with Element Desktop and Web. Test verification from another device, recovery keys, passphrases, late keys and quitting during recovery.
+- [ ] Test locked keyrings, KWallet, a full disk and profile backup, migration and rollback.
+- [ ] Interrupt connections before and after server acknowledgement. Compare ordering, retries and receipts with Element in both directions, for direct and group chats.
+- [ ] Measure scrolling with long image-heavy conversations. Test search during indexing, edits and deletions across restarts and nested spaces.
 
-**Как проверим.** При одинаковых доступных ключах открываются те же сообщения, что и в Element. После одного успешного восстановления повторный ввод для каждой комнаты не нужен. При перезапуске сохранённого профиля сообщения из очереди доходят без дубликатов, результаты поиска и положение в чате сохраняются при подгрузке страниц.
+**Acceptance checks.** Given the same keys and server access, the same history opens as in Element after one recovery step. Restarts preserve queued messages without duplication. Loading older pages keeps the scroll position and search results stable.
 
-## Совместимость с Element
+## Element compatibility
 
-- [ ] Расширить обмен вложениями в обе стороны на MP4, Ogg/Opus, голосовые сообщения, длинные имена и большие файлы. Проверить паузу, перемотку, смену аудиовыхода, отмену и повтор после потери сети.
-- [ ] Сверить ссылки, цитаты, Markdown, ответы, правки и пересылку. Пройти основные действия с клавиатуры в светлых и тёмных темах.
-- [ ] Проверить звонки MatrixRTC, в том числе групповые, и личные звонки Element Classic между разными сетями. Проверить TURN, отказ в доступе к камере, переключение микрофона и повторный вход.
+- [ ] Test MP4, Ogg/Opus, voice messages, long names and large files in both directions. Check seeking, audio output changes, cancellation and retries after disconnection.
+- [ ] Compare links, quotes, Markdown, replies, edits and forwards. Check keyboard navigation and readability in light and dark themes.
+- [ ] Test MatrixRTC groups and Element Classic direct calls across networks, including TURN, denied camera permissions, microphone switching and rejoining.
 
-**Как проверим.** Скачанные без преобразования файлы совпадают с оригиналами, форматирование читается в обоих клиентах, а ограничения звонков перечислены для каждой проверенной конфигурации.
+**Acceptance checks.** Unconverted downloads match originals, both clients display readable formatting, and each configuration lists known call limitations.
 
-## Условия стабильного выпуска Linux
+## Stable Linux release criteria
 
-- [ ] Опубликовать таблицу проверенных сочетаний дистрибутива, рабочего стола и типа сеанса. Для старых ОС отдельно определить границы поддержки.
-- [ ] На чистых установках пройти запуск из меню, сохранение сеанса, подписанное обновление через APT или pacman с Polkit и возврат к предыдущей версии.
-- [ ] Проверить зависимости, срок действия ключа подписи, память и энергопотребление в фоне.
-- [ ] Закрыть критические ошибки потери сообщений, ключей и профиля. Подтвердить исправления повторными проверками из разделов выше.
+- [ ] Publish a tested distribution, desktop and display protocol matrix. Define support boundaries for older systems.
+- [ ] Test menu launch, session persistence, signed APT and pacman upgrades with Polkit and rollback on clean installations.
+- [ ] Review dependencies, signing key expiry, idle power use and memory.
+- [ ] Resolve critical message, key and profile loss issues and repeat the checks above.
 
-## Дальнейшие направления
+## Longer term
 
-**Стикеры и наборы эмодзи.** Сначала проверить форматы и обмен с другими клиентами на разных серверах Matrix. По результатам определить требования к серверу и интерфейсу управления наборами.
+**Stickers and custom emoji.** Test interoperability across clients and homeservers before defining server requirements and pack management.
 
-**Windows.** Подготовить пробную сборку и проверить хранение сеансов, уведомления, встроенный проигрыватель, подпись и обновления.
+**Windows.** Prepare a trial build and evaluate session storage, notifications, playback, signing and updates.
 
-Порядок работ предварительный. Стикеры и Windows не задерживают стабилизацию Linux.
+Priorities may change. The stable Linux release does not depend on stickers or Windows.

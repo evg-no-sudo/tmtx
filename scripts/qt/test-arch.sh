@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # No network, host keyring, desktop or host package database.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 old=${1:-5}
 new=${2:-6}
 [[ $old =~ ^[0-9]+$ && $new =~ ^[0-9]+$ ]]

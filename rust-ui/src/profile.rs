@@ -37,8 +37,9 @@ fn secrets(
 ) -> Result<Option<Zeroizing<String>>, &'static str> {
     let mut cmd = Command::new("/usr/bin/secret-tool");
     cmd.arg(action);
+    // Keep the lookup attributes stable across display name changes.
     if action == "store" {
-        cmd.arg("--label=TMTX Rust Preview");
+        cmd.arg("--label=TMTX");
     }
     let mut child = cmd
         .args(["application", "dev.tmtx.rustpreview", "profile", "default"])

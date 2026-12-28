@@ -225,7 +225,7 @@ impl Updater {
             ui.label("Проверка обновлений доступна в установленном пакете TMTX.");
             return;
         };
-        ui.label(format!("Rust Preview {current} · {target}"));
+        ui.label(format!("Версия {current} · {target}"));
         let mut action = None;
         ui.vertical(|ui| match &self.state {
             State::Checking => {

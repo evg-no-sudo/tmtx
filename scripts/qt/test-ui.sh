@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Link a disposable GUI smoke test with the existing Release objects.
 set -euo pipefail
-cd "$(dirname "$0")"
-source env.sh
+cd "$(dirname "$0")/../.."
+source scripts/qt/env.sh
 export HOME=$ROOT/deps/test-home QT_QPA_PLATFORM=offscreen
 unset DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR
 cd build

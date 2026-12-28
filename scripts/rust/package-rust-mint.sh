@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 rev=${1:?Specify a positive build number}
 [[ $rev =~ ^[1-9][0-9]*$ && $(dpkg --print-architecture) == amd64 ]]
 out="${RUST_PKG_DIR:-$PWD/release/rust}"

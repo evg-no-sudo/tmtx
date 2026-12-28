@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$0")/../.."
 bash deps/rust.sh
 grep -E '  deps/(rustc|cargo|rust-std)-.*gnu.tar.xz$' artifacts/SHA256SUMS | sha256sum -c -
-source env.sh
+source scripts/qt/env.sh
 for part in cargo rust-std rustc; do
   f="deps/$part-1.96.0-x86_64-unknown-linux-gnu"
   tar xf "$f.tar.xz" -C deps

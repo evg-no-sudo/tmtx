@@ -151,7 +151,7 @@ impl Preview {
                             ui.horizontal(|ui| {
                                 ui.image((appearance::texture(ctx, true).id(), vec2(46., 46.)));
                                 ui.vertical(|ui| {
-                                    ui.strong("TMTX Rust Preview");
+                                    ui.strong("TMTX");
                                     ui.weak("Канал предварительных выпусков");
                                 });
                             });

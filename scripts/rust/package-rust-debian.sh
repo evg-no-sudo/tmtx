@@ -4,7 +4,7 @@
 # The loader symlink must resolve within the sysroot, e.g. for Debian 11/12
 # lib64/ld-linux-x86-64.so.2 -> ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 rev=${1:?Specify a positive build number}
 release=${2:?Specify the Debian major version}
 [[ $rev =~ ^[1-9][0-9]*$ && $(dpkg --print-architecture) == amd64 ]]

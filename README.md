@@ -1,71 +1,73 @@
+**English** · [Русский](README.ru.md)
+
 <p align="center">
   <img src="rust-ui/icon.png" width="88" height="88" alt="">
 </p>
 
 <h1 align="center">TMTX</h1>
 
-<p align="center"><strong>Клиент Matrix для Linux с русским интерфейсом</strong><br>
-Зашифрованные чаты, локальный поиск и отправка сообщений при обрыве связи.</p>
+<p align="center"><strong>A Matrix desktop client for Linux</strong><br>
+Encrypted chats, local search and a message queue that keeps working offline.</p>
 
 <p align="center">
-  <a href="#скачать"><strong>Скачать 0.1.0-27</strong></a> ·
-  <a href="INSTALL.md">Установка</a> ·
-  <a href="rust-ui/README.md">Руководство</a> ·
-  <a href="ROADMAP.md">Дорожная карта</a> ·
-  <a href="https://github.com/evg-no-sudo/tmtx/issues">Обратная связь</a>
+  <a href="#download"><strong>Download 0.1.0-28</strong></a> ·
+  <a href="INSTALL.md">Installation</a> ·
+  <a href="rust-ui/README.md">User guide</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
+  <a href="https://github.com/evg-no-sudo/tmtx/issues">Feedback</a>
 </p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/chat-dark.png">
-  <img src="docs/chat-light.png" alt="TMTX в Linux. Слева список чатов, справа зашифрованная переписка о походе к озеру.">
+  <img src="docs/chat-light.png" alt="TMTX showing the chat list and an encrypted group conversation about a weekend hike.">
 </picture>
 
-[Светлая тема](docs/chat-light.png) · [Тёмная тема](docs/chat-dark.png) · Снимки версии 0.1.0-27 с тестовыми аккаунтами
+[Light theme](docs/chat-light.png) · [Dark theme](docs/chat-dark.png) · Screenshots from 0.1.0-27 with test accounts
 
-## Скачать
+## Download
 
-**Основная версия TMTX на Rust находится в публичном бета-тестировании.** В [GitHub Releases](https://github.com/evg-no-sudo/tmtx/releases/tag/rust-v0.1.0-27) и меню приложений она пока называется **TMTX Rust Preview**. Пакеты рассчитаны на Linux x86_64.
+**TMTX is in public beta.** The current desktop client is written in Rust. If you already have it installed, use the built-in updater. Your profile and preferences stay in place. The package keeps its existing name, `tmtx-rust-preview`.
 
-| Система | Пакет 0.1.0-27 |
+| Linux x86_64 | Package 0.1.0-28 |
 | --- | --- |
-| Linux Mint 22.x, включая 22.3 | [DEB · Ubuntu 24.04][mint22] |
+| Linux Mint 22.x, including 22.3 | [DEB · Ubuntu 24.04][mint22] |
 | Linux Mint 27 | [DEB · Ubuntu 26.04][mint27] |
-| Debian 12 и 13 | [Debian 12][deb12] · [Debian 13][deb13] |
-| Arch Linux и CachyOS | [pkg.tar.zst][arch] |
-| Debian 10 и 11 · для проверки совместимости | [Debian 10][deb10] · [Debian 11][deb11] |
+| Debian 12 and 13 | [Debian 12][deb12] · [Debian 13][deb13] |
+| Arch Linux and CachyOS | [pkg.tar.zst][arch] |
+| Debian 10 and 11 · compatibility testing | [Debian 10][deb10] · [Debian 11][deb11] |
 
-[Проверить подпись и установить](INSTALL.md) · [Что исправлено в этой версии](QA-0.1.0-27.md)
+[Verify and install](INSTALL.md) · [Release notes and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/rust-v0.1.0-28) · [Test report](docs/qa/QA-0.1.0-28.md)
 
-## Первые шаги
+## Get started
 
-1. Укажите HTTPS-адрес своего сервера Matrix, имя пользователя и пароль. Чтобы познакомиться с интерфейсом без входа, запустите `tmtx-rust-preview --demo`.
-2. Подтвердите устройство в другом доверенном клиенте или введите ключ восстановления. История загружается в фоне. Для чтения старых сообщений нужны соответствующие ключи.
-3. Выберите чат или нажмите **Ctrl+N**, чтобы найти человека по имени или Matrix ID. Там же можно создать комнату, выбрать участников и настроить доступ к истории.
+1. Open **TMTX**. Enter your Matrix homeserver's HTTPS address, username and password. To try the interface without an account, run `tmtx-rust-preview --demo`.
+2. Verify this device from a trusted session or enter a recovery key. History loads in the background. Older messages require the corresponding room keys.
+3. Pick a chat or press **Ctrl+N** to find someone by name or Matrix ID. You can also create a room, invite people and set history access.
 
-## В переписке
+## Everyday use
 
-- **Чаты и пространства.** Список показывает зашифрованные комнаты, в которые вы вступили. Можно закрепить избранные чаты и отфильтровать непрочитанные.
-- **Отправка без сети.** После первой синхронизации можно продолжать писать при обрыве связи. Часы означают ожидание сервера, ✓ — сервер принял сообщение, ✓✓ — хотя бы один собеседник публично отметил его прочитанным. В сохранённом профиле очередь переживает перезапуск.
-- **Поиск и история.** `Ctrl+F` ищет в чате, `Ctrl+Shift+F` — в выбранных чатах. Поиск работает локально по загруженной переписке. Кнопка «Вся история» загружает доступные страницы открытого чата.
-- **Текст и медиа.** Ответы, пересылка, правки, реакции, Markdown и спойлеры. Файлы и снимки экрана можно вставлять через `Ctrl+V`. Аудио и видео воспроизводятся прямо в чате.
-- **Рабочий стол.** Шесть цветовых схем в светлом и тёмном вариантах, уведомления без текста переписки и счётчик в системном трее.
+- **Chats and spaces.** Browse encrypted rooms you have joined. Pin favorites and filter by unread notifications.
+- **Offline messages.** Keep writing after the first sync. A clock means the message is waiting, ✓ means the server accepted it, and ✓✓ means at least one other participant sent a public read receipt. Saved sessions keep the queue across restarts.
+- **Search and history.** Press `Ctrl+F` for one chat or `Ctrl+Shift+F` for selected chats. Search runs locally on downloaded messages. Load the full available history of a room on demand.
+- **Messages and media.** Reply, forward, edit, react and use Markdown or spoilers. Paste screenshots and files with `Ctrl+V`. Play audio and video in the conversation.
+- **Desktop integration.** Choose from six palettes in light and dark modes. Get notifications without message text and see the unread count in the tray.
 
-## Что важно знать
+## Before you sign in
 
-**Приватность.** По умолчанию участники видят ваши отметки прочтения. Изменить это можно в разделе «Настройки → Уведомления → Делиться отметками прочтения». Реакции передаются открыто. Сервер видит автора, эмодзи и идентификатор сообщения.
+**Privacy.** Read receipts are public by default. To change this, go to Settings → Notifications → Share read receipts («Делиться отметками прочтения»). Reactions are sent in the clear. The server sees the sender, emoji and target event ID.
 
-**Ограничения беты.** Сохраняется один профиль. Во временном сеансе при закрытии приложения теряются неотправленные сообщения. Звонки через MatrixRTC и Element Classic открываются в браузере и пока экспериментальны. Для первого знакомства рекомендуем тестовый аккаунт. Сохраните ключ восстановления и доступ к доверенному устройству.
+**Beta limits.** TMTX supports one saved profile. Closing a temporary session discards unsent messages. Browser calls through MatrixRTC and Element Classic are experimental. For an initial trial, use a test account. Keep your recovery key and access to a trusted device.
 
-## Проект
+## Project
 
-- [Руководство пользователя](rust-ui/README.md) · [План развития и известные проблемы](ROADMAP.md) · [Сборка и участие](CONTRIBUTING.md)
-- [Предыдущая версия на Qt](QT.md) основана на [TeleMatrix](https://github.com/gecka/TeleMatrix). Клиенты можно установить рядом. Профили раздельные. Для переноса истории см. [импорт ключей из Qt и Element Desktop](rust-ui/README.md#перенос-истории-из-tmtx-qt-и-element-desktop).
-- Клиент на Rust использует eframe и Matrix Rust SDK. Лицензия [GPL-3.0-or-later](rust-ui/LICENSE). [Сторонние компоненты](rust-ui/README.md#сторонние-компоненты) · [Уведомления для Qt](src/THIRD_PARTY_NOTICES.md).
+- [User guide](rust-ui/README.md) · [Roadmap and known issues](ROADMAP.md) · [Building and contributing](CONTRIBUTING.md)
+- The [previous Qt client](docs/qt/QT.md) is based on [TeleMatrix](https://github.com/gecka/TeleMatrix). You can keep both clients installed with separate profiles. See [importing keys from Qt and Element Desktop](rust-ui/README.md#import-keys-from-qt-or-element-desktop).
+- TMTX uses eframe and the Matrix Rust SDK. [GPL-3.0-or-later](rust-ui/LICENSE) · [Third-party components](rust-ui/README.md#third-party-components) · [Qt notices](src/THIRD_PARTY_NOTICES.md)
 
-[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-27/tmtx-rust-preview_0.1.0-27-ubuntu24.04_amd64.deb
-[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-27/tmtx-rust-preview_0.1.0-27-ubuntu26.04_amd64.deb
-[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-27/tmtx-rust-preview_0.1.0-27-debian12_amd64.deb
-[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-27/tmtx-rust-preview_0.1.0-27-debian13_amd64.deb
-[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-27/tmtx-rust-preview_0.1.0-27-debian10_amd64.deb
-[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-27/tmtx-rust-preview_0.1.0-27-debian11_amd64.deb
-[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-27/tmtx-rust-preview-0.1.0-27-x86_64.pkg.tar.zst
+[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview_0.1.0-28-ubuntu24.04_amd64.deb
+[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview_0.1.0-28-ubuntu26.04_amd64.deb
+[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview_0.1.0-28-debian12_amd64.deb
+[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview_0.1.0-28-debian13_amd64.deb
+[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview_0.1.0-28-debian10_amd64.deb
+[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview_0.1.0-28-debian11_amd64.deb
+[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/rust-v0.1.0-28/tmtx-rust-preview-0.1.0-28-x86_64.pkg.tar.zst

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=TMTX Rust Preview
+Name=TMTX
 Comment=Matrix desktop client for encrypted chats and file sharing (beta)
 Comment[ru]=Клиент Matrix для зашифрованных чатов и обмена файлами (бета)
 Exec=tmtx-rust-preview
