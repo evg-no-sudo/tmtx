@@ -104,6 +104,7 @@ pub enum ReadMode {
 
 pub enum Command {
     Call(crate::calls::Action),
+    MentionMembers(Id),
     People(u64, String),
     Start(create::Start),
     KeyFile(crate::key_file::Job),
@@ -147,6 +148,10 @@ impl Message {
 }
 pub enum Update {
     Call(crate::calls::Status),
+    MentionMembers(
+        Id,
+        Option<std::collections::BTreeMap<String, crate::avatars::Member>>,
+    ),
     Profiles(
         Id,
         Option<String>,
@@ -1051,6 +1056,9 @@ async fn run(
             let mut watching: Option<Retrieval<'_>> = None;
             let mut retry = None;
             let mut exhausted = false;
+            // Looking up room members must not block or be dropped by history pagination.
+            let mut member_requests =
+                futures_util::stream::FuturesUnordered::<Retrieval<'_>>::new();
             let mut retrieval = futures_util::stream::FuturesUnordered::<Retrieval<'_>>::new();
             let completed = std::cell::Cell::new(0);
             let mut transfer: Option<
@@ -1134,6 +1142,7 @@ async fn run(
                             }
                         }
                         ()=async {if let Some(task)=retry.as_mut(){task.await}}, if retry.is_some()=>{retry=None;}
+                        Some(()) = member_requests.next(), if !member_requests.is_empty()=>{},
                         Some(()) = retrieval.next(), if !retrieval.is_empty()=>{},
                         ok=async {transfer.as_mut().unwrap().as_mut().await}, if transfer.is_some()=>{
                             transfer=None;
@@ -1153,6 +1162,22 @@ async fn run(
                                 }
                                 Some(Command::Call(action))=>{
                                     if let Some(status)=calls.command(&client,action){post(Update::Call(status));}
+                                    continue;
+                                }
+                                Some(Command::MentionMembers(id)) => {
+                                    if let Some(room) = client.get_room(&id).filter(|r| r.state() == RoomState::Joined)
+                                        && member_requests.len() < 3
+                                    {
+                                        member_requests.push(Box::pin(async move {
+                                            let members = timeout(Duration::from_secs(12), room.members(matrix_sdk::RoomMemberships::JOIN))
+                                                .await.ok().and_then(Result::ok).map(|list| list.into_iter().map(|m| {
+                                                    (m.user_id().to_string(), crate::avatars::Member::new(m.display_name(), m.avatar_url()))
+                                                }).collect());
+                                            post(Update::MentionMembers(id, members));
+                                        }));
+                                    } else {
+                                        post(Update::MentionMembers(id, None));
+                                    }
                                     continue;
                                 }
                                 Some(Command::People(n,q))=>{
@@ -1357,7 +1382,10 @@ async fn run(
                     {
                         members.insert(
                             user.to_string(),
-                            crate::avatars::Member::new(member.display_name(), member.avatar_url()),
+                            crate::avatars::Member {
+                                joined: *member.membership() == matrix_sdk::ruma::events::room::member::MembershipState::Join,
+                                ..crate::avatars::Member::new(member.display_name(), member.avatar_url())
+                            },
                         );
                     }
                     post(Update::Profiles(

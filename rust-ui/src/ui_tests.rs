@@ -2067,6 +2067,7 @@ fn sender_forward_and_confirmed_mention_are_distinct() {
         room.members.insert(
             who.into(),
             avatars::Member {
+                joined: true,
                 name: name.into(),
                 photo: None,
             },
@@ -2927,4 +2928,92 @@ fn jump_badge_in_archive_waits_for_decryption_and_resets_on_click() {
     assert!(s.app.rooms[0].archive.is_none());
     assert!(s.jump_button().is_none());
     assert!(s.app.rooms[0].jump_unread.messages.is_empty());
+}
+
+fn mention_screen() -> Screen {
+    let mut s = Screen::new(1000., 700.);
+    let room = &mut s.app.rooms[0];
+    room.direct = false;
+    s.app.me = "@myself:example.org".into();
+    for (id, name) in [
+        ("@ivan:example.org", "Харитонов Иван"),
+        ("@ilya:example.org", "Харитонов Илья"),
+        ("@myself:example.org", "Харитонов Я"),
+        ("@left:example.org", "Харитонов Бывший"),
+    ] {
+        let mut member = avatars::Member::new(Some(name), None);
+        member.joined = !id.starts_with("@left");
+        room.members.insert(id.into(), member);
+    }
+    s.settle();
+    s.left("Сообщение");
+    s
+}
+fn mention_key(key: egui::Key) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }
+}
+#[test]
+fn mention_keyboard_search_enter_and_send() {
+    let mut s = mention_screen();
+    s.frame(vec![Event::Text("Привет 👋 @харит".into())]);
+    s.settle();
+    assert!(s.find("Харитонов Иван").top() < s.find("Харитонов Илья").top());
+    s.find("@ilya:example.org");
+    assert!(
+        !s.text
+            .iter()
+            .any(|(t, _)| t == "@left:example.org" || t == "@myself:example.org")
+    );
+    s.frame(vec![mention_key(egui::Key::ArrowDown)]);
+    s.frame(vec![mention_key(egui::Key::Enter)]);
+    s.settle();
+    assert_eq!(s.app.rooms[0].draft, "Привет 👋 @Харитонов Илья ");
+    assert_eq!(s.app.rooms[0].messages.len(), 3);
+    let mut release = mention_key(egui::Key::Enter);
+    if let Event::Key { pressed, .. } = &mut release {
+        *pressed = false;
+    }
+    s.frame(vec![release, Event::Text("**готово**".into())]);
+    s.frame(vec![mention_key(egui::Key::Enter)]);
+    s.settle();
+    let msg = s.app.rooms[0].messages.last().unwrap();
+    assert_eq!(&*msg.body, "Привет 👋 @Харитонов Илья готово");
+    assert_eq!(msg.mentions, ["@ilya:example.org"]);
+    let json = matrix_sdk::ruma::exports::serde_json::to_value(msg.body.content()).unwrap();
+    let html = json["formatted_body"].as_str().unwrap();
+    assert!(
+        html.contains("https://matrix.to/#/@ilya:example.org"),
+        "{html}"
+    );
+    assert!(html.contains("<strong>готово</strong>"));
+}
+#[test]
+fn mention_mouse_multiple_and_escape() {
+    let mut s = mention_screen();
+    s.frame(vec![Event::Text("mail@ivan".into())]);
+    s.settle();
+    assert!(!s.text.iter().any(|(t, _)| t == "@ivan:example.org"));
+    s.frame(vec![Event::Text(" @ИВА".into())]);
+    s.settle();
+    s.left("Харитонов Иван");
+    assert_eq!(s.app.rooms[0].draft, "mail@ivan @Харитонов Иван ");
+    s.frame(vec![Event::Text("@ily".into())]);
+    s.settle();
+    s.left("@ilya:example.org");
+    s.frame(vec![Event::Text("@хар".into())]);
+    s.settle();
+    s.frame(vec![mention_key(egui::Key::Escape)]);
+    s.settle();
+    assert!(!s.text.iter().any(|(t, _)| t == "@ivan:example.org"));
+    s.frame(vec![mention_key(egui::Key::Enter)]);
+    s.settle();
+    let msg = s.app.rooms[0].messages.last().unwrap();
+    assert_eq!(msg.mentions, ["@ilya:example.org", "@ivan:example.org"]);
+    assert_eq!(&*msg.body, "mail@ivan @Харитонов Иван @Харитонов Илья @хар");
 }

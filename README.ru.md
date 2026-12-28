@@ -10,7 +10,7 @@
 Зашифрованные чаты, локальный поиск и отправка сообщений при обрыве связи.</p>
 
 <p align="center">
-  <a href="#скачать"><strong>Скачать 0.1.0-31</strong></a> ·
+  <a href="#скачать"><strong>Скачать 0.1.0-32</strong></a> ·
   <a href="INSTALL.ru.md">Установка</a> ·
   <a href="rust-ui/README.ru.md">Руководство</a> ·
   <a href="ROADMAP.ru.md">Дорожная карта</a> ·
@@ -30,7 +30,7 @@ TMTX выбирает язык системы. На экране входа ил
 
 **TMTX — публичная бета для Linux x86_64.** С версии 0.1.0-29 обновляйтесь через «Настройки → Обновления». Профиль сохранится. Для версии 0.1.0-28 и более ранних нужна [ручная установка](INSTALL.ru.md) и новый вход. Заранее подготовьте ключ восстановления или доверенное устройство.
 
-| Система | Пакет 0.1.0-31 |
+| Система | Пакет 0.1.0-32 |
 | --- | --- |
 | Linux Mint 22.x, включая 22.3 | [DEB · Ubuntu 24.04][mint22] |
 | Linux Mint 27 | [DEB · Ubuntu 26.04][mint27] |
@@ -38,7 +38,7 @@ TMTX выбирает язык системы. На экране входа ил
 | Arch Linux и CachyOS | [pkg.tar.zst][arch] |
 | Debian 10 и 11 · для проверки совместимости | [Debian 10][deb10] · [Debian 11][deb11] |
 
-[Проверить подпись и установить](INSTALL.ru.md) · [Выпуск и подписи](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-31) · [Отчёт о проверке](docs/qa/QA-0.1.0-31.ru.md)
+[Проверить подпись и установить](INSTALL.ru.md) · [Выпуск и подписи](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-32) · [Отчёт о проверке](docs/qa/QA-0.1.0-32.ru.md)
 
 ## Первые шаги
 
@@ -48,6 +48,7 @@ TMTX выбирает язык системы. На экране входа ил
 
 ## В переписке
 
+- **Упоминания.** Введите `@` и часть имени или Matrix ID. Выберите участника мышью или стрелками и нажмите Enter. Можно отметить нескольких человек в одном сообщении.
 - **Чаты и пространства.** Список показывает зашифрованные комнаты, в которые вы вступили. Можно закрепить избранные чаты и отфильтровать непрочитанные.
 - **Отправка без сети.** После первой синхронизации можно продолжать писать при обрыве связи. Часы означают ожидание сервера, ✓ — сервер принял сообщение, ✓✓ — хотя бы один собеседник публично отметил его прочитанным. В сохранённом профиле очередь переживает перезапуск.
 - **Поиск и история.** `Ctrl+F` ищет в чате, `Ctrl+Shift+F` — в выбранных чатах. Поиск работает локально по загруженной переписке. Кнопка «Вся история» загружает доступные страницы открытого чата. Пока вы листаете историю, стрелка вниз показывает число новых сообщений даже в чатах без уведомлений. Нажмите её, чтобы вернуться к последнему сообщению. Черновик сохранится.
@@ -66,10 +67,10 @@ TMTX выбирает язык системы. На экране входа ил
 - [Руководство пользователя](rust-ui/README.ru.md) · [План развития и известные проблемы](ROADMAP.ru.md) · [Сборка и участие](CONTRIBUTING.ru.md)
 - Клиент на Rust использует eframe и Matrix Rust SDK. Лицензия [GPL-3.0-or-later](rust-ui/LICENSE). [Сторонние компоненты](rust-ui/README.ru.md#сторонние-компоненты).
 
-[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-31/tmtx_0.1.0-31-ubuntu24.04_amd64.deb
-[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-31/tmtx_0.1.0-31-ubuntu26.04_amd64.deb
-[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-31/tmtx_0.1.0-31-debian12_amd64.deb
-[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-31/tmtx_0.1.0-31-debian13_amd64.deb
-[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-31/tmtx_0.1.0-31-debian10_amd64.deb
-[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-31/tmtx_0.1.0-31-debian11_amd64.deb
-[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-31/tmtx-0.1.0-31-x86_64.pkg.tar.zst
+[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-32/tmtx_0.1.0-32-ubuntu24.04_amd64.deb
+[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-32/tmtx_0.1.0-32-ubuntu26.04_amd64.deb
+[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-32/tmtx_0.1.0-32-debian12_amd64.deb
+[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-32/tmtx_0.1.0-32-debian13_amd64.deb
+[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-32/tmtx_0.1.0-32-debian10_amd64.deb
+[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-32/tmtx_0.1.0-32-debian11_amd64.deb
+[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-32/tmtx-0.1.0-32-x86_64.pkg.tar.zst

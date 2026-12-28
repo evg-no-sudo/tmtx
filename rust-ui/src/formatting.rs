@@ -67,9 +67,17 @@ impl Body {
     }
 
     pub fn draft(text: &str) -> Self {
-        markdown::parse(text)
-            .map(Self::from_nodes)
-            .unwrap_or_else(|| text.into())
+        Self::with_mentions(text, &[]).0
+    }
+
+    pub fn with_mentions(text: &str, tags: &[crate::mentions::Tag]) -> (Self, Vec<String>) {
+        let mut users = Vec::new();
+        let Some(nodes) = markdown::parse(text, tags, &mut users) else {
+            return (text.into(), vec![]);
+        };
+        users.sort_unstable();
+        users.dedup();
+        (Self::from_nodes(nodes), users)
     }
 
     pub fn incoming(plain: String, formatted: Option<FormattedBody>) -> Self {
@@ -285,6 +293,10 @@ fn render(nodes: &[Node], mode: Output, out: &mut String) {
                     Output::Plain => {
                         if let Link(url) = mark
                             && &out[start..] != url
+                            && !(out[start..].starts_with('@')
+                                && url
+                                    .strip_prefix("https://matrix.to/#/")
+                                    .is_some_and(|id| matrix_sdk::ruma::UserId::parse(id).is_ok()))
                         {
                             out.push_str(" (");
                             out.push_str(url);

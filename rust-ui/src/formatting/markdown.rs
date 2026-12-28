@@ -27,13 +27,17 @@ pub(super) fn literal(s: &str, out: &mut String) {
     }
 }
 
-pub(super) fn parse(text: &str) -> Option<Vec<Node>> {
-    if text.len() > 65536 || !text.contains(special) {
+pub(super) fn parse(
+    text: &str,
+    tags: &[crate::mentions::Tag],
+    users: &mut Vec<String>,
+) -> Option<Vec<Node>> {
+    if text.len() > 65536 || (tags.is_empty() && !text.contains(special)) {
         return None;
     }
     // Bound lookahead even for a long series of unmatched brackets or fences.
     let mut budget = 16 * text.len();
-    parse_inner(text, 0, &mut budget)
+    parse_inner(text, 0, &mut budget, tags, users)
 }
 
 fn find(s: &str, needle: &str, budget: &mut usize) -> Option<usize> {
@@ -69,7 +73,13 @@ fn flush(nodes: &mut Vec<Node>, buf: &mut String) {
     }
 }
 
-fn parse_inner(text: &str, depth: usize, budget: &mut usize) -> Option<Vec<Node>> {
+fn parse_inner(
+    text: &str,
+    depth: usize,
+    budget: &mut usize,
+    tags: &[crate::mentions::Tag],
+    users: &mut Vec<String>,
+) -> Option<Vec<Node>> {
     if depth > 8 {
         return None;
     }
@@ -83,6 +93,22 @@ fn parse_inner(text: &str, depth: usize, budget: &mut usize) -> Option<Vec<Node>
         }
         let s = &text[i..];
         let first = s.chars().next()?;
+        // Emit selected labels atomically. Formatting in a display name is literal,
+        // and mentions swallowed by a code span or a link never notify anyone.
+        if first == '@'
+            && let Ok(index) = tags.binary_search_by_key(&i, |t| t.range.start)
+        {
+            let tag = &tags[index];
+            flush(&mut nodes, &mut buf);
+            let label = text.get(tag.range.clone())?;
+            nodes.push(Node::Mark(
+                Mark::Link(tag.user.matrix_to_uri().to_string()),
+                vec![Node::Text(label.to_owned())],
+            ));
+            users.push(tag.user.to_string());
+            i = tag.range.end;
+            continue;
+        }
         if first == '\\'
             && let Some(next) = s[1..].chars().next().filter(|c| special(*c))
         {
@@ -103,7 +129,7 @@ fn parse_inner(text: &str, depth: usize, budget: &mut usize) -> Option<Vec<Node>
                 flush(&mut nodes, &mut buf);
                 nodes.push(Node::Mark(
                     Mark::Quote,
-                    parse_inner(&rest[..end], depth + 1, budget)?,
+                    parse_inner(&rest[..end], depth + 1, budget, &[], users)?,
                 ));
                 i += end + 2;
                 continue;
@@ -157,7 +183,7 @@ fn parse_inner(text: &str, depth: usize, budget: &mut usize) -> Option<Vec<Node>
             flush(&mut nodes, &mut buf);
             nodes.push(Node::Mark(
                 Mark::Link(url),
-                parse_inner(label, depth + 1, budget)?,
+                parse_inner(label, depth + 1, budget, &[], users)?,
             ));
             i += 1 + n;
             continue;

@@ -18,10 +18,24 @@ fn destination(client: &Client, id: &Id) -> Option<matrix_sdk::Room> {
     .then_some(room)
 }
 
+fn outgoing(msg: &Message) -> Option<RoomMessageEventContent> {
+    let mut text = content(&msg.body, msg.reply.as_deref())?;
+    if !msg.mentions.is_empty() {
+        let ids = msg
+            .mentions
+            .iter()
+            .map(matrix_sdk::ruma::UserId::parse)
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        text = text.add_mentions(matrix_sdk::ruma::events::Mentions::with_user_ids(ids));
+    }
+    Some(text)
+}
+
 pub(super) async fn enqueue(client: &Client, id: Id, msg: Message) -> Update {
     let queued = async {
         let room = destination(client, &id)?;
-        let text = content(&msg.body, msg.reply.as_deref())?;
+        let text = outgoing(&msg)?;
         let handle = room
             .send_queue()
             .send(AnyMessageLikeEventContent::RoomMessage(text))
@@ -174,7 +188,12 @@ fn echo(id: Id, item: LocalEcho, me: &str, files_only: bool) -> Option<Update> {
             media,
             reply,
             sender: me.to_owned(),
-            mentions: vec![],
+            mentions: text
+                .mentions
+                .into_iter()
+                .flat_map(|m| m.user_ids)
+                .map(|id| id.to_string())
+                .collect(),
             time: message_time(send_handle.created_at),
         },
         send_error.is_some(),
@@ -244,4 +263,35 @@ pub(super) async fn enqueue_files(client: &Client, id: &Id, files: Vec<Upload>) 
         pending.insert(handle.transaction_id().to_string(), 0);
     }
     Some(Batch { updates, pending })
+}
+
+#[test]
+fn explicit_mentions_survive_the_matrix_reply_envelope() {
+    let user = matrix_sdk::ruma::UserId::parse("@user:example.org").unwrap();
+    let label = "@Анна <A> & Б";
+    let tag = crate::mentions::Tag {
+        range: 0..label.len(),
+        user,
+    };
+    let (body, mentions) = Body::with_mentions(label, &[tag]);
+    let msg = Message {
+        id: "test".into(),
+        sender: "@me:example.org".into(),
+        time: String::new(),
+        reply: Some("$question".into()),
+        media: None,
+        body,
+        mentions,
+    };
+    let value = matrix_sdk::ruma::exports::serde_json::to_value(outgoing(&msg).unwrap()).unwrap();
+    assert_eq!(value["m.mentions"]["user_ids"][0], "@user:example.org");
+    assert_eq!(
+        value["m.relates_to"]["m.in_reply_to"]["event_id"],
+        "$question"
+    );
+    assert_eq!(value["body"], label);
+    assert_eq!(
+        value["formatted_body"],
+        r#"<a href="https://matrix.to/#/@user:example.org">@Анна &lt;A&gt; &amp; Б</a>"#
+    );
 }

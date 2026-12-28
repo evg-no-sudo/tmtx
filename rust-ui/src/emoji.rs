@@ -420,10 +420,18 @@ fn insert(draft: &mut String, state: &mut egui::text_edit::TextEditState, symbol
         )));
 }
 
-fn draft_editor(ui: &mut Ui, id: egui::Id, draft: &mut String, ink: Color32) -> Response {
+fn draft_editor(
+    ui: &mut Ui,
+    id: egui::Id,
+    draft: &mut String,
+    mentions: &crate::mentions::Draft,
+    col: super::appearance::Colors,
+) -> Response {
     let mut last = None;
     let mut layout = |ui: &Ui, buf: &dyn egui::TextBuffer, width: f32| {
-        let line = Line::new(ui, buf.as_str(), 14., ink, width, false);
+        let text = buf.as_str();
+        let rich = Display::draft(id, text, mentions.tags_for(text), col);
+        let line = Line::build(ui, text, 14., col.ink, width, false, rich.as_ref());
         let galley = line.galley.clone();
         last = Some(line);
         galley
@@ -455,6 +463,7 @@ pub fn composer(
     ui: &mut Ui,
     id: egui::Id,
     draft: &mut String,
+    mentions: &crate::mentions::Draft,
     col: super::appearance::Colors,
     enabled: bool,
 ) -> Response {
@@ -500,7 +509,7 @@ pub fn composer(
                             .max_height(height)
                             .auto_shrink([false, true])
                             .animated(false)
-                            .show(ui, |ui| draft_editor(ui, id, draft, col.ink))
+                            .show(ui, |ui| draft_editor(ui, id, draft, mentions, col))
                             .inner
                     });
                 if enabled

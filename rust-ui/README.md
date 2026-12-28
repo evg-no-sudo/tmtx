@@ -28,6 +28,8 @@ The sidebar lists encrypted rooms you have joined. Pick a space above search to 
 
 ## Messages and formatting
 
+Type `@` and part of a name or Matrix ID to mention someone in the room. Click a suggestion or use ↑ and ↓, then Enter to select. Press Enter again to send. Esc closes the list. Only selected names are highlighted and sent as Matrix mentions.
+
 **Enter** sends. **Shift+Enter** adds a line. Pasting preserves line breaks. Drafts are separate for each room. Select text and right-click **Formatting**, use a shortcut or type markup directly.
 
 | Style | Markup | Shortcut |
@@ -142,7 +144,7 @@ Starting with 0.1.0-29 the package is `tmtx`. Install it manually once when swit
 
 ## Debian packages for amd64
 
-For Debian 13, choose `tmtx_0.1.0-31-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 31 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
+For Debian 13, choose `tmtx_0.1.0-32-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 32 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
 
 ## Third-party components
 

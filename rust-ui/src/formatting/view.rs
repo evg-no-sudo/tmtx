@@ -21,6 +21,35 @@ pub struct Display<'a> {
 }
 
 impl<'a> Display<'a> {
+    pub fn draft(
+        id: egui::Id,
+        text: &str,
+        tags: &[crate::mentions::Tag],
+        colors: Colors,
+    ) -> Option<Self> {
+        if tags.is_empty() {
+            return None;
+        }
+        let mut d = Self {
+            text: String::with_capacity(text.len()),
+            spans: vec![],
+            id,
+            reveal: false,
+            colors,
+        };
+        let normal = TextFormat::simple(FontId::proportional(14.), colors.ink);
+        let mut mention = TextFormat::simple(FontId::proportional(14.), colors.accent);
+        mention.background = colors.soft;
+        let mut start = 0;
+        for tag in tags {
+            d.push(&text[start..tag.range.start], normal.clone(), None, false);
+            d.push(&text[tag.range.clone()], mention.clone(), None, false);
+            start = tag.range.end;
+        }
+        d.push(&text[start..], normal, None, false);
+        Some(d)
+    }
+
     pub fn new(ui: &Ui, body: &'a Body, suffix: &str, colors: Colors) -> Option<Self> {
         let nodes = body.rich.as_deref();
         if nodes.is_none() && !body.contains("://") {

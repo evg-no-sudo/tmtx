@@ -16,6 +16,7 @@ mod formatting;
 mod history;
 mod key_file;
 mod media;
+mod mentions;
 mod message_menu;
 mod navigation;
 mod network;
@@ -178,6 +179,7 @@ struct Room {
     title: String,
     messages: Vec<Message>,
     draft: String,
+    mentions: mentions::Draft,
 }
 
 #[derive(Default)]
@@ -822,14 +824,15 @@ impl Preview {
         if room.draft.trim().is_empty() || self.stopping {
             return;
         }
+        let (body, mentions) = room.mentions.message(&room.draft);
         let msg = Message {
-            mentions: vec![],
+            mentions,
             media: None,
             time: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
             id: format!("local:{}", matrix_sdk::ruma::TransactionId::new()),
             sender: self.me.clone(),
             reply: room.reply.clone(),
-            body: formatting::Body::draft(&room.draft),
+            body,
         };
         if let Some(session) = &self.session {
             let Some(id) = &room.id else { return };
@@ -845,6 +848,7 @@ impl Preview {
             });
         }
         room.draft.clear();
+        room.mentions.clear();
         room.reply = None;
         if room.archive.is_some() {
             room.close_history();
@@ -1220,8 +1224,23 @@ impl Preview {
             Update::OfferRecovery => self.offer_recovery = !self.backup_ready,
             Update::CachedPicture(source, photo) => self.avatars.warm(source, photo),
             Update::Picture(source, image) => self.avatars.finish(source, image),
+            Update::MentionMembers(id, members) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.mentions.loaded = members.is_some();
+                    if let Some(members) = members {
+                        // Membership events received during this request take precedence.
+                        for (id, member) in members {
+                            room.members.entry(id).or_insert(member);
+                        }
+                        room.mentions.refresh();
+                    }
+                }
+            }
             Update::Profiles(id, peer, picture, members) => {
                 if let Some(room) = self.by_id(&id) {
+                    if !members.is_empty() {
+                        room.mentions.refresh();
+                    }
                     room.members.extend(members);
                     room.peer = peer;
                     room.picture = picture;
@@ -1706,8 +1725,16 @@ impl Preview {
                         });
                     if available {
                         formatting::shortcuts(ui, draft_id, &mut room.draft);
+                        room.mentions.keys(ui, draft_id);
                     }
-                    let field = emoji::composer(ui, draft_id, &mut room.draft, c, available);
+                    let field = emoji::composer(
+                        ui,
+                        draft_id,
+                        &mut room.draft,
+                        &room.mentions,
+                        c,
+                        available,
+                    );
                     if let Some((id, mut rect)) = attachment_button {
                         rect.set_center(egui::pos2(rect.center().x, ui.min_rect().center().y));
                         let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(
@@ -1813,7 +1840,17 @@ impl Preview {
                             gettext!("Добавить")
                         });
                     let enter = emoji::send_on_enter(ui, &field);
-                    if available && (send.clicked() || enter) {
+                    let picked = available
+                        && room.mention_picker(
+                            ui,
+                            &field,
+                            enter,
+                            &self.me,
+                            &mut self.avatars,
+                            self.session.as_ref(),
+                            c,
+                        );
+                    if available && (send.clicked() || (enter && !picked)) {
                         self.send();
                         field.request_focus();
                     }

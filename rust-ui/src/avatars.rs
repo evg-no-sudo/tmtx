@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct Member {
+    pub joined: bool,
     pub name: String,
     pub photo: Option<OwnedMxcUri>,
 }
@@ -18,6 +19,7 @@ pub struct Member {
 impl Member {
     pub fn new(name: Option<&str>, photo: Option<&matrix_sdk::ruma::MxcUri>) -> Self {
         Self {
+            joined: true,
             name: name
                 .unwrap_or_default()
                 .trim()
@@ -38,7 +40,7 @@ pub fn profiles(update: &matrix_sdk::sync::JoinedRoomUpdate) -> BTreeMap<String,
     let mut profiles = BTreeMap::new();
     let mut record = |event: AnySyncStateEvent| {
         if let AnySyncStateEvent::RoomMember(m) = event {
-            let profile = m
+            let mut profile = m
                 .as_original()
                 .map(|e| {
                     Member::new(
@@ -47,6 +49,8 @@ pub fn profiles(update: &matrix_sdk::sync::JoinedRoomUpdate) -> BTreeMap<String,
                     )
                 })
                 .unwrap_or_default();
+            profile.joined =
+                *m.membership() == matrix_sdk::ruma::events::room::member::MembershipState::Join;
             profiles.insert(m.state_key().to_string(), profile);
         }
     };
