@@ -404,7 +404,7 @@ impl Worker {
     }
     fn document(u: &Update) -> Option<Work> {
         match u {
-            Update::Text(r, m) | Update::Sent(r, m) => Some(Work::Put(
+            Update::Text(r, m) => Some(Work::Put(
                 Hit {
                     room: r.clone(),
                     event: m.id.clone(),
@@ -503,7 +503,7 @@ impl Search {
                 }
                 self.refresh();
             }
-            Update::Text(..) | Update::Sent(..) | Update::Backfill(..) => self.refresh(),
+            Update::Text(..) | Update::Backfill(..) => self.refresh(),
             _ => {}
         }
     }

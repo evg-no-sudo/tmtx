@@ -69,7 +69,6 @@ impl Action {
 pub enum Job {
     Action(Action),
     Download(String, Media),
-    Upload(Vec<Upload>),
 }
 
 pub(super) async fn rights(room: &matrix_sdk::Room) -> Rights {
@@ -141,7 +140,6 @@ pub(super) async fn execute(
 ) -> Option<()> {
     let room = encrypted_room(client, id).await?;
     match job {
-        Job::Upload(files) => upload(client, id, files, None, done, post).await?,
         Job::Download(event, media) => {
             let bytes = download(client, media, post).await?;
             post(Update::Bytes(id.clone(), event.clone(), bytes));
@@ -230,7 +228,6 @@ pub(super) async fn execute(
 }
 pub(super) fn finish(id: &Id, job: &Job, n: usize, ok: bool, post: &impl Fn(Update)) {
     match job {
-        Job::Upload(_) => post(Update::Uploaded(id.clone(), n)),
         Job::Download(event, _) => post(Update::Downloaded(id.clone(), event.clone(), ok)),
         Job::Action(action) => post(Update::ActionDone(
             id.clone(),

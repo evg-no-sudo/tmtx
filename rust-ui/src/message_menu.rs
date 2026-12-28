@@ -152,10 +152,7 @@ impl Menu<'_> {
         }
         divider(ui, c.edge);
         let row = |ui: &mut Ui, icon, text| item(ui, icon, text, c);
-        if ui
-            .add_enabled_ui(!room.pending, |ui| row(ui, Glyph::Reply, "Ответить"))
-            .inner
-        {
+        if row(ui, Glyph::Reply, "Ответить") {
             pick = Some(Choice::Reply);
         }
         if row(ui, Glyph::Copy, "Копировать текст") {

@@ -66,10 +66,9 @@ impl Preview {
                 _ => std::cmp::Ordering::Equal,
             };
             pin.then_with(|| {
-                b.messages
-                    .last()
+                b.last_preview()
                     .map(|m| &m.time)
-                    .cmp(&a.messages.last().map(|m| &m.time))
+                    .cmp(&a.last_preview().map(|m| &m.time))
             })
         });
         order
@@ -349,7 +348,7 @@ impl Preview {
                                 let mut rect =
                                     Rect::from_min_max(r.min + vec2(53., 9.), r.max - vec2(5., 6.));
                                 let mut time_width = 0.;
-                                if let Some(last) = room.messages.last() {
+                                if let Some(last) = room.last_preview() {
                                     let (day, hour) = date_parts(&last.time);
                                     let label = if day.is_empty() || day == today {
                                         hour.to_owned()
@@ -413,7 +412,7 @@ impl Preview {
                                     );
                                     let (line, col) = if !room.draft.is_empty() {
                                         ("Черновик".to_string(), c.accent)
-                                    } else if let Some(m) = room.messages.last() {
+                                    } else if let Some(m) = room.last_preview() {
                                         (
                                             format!(
                                                 "{}{}",

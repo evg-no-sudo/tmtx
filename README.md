@@ -2,11 +2,13 @@
 
 ## Rust Preview
 
-Новая разработка ведётся на Rust. [Скачать Rust Preview 0.1.0-25](https://github.com/evg-no-sudo/tmtx/releases/tag/rust-v0.1.0-25) для Debian 10–13, Arch, CachyOS, Mint 22 и Mint 27. Для Debian выбирайте DEB с номером вашей системы. В Plasma 5.14 используйте X11. Перед входом прочитайте [ограничения и инструкцию](rust-ui/README.md). Клиент устанавливается отдельно от Qt.
+Новая разработка ведётся на Rust. [Скачать Rust Preview 0.1.0-26](https://github.com/evg-no-sudo/tmtx/releases/tag/rust-v0.1.0-26) для Debian 10–13, Arch, CachyOS, Mint 22 и Mint 27. Для Debian выбирайте DEB с номером вашей системы. В Plasma 5.14 используйте X11. Перед входом прочитайте [ограничения и инструкцию](rust-ui/README.md). Клиент устанавливается отдельно от Qt.
 
-Из корня репозитория запустите `bash build-rust.sh`, затем `bash package-rust-mint.sh 25`, `bash package-rust-arch.sh 25` или `bash package-rust-debian.sh 25 12` (пример для Debian 12). Нужны актуальная стабильная версия Rust, Python 3, binutils, компилятор для нативных зависимостей, GnuPG, `gdk-pixbuf-thumbnailer` с модулем SVG (librsvg), инструменты вашей системы для создания пакетов и desktop-file-utils для Mint. Это тестовая сборка в профиле dev. Результаты находятся в `release/rust/`.
+**Отметки прочтения теперь публичны по умолчанию.** Это относится и к обновлению, если в профиле ещё нет сохранённого выбора. Отключить публикацию можно в разделе «Настройки → Уведомления → Делиться отметками прочтения».
 
-[Дорожная карта](ROADMAP.md) · [Проверка 0.1.0-25 в KDE](QA-0.1.0-25.md)
+Из корня репозитория запустите `bash build-rust.sh`, затем `bash package-rust-mint.sh 26`, `bash package-rust-arch.sh 26` или `bash package-rust-debian.sh 26 12` (пример для Debian 12). Нужны актуальная стабильная версия Rust, Python 3, binutils, компилятор для нативных зависимостей, GnuPG, `gdk-pixbuf-thumbnailer` с модулем SVG (librsvg), инструменты вашей системы для создания пакетов и desktop-file-utils для Mint. Это тестовая сборка в профиле dev. Результаты находятся в `release/rust/`.
+
+[Дорожная карта](ROADMAP.md) · [Проверка 0.1.0-26](QA-0.1.0-26.md) · [Проверка 0.1.0-25 в KDE](QA-0.1.0-25.md)
 
 ## Основной выпуск Qt
 

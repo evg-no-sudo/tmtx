@@ -2,6 +2,7 @@
 mod backfill;
 pub mod create;
 mod jobs;
+mod outbox;
 use crate::formatting::Body;
 use crate::profile::{Mode, Profile};
 use crate::retry::Queue;
@@ -95,6 +96,7 @@ pub struct Upload {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ReadMode {
     Automatic,
+    AutomaticPublic,
     Private,
     Public,
 }
@@ -119,9 +121,11 @@ pub enum Command {
     Favourite(Id, bool),
     MarkUnread(Id, bool),
     Mute(Id, bool),
-    Send(Id, String, Option<String>),
+    Send(Id, Box<Message>),
+    ResolveSend(Id, String, bool),
     React(Id, String, String, Option<String>),
     Read(Id, String, ReadMode),
+    ShareReads(bool),
 }
 
 // Keep the attribution readable in other clients. It is a sender-supplied
@@ -176,7 +180,9 @@ pub enum Update {
     ActionDone(Id, Result<Option<String>, usize>),
     Access(Id, Rights, Vec<String>),
     Edited(Id, String, String, String, Body, u64),
-    Uploaded(Id, usize),
+    FilesQueued(Id, usize),
+    FileProgress(Id, String, u8),
+    FileReady(Id, String, Box<Media>),
     Space(Id, String, Vec<Id>),
     Flags(Id, bool, u64),
     Verification(verification::Dialog),
@@ -188,6 +194,7 @@ pub enum Update {
     ReactionDone(Id, bool),
     ReactionUsage(crate::profile::ReactionUsage),
     Reader(Id, String, String),
+    ShareReads(bool),
     Receipt(Id, String, ReadMode, bool),
     Reaction(Id, String, String, String, String),
     Notice(&'static str),
@@ -197,8 +204,12 @@ pub enum Update {
     Left(Id),
     Text(Id, Message),
     Removed(Id, String),
-    Sent(Id, Message),
-    Failed(Id),
+    Queued(Id, String, String),
+    Restored(Id, Message, bool),
+    Sent(Id, String, String),
+    Failed(Id, String),
+    Discarded(Id, String),
+    Retrying(Id, String),
     Online(bool),
     End(&'static str),
 }
@@ -263,12 +274,6 @@ impl Session {
             interrupt: Some(interrupt),
             logging_out: Default::default(),
         }
-    }
-
-    pub fn send(&self, id: Id, text: String, reply: Option<String>) -> bool {
-        self.tx
-            .as_ref()
-            .is_some_and(|tx| tx.try_send(Command::Send(id, text, reply)).is_ok())
     }
 
     pub fn react(&self, id: Id, target: String, key: String, remove: Option<String>) -> bool {
@@ -641,6 +646,16 @@ async fn history(
     Some(n)
 }
 
+// A missing preference includes upgrades from versions without this switch.
+// Keep reads private if the saved value could not be read or is malformed.
+fn share_reads<E>(stored: Result<Option<Vec<u8>>, E>) -> bool {
+    match stored {
+        Ok(None) => true,
+        Ok(Some(value)) => value == [1],
+        Err(_) => false,
+    }
+}
+
 async fn send_receipt(
     client: &Client,
     id: Id,
@@ -657,7 +672,7 @@ async fn send_receipt(
             return None;
         }
         let kind = match mode {
-            ReadMode::Public => ReceiptType::Read,
+            ReadMode::Public | ReadMode::AutomaticPublic => ReceiptType::Read,
             ReadMode::Private | ReadMode::Automatic => ReceiptType::ReadPrivate,
         };
         room.send_single_receipt(
@@ -803,6 +818,31 @@ async fn send(client: &Client, id: &Id, text: &Body, reply: Option<&str>) -> Opt
     Some(sent.response.event_id.to_string())
 }
 
+fn attachment_info(file: &Upload) -> matrix_sdk::attachment::AttachmentInfo {
+    use matrix_sdk::attachment::{
+        AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo,
+    };
+
+    let size = u32::try_from(file.data.len()).ok().map(Into::into);
+    match file.dimensions {
+        Some((w, h)) => AttachmentInfo::Image(BaseImageInfo {
+            width: Some(w.into()),
+            height: Some(h.into()),
+            size,
+            ..Default::default()
+        }),
+        None if file.mime.type_() == mime::AUDIO => AttachmentInfo::Audio(BaseAudioInfo {
+            size,
+            ..Default::default()
+        }),
+        None if file.mime.type_() == mime::VIDEO => AttachmentInfo::Video(BaseVideoInfo {
+            size,
+            ..Default::default()
+        }),
+        None => AttachmentInfo::File(BaseFileInfo { size }),
+    }
+}
+
 async fn upload(
     client: &Client,
     id: &Id,
@@ -811,28 +851,9 @@ async fn upload(
     done: &std::cell::Cell<usize>,
     post: &impl Fn(Update),
 ) -> Option<()> {
-    use matrix_sdk::attachment::{
-        AttachmentConfig, AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo,
-    };
+    use matrix_sdk::attachment::AttachmentConfig;
     for file in files.iter().cloned() {
-        let size = u32::try_from(file.data.len()).ok().map(Into::into);
-        let info = match file.dimensions {
-            Some((w, h)) => AttachmentInfo::Image(BaseImageInfo {
-                width: Some(w.into()),
-                height: Some(h.into()),
-                size,
-                ..Default::default()
-            }),
-            None if file.mime.type_() == mime::AUDIO => AttachmentInfo::Audio(BaseAudioInfo {
-                size,
-                ..Default::default()
-            }),
-            None if file.mime.type_() == mime::VIDEO => AttachmentInfo::Video(BaseVideoInfo {
-                size,
-                ..Default::default()
-            }),
-            None => AttachmentInfo::File(BaseFileInfo { size }),
-        };
+        let info = attachment_info(&file);
         let request = async {
             let room = encrypted_room(client, id).await?;
             let progress =
@@ -954,6 +975,9 @@ async fn run(
             .map(crate::profile::ReactionUsage::load)
             .unwrap_or_default();
         post(Update::ReactionUsage(usage));
+        const SHARE_READS: &[u8] = b"dev.tmtx.share_reads";
+        let sharing = client.state_store().get_custom_value(SHARE_READS).await;
+        post(Update::ShareReads(share_reads(sharing)));
         let post = &|u| {
             index.observe(&u);
             post(u);
@@ -1001,6 +1025,13 @@ async fn run(
             let mut receipts = futures_util::stream::FuturesUnordered::new();
             let mut unlocking = None;
             let mut key_file = None;
+            let mut outbox = outbox::Outbox::default();
+            let send_queue = client.send_queue();
+            send_queue.enable_upload_progress(true);
+            let mut uploads = futures_util::stream::FuturesUnordered::new();
+            let mut outgoing = send_queue.subscribe();
+            let mut retry_sends = tokio::time::interval(Duration::from_secs(5));
+            retry_sends.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut online = false;
             let mut delay = 0;
             // Keep sync, send and logout responsive while fetching old keys or events.
@@ -1039,6 +1070,15 @@ async fn run(
                         retry = Some(Box::pin(Queue::retry_one(&queue, &client, post)));
                     }
                     tokio::select! {
+                        Some(())=uploads.next(), if !uploads.is_empty()=>{},
+                        change=outgoing.recv()=>match change {
+                            Ok(change)=>outbox.changed(change, &me, post),
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>{
+                                outbox.restore(&client,&me,post).await;
+                            }
+                            Err(_)=>return Err("Очередь отправки недоступна."),
+                        },
+                        _=retry_sends.tick(), if outbox.paused()=>outbox.resume(&client),
                         ()=async {if let Some(task)=watching.as_mut(){task.await}}, if online && watching.is_some()=>{
                             watching=None;
                             exhausted=true;
@@ -1094,9 +1134,14 @@ async fn run(
                             // A full command channel can defer history in both window and tray mode.
                             // Wake the scheduler on the transition back to writable.
                             if rx.capacity()==1 {crate::desktop::wake();}
-                            let cmd=match cmd{Some(Command::Upload(id,files))=>Some(Command::Job(id,Job::Upload(files))),other=>other};
-                            let (id, body, reply) = match cmd {
-                                Some(Command::Upload(..))=>unreachable!(),
+                            match cmd {
+                                Some(Command::Upload(id, files))=>{
+                                    let batch=outbox::enqueue_files(&client,&id,files).await;
+                                    post(Update::FilesQueued(id.clone(),batch.as_ref().map_or(0, |b|b.len())));
+                                    if let Some(batch) = batch {
+                                        uploads.push(batch.progress(id,post));
+                                    }
+                                }
                                 Some(Command::Call(action))=>{
                                     if let Some(status)=calls.command(&client,action){post(Update::Call(status));}
                                     continue;
@@ -1135,6 +1180,11 @@ async fn run(
                                         transfer=Some(Box::pin(async move {matches!(timeout(Duration::from_secs(180),jobs::execute(client,&id,&job,completed,post)).await,Ok(Some(())))}));
                                     }
                                     continue;
+                                }
+                                Some(Command::ShareReads(enabled))=>{
+                                    if client.state_store().set_custom_value_no_read(SHARE_READS,vec![u8::from(enabled)]).await.is_err(){
+                                        post(Update::Error("Не удалось сохранить настройку прочтений. Она действует только в этом сеансе."));
+                                    }
                                 }
                                 Some(Command::Read(id,event,mode))=>{
                                     if receipts.len()<8 {receipts.push(send_receipt(&client,id,event,mode,post));}
@@ -1193,16 +1243,12 @@ async fn run(
                                     post(Update::ReactionDone(id,ok));
                                     continue;
                                 }
-                                Some(Command::Send(id,body,reply)) => (id,body,reply),
-                            };
-                            let body = Body::draft(&body);
-                            match timeout(Duration::from_secs(40), send(&client, &id, &body, reply.as_deref())).await {
-                                Ok(Some(event)) => post(Update::Sent(id, Message {
-                                    mentions:vec![],
-                                    media:None,
-                                    time:chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(), id: event, sender: me.clone(), body, reply,
-                                })),
-                                _ => post(Update::Failed(id)),
+                                Some(Command::Send(id,msg)) => post(outbox::enqueue(&client,id,*msg).await),
+                                Some(Command::ResolveSend(id,txn,discard)) => {
+                                    if outbox::resolve(&client,&id,&txn,discard).await.is_none(){
+                                        post(Update::Error("Не удалось изменить очередь отправки."));
+                                    }
+                                }
                             }
                         }
                     }
@@ -1366,6 +1412,17 @@ async fn run(
                         if !snapshot && ev.encryption_info().is_some() {
                             if let Like::RoomMessage(SyncRoomMessageEvent::Original(msg)) = &event {
                                 use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent::Sync;
+                                // /sync can beat the HTTP response, or be its only
+                                // surviving confirmation after a dropped connection.
+                                if msg.sender.as_str() == me
+                                    && let Some(txn) = &msg.unsigned.transaction_id
+                                {
+                                    post(Update::Sent(
+                                        id.clone(),
+                                        txn.to_string(),
+                                        msg.event_id.to_string(),
+                                    ));
+                                }
                                 let incoming = msg.sender.as_str() != me
                                     && u64::from(msg.origin_server_ts.get()) >= started
                                     && !matches!(
@@ -1401,8 +1458,12 @@ async fn run(
                         scan = Some(start_scan());
                     }
                 }
+                if snapshot {
+                    outbox.restore(&client, &me, post).await;
+                }
                 snapshot = false;
                 if !online {
+                    outbox.resume(&client);
                     post(Update::Online(true));
                     online = true;
                 }
@@ -1525,6 +1586,92 @@ fn attachment(
     )
 }
 
+fn message_parts(kind: MessageType, reply: bool) -> Option<(Body, Option<Box<Media>>)> {
+    Some(match kind {
+        MessageType::Text(t) => {
+            let body = if reply
+                && let Some((q, body)) = t.body.split_once("\n\n")
+                && (q.starts_with("> <@") || q.starts_with("> * <@"))
+                && q.lines().all(|l| l.starts_with("> "))
+            {
+                body.to_owned()
+            } else {
+                t.body
+            };
+            (Body::incoming(body, t.formatted), None)
+        }
+        MessageType::Image(t) => {
+            let name = t.filename.unwrap_or_else(|| t.body.clone());
+            let label = if t.body == name || t.body.is_empty() {
+                format!("Изображение · {name}")
+            } else {
+                t.body
+            };
+            (
+                label.into(),
+                Some(Box::new(Media {
+                    name,
+                    source: t.source,
+                    kind: MediaKind::Image,
+                    poster: None,
+                    duration: None,
+                    size: t.info.and_then(|i| i.size).map(u64::from),
+                })),
+            )
+        }
+        MessageType::File(t) => attachment(
+            MediaKind::File,
+            None,
+            None,
+            t.filename,
+            t.body,
+            t.source,
+            t.info.and_then(|i| i.size).map(u64::from),
+        ),
+        MessageType::Audio(t) => attachment(
+            MediaKind::Audio,
+            t.info.as_ref().and_then(|i| i.duration),
+            None,
+            t.filename,
+            t.body,
+            t.source,
+            t.info.and_then(|i| i.size).map(u64::from),
+        ),
+        MessageType::Video(t) => attachment(
+            MediaKind::Video,
+            t.info.as_ref().and_then(|i| i.duration),
+            t.info.as_ref().and_then(|i| {
+                use matrix_sdk::ruma::events::room::MediaSource;
+                let source = i.thumbnail_source.as_ref()?;
+                if !matches!(source, MediaSource::Encrypted(_))
+                    || i.thumbnail_info
+                        .as_ref()
+                        .and_then(|t| t.size)
+                        .is_some_and(|s| u64::from(s) > 2 * 1024 * 1024)
+                {
+                    return None;
+                }
+                Some(Box::new(source.clone()))
+            }),
+            t.filename,
+            t.body,
+            t.source,
+            t.info.and_then(|i| i.size).map(u64::from),
+        ),
+        _ => return None,
+    })
+}
+
+fn message_time(ts: matrix_sdk::ruma::MilliSecondsSinceUnixEpoch) -> String {
+    chrono::DateTime::from_timestamp_millis(u64::from(ts.get()) as i64)
+        .map(|t| {
+            t.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
 pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Update)) {
     match event {
         Like::Reaction(matrix_sdk::ruma::events::reaction::SyncReactionEvent::Original(
@@ -1569,78 +1716,9 @@ pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Upd
                 _ => None,
             };
             {
-                let (body, media) = match msg.content.msgtype {
-                    MessageType::Text(t) => {
-                        let body = if reply.is_some()
-                            && let Some((q, body)) = t.body.split_once("\n\n")
-                            && (q.starts_with("> <@") || q.starts_with("> * <@"))
-                            && q.lines().all(|l| l.starts_with("> "))
-                        {
-                            body.to_owned()
-                        } else {
-                            t.body
-                        };
-                        (Body::incoming(body, t.formatted), None)
-                    }
-                    MessageType::Image(t) => {
-                        let name = t.filename.unwrap_or_else(|| t.body.clone());
-                        let label = if t.body == name || t.body.is_empty() {
-                            format!("Изображение · {name}")
-                        } else {
-                            t.body
-                        };
-                        (
-                            label.into(),
-                            Some(Box::new(Media {
-                                name,
-                                source: t.source,
-                                kind: MediaKind::Image,
-                                poster: None,
-                                duration: None,
-                                size: t.info.and_then(|i| i.size).map(u64::from),
-                            })),
-                        )
-                    }
-                    MessageType::File(t) => attachment(
-                        MediaKind::File,
-                        None,
-                        None,
-                        t.filename,
-                        t.body,
-                        t.source,
-                        t.info.and_then(|i| i.size).map(u64::from),
-                    ),
-                    MessageType::Audio(t) => attachment(
-                        MediaKind::Audio,
-                        t.info.as_ref().and_then(|i| i.duration),
-                        None,
-                        t.filename,
-                        t.body,
-                        t.source,
-                        t.info.and_then(|i| i.size).map(u64::from),
-                    ),
-                    MessageType::Video(t) => attachment(
-                        MediaKind::Video,
-                        t.info.as_ref().and_then(|i| i.duration),
-                        t.info.as_ref().and_then(|i| {
-                            use matrix_sdk::ruma::events::room::MediaSource;
-                            let source = i.thumbnail_source.as_ref()?;
-                            if !matches!(source, MediaSource::Encrypted(_))
-                                || i.thumbnail_info
-                                    .as_ref()
-                                    .and_then(|t| t.size)
-                                    .is_some_and(|s| u64::from(s) > 2 * 1024 * 1024)
-                            {
-                                return None;
-                            }
-                            Some(Box::new(source.clone()))
-                        }),
-                        t.filename,
-                        t.body,
-                        t.source,
-                        t.info.and_then(|i| i.size).map(u64::from),
-                    ),
-                    _ => return,
+                let Some((body, media)) = message_parts(msg.content.msgtype, reply.is_some())
+                else {
+                    return;
                 };
                 post(Update::Text(
                     id.clone(),
@@ -1651,16 +1729,7 @@ pub(crate) fn timeline(id: &Id, event: Like, encrypted: bool, post: &impl Fn(Upd
                             .map(|m| m.user_ids.iter().map(ToString::to_string).collect())
                             .unwrap_or_default(),
                         media,
-                        time: chrono::DateTime::from_timestamp_millis(u64::from(
-                            msg.origin_server_ts.get(),
-                        )
-                            as i64)
-                        .map(|t| {
-                            t.with_timezone(&chrono::Local)
-                                .format("%Y-%m-%d %H:%M")
-                                .to_string()
-                        })
-                        .unwrap_or_default(),
+                        time: message_time(msg.origin_server_ts),
                         id: msg.event_id.to_string(),
                         sender: msg.sender.to_string(),
                         body,
@@ -1718,6 +1787,15 @@ mod tests {
         assert!(
             matches!(result.take(),Some(Update::Edited(_,id,_,_,body,_)) if id=="$response" && body.editable()=="__правка__")
         );
+    }
+
+    #[test]
+    fn public_reads_default_on_and_respect_the_saved_choice() {
+        assert!(share_reads::<()>(Ok(None)));
+        assert!(share_reads::<()>(Ok(Some(vec![1]))));
+        assert!(!share_reads::<()>(Ok(Some(vec![0]))));
+        assert!(!share_reads::<()>(Ok(Some(vec![2]))));
+        assert!(!share_reads(Err(())));
     }
 
     #[test]

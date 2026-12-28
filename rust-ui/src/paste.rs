@@ -266,9 +266,6 @@ impl Paste {
         }
     }
 
-    pub fn sending(&self) -> bool {
-        self.sending
-    }
     pub fn busy(&self) -> bool {
         self.sending || self.reading.is_some()
     }
@@ -283,9 +280,10 @@ impl Paste {
         items.drain(..n.min(items.len()));
         if items.is_empty() {
             self.pending = None;
-            notice.info(format!("Отправлено вложений: {n}"));
         } else {
-            notice.error(format!("Отправлено: {n}. Проверьте чат перед повтором."));
+            notice.error(format!(
+                "В очередь добавлено вложений — {n}. Повторите попытку для оставшихся."
+            ));
         }
     }
     pub fn start(
@@ -401,7 +399,7 @@ impl Paste {
         room: Option<&Id>,
         title: &str,
         session: &Session,
-        online: bool,
+        can_queue: bool,
         notice: &mut crate::dialogs::Notices,
         c: crate::appearance::Colors,
     ) {
@@ -441,7 +439,7 @@ impl Paste {
                         ui.small(format!("{} байт", it.file.data.len()));
                     }
                 });
-            if crate::dialogs::actions(ui, "Отправить вложения", online, c) {
+            if crate::dialogs::actions(ui, "Отправить вложения", can_queue, c) {
                 self.sending = session.request(Command::Upload(
                     id.clone(),
                     items.iter().map(|it| it.file.clone()).collect(),
@@ -541,7 +539,7 @@ mod tests {
         p.sending = true;
         let mut notices = crate::dialogs::Notices::default();
         p.complete(&room, 1, &mut notices);
-        assert!(notices.has_error("Проверьте чат"));
+        assert!(notices.has_error("В очередь добавлено вложений — 1"));
         assert_eq!(p.pending.as_ref().unwrap().1.len(), 1);
         assert_eq!(p.pending.as_ref().unwrap().1[0].file.name, "two");
         assert!(!p.sending);

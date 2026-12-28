@@ -135,6 +135,15 @@ impl Preview {
                             title(ui, "Уведомления и трей");
                             ui.add_space(10.);
                             desktop::settings(ui, c);
+                            if let Some(session) = &self.session && !self.me.is_empty() {
+                                ui.separator();
+                                if switch(ui, &mut self.share_reads, "Делиться отметками прочтения", c)
+                                    && !session.request(Command::ShareReads(self.share_reads))
+                                {
+                                    self.notice.error("Очередь занята. Настройка прочтений действует только в этом сеансе.");
+                                }
+                                ui.weak("Участники чата увидят, до какого сообщения вы прочитали переписку.");
+                            }
                         }
                         Page::Updates => {
                             title(ui, "Обновления");

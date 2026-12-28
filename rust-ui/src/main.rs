@@ -5,7 +5,9 @@ mod appearance;
 mod avatars;
 mod calls;
 mod create;
+mod delivery;
 mod desktop;
+use delivery::Delivery;
 mod dialogs;
 mod emoji;
 mod formatting;
@@ -128,6 +130,7 @@ struct Room {
     edits: BTreeMap<String, actions::Edit>,
     direct: bool,
     unread: u64,
+    public_due: Option<String>,
     read_pending: bool,
     read_confirmed: Option<String>,
     read_retry: Option<std::time::Instant>,
@@ -156,14 +159,17 @@ struct Room {
     hydrating: bool,
     archive: Option<Archive>,
     id: Option<Id>,
-    pending: bool,
+    // Local transaction IDs never enter the server timeline, search, or receipts.
+    outbox: Vec<Message>,
+    upload_progress: BTreeMap<String, u8>,
+    reveal_outgoing: bool,
     reacting: bool,
     reply: Option<String>,
-    failed: bool,
+    failed: BTreeSet<String>,
     members: BTreeMap<String, avatars::Member>,
     peer: Option<String>,
     picture: Option<matrix_sdk::ruma::OwnedMxcUri>,
-    readers: BTreeMap<String, String>,
+    readers: BTreeMap<String, delivery::ReadPosition>,
     reactions: BTreeMap<String, (String, String, String)>,
     title: String,
     messages: Vec<Message>,
@@ -215,6 +221,7 @@ struct Preview {
     me: String,
     device_id: String,
     online: bool,
+    synced: bool,
     stopping: bool,
     status: String,
     notice: dialogs::Notices,
@@ -223,6 +230,7 @@ struct Preview {
     password: Zeroizing<String>,
     rooms: Vec<Room>,
     current: Option<usize>,
+    share_reads: bool,
     read_candidate: Option<(Id, String, f64)>,
     query: String,
     global: bool,
@@ -248,7 +256,7 @@ fn timestamp(
     ui: &mut egui::Ui,
     inline: Option<egui::Rect>,
     time: &str,
-    read: bool,
+    delivery: Option<Delivery>,
     color: egui::Color32,
 ) -> egui::Response {
     let label = ui.painter().layout_no_wrap(
@@ -257,7 +265,7 @@ fn timestamp(
         color,
     );
     let size = egui::vec2(
-        label.size().x + if read { 25. } else { 0. },
+        label.size().x + if delivery.is_some() { 25. } else { 0. },
         label.size().y.max(16.),
     );
     let band = inline.unwrap_or_else(|| {
@@ -275,21 +283,19 @@ fn timestamp(
         label,
         color,
     );
-    if read {
-        for offset in [0., 5.] {
-            let at = rect.right_center() + egui::vec2(offset - 18., 0.);
-            ui.painter().add(egui::Shape::line(
-                vec![at, at + egui::vec2(3., 3.), at + egui::vec2(11., -4.)],
-                egui::Stroke::new(1.6, color),
-            ));
+    if let Some(status) = delivery {
+        status.paint(ui, rect.right_center(), color);
+        if status == Delivery::Waiting {
+            return response.on_hover_text(status.label());
         }
     }
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(format!(
-            "{} {} · Прочтения и реакции",
+            "{} {} · {}",
             date_label(date_parts(time).0),
-            date_parts(time).1
+            date_parts(time).1,
+            delivery.map_or("Прочтения и реакции", Delivery::label)
         ))
 }
 
@@ -650,7 +656,9 @@ impl Room {
             .collect::<BTreeSet<_>>();
         self.readers
             .iter()
-            .filter(|(who, event)| **who != target.sender && anchors.contains(event))
+            .filter(|(who, position)| {
+                **who != target.sender && position.events().any(|id| anchors.contains(id))
+            })
             .map(|(who, _)| who.as_str())
             .collect()
     }
@@ -777,32 +785,37 @@ impl Preview {
         let Some(room) = self.current.and_then(|i| self.rooms.get_mut(i)) else {
             return;
         };
-        if room.draft.trim().is_empty() || room.pending {
+        if room.draft.trim().is_empty() || self.stopping {
             return;
         }
-        if let Some(id) = room.id.as_ref().filter(|_| self.session.is_some()) {
-            if self.online
-                && self
-                    .session
-                    .as_ref()
-                    .is_some_and(|s| s.send(id.clone(), room.draft.clone(), room.reply.clone()))
-            {
-                room.pending = true;
-                room.failed = false;
-            } else {
+        let msg = Message {
+            mentions: vec![],
+            media: None,
+            time: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
+            id: format!("local:{}", matrix_sdk::ruma::TransactionId::new()),
+            sender: self.me.clone(),
+            reply: room.reply.clone(),
+            body: formatting::Body::draft(&room.draft),
+        };
+        if let Some(session) = &self.session {
+            let Some(id) = &room.id else { return };
+            if !session.request(Command::Send(id.clone(), Box::new(msg.clone()))) {
                 self.notice.error(SEND_FAILED);
+                return;
             }
+            room.outbox.push(msg);
         } else {
             room.messages.push(Message {
-                mentions: vec![],
-                media: None,
-                time: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
                 id: format!("$sent{}", room.messages.len()),
-                sender: self.me.clone(),
-                reply: room.reply.take(),
-                body: formatting::Body::draft(&std::mem::take(&mut room.draft)),
+                ..msg
             });
         }
+        room.draft.clear();
+        room.reply = None;
+        if room.archive.is_some() {
+            room.close_history();
+        }
+        room.reveal_outgoing = true;
     }
 
     fn apply(&mut self, update: Update) {
@@ -958,8 +971,21 @@ impl Preview {
                     )),
                 }
             }
-            Update::Uploaded(id, n) => {
-                self.progress = (0, 0);
+            Update::FileProgress(id, txn, percent) => {
+                if let Some(room) = self.by_id(&id)
+                    && room.outbox.iter().any(|m| m.id == txn)
+                {
+                    room.upload_progress.insert(txn, percent);
+                }
+            }
+            Update::FileReady(id, txn, media) => {
+                if let Some(room) = self.by_id(&id)
+                    && let Some(msg) = room.outbox.iter_mut().find(|m| m.id == txn)
+                {
+                    msg.media = Some(media);
+                }
+            }
+            Update::FilesQueued(id, n) => {
                 self.paste.complete(&id, n, &mut self.notice);
                 if n > 0 {
                     if let Some(room) = self.by_id(&id) {
@@ -1050,9 +1076,10 @@ impl Preview {
                     self.notice.error("Не удалось обновить реакцию");
                 }
             }
+            Update::ShareReads(enabled) => self.share_reads = enabled,
             Update::Reader(id, user, event) => {
                 if let Some(room) = self.by_id(&id) {
-                    room.readers.insert(user, event);
+                    room.record_read(user, event);
                 }
             }
             Update::Reaction(id, key, target, emoji, user) => {
@@ -1081,6 +1108,7 @@ impl Preview {
                         }
                     }
                 }
+                self.synced |= ok;
                 self.online = ok;
                 if ok {
                     self.status.clear();
@@ -1119,18 +1147,20 @@ impl Preview {
             }
             Update::Receipt(id, event, mode, ok) => {
                 if let Some(room) = self.by_id(&id) {
-                    if mode == ReadMode::Automatic {
+                    let automatic = matches!(mode, ReadMode::Automatic | ReadMode::AutomaticPublic);
+                    if automatic {
                         room.read_pending = false;
                         room.read_retry = (!ok).then(|| {
                             std::time::Instant::now() + std::time::Duration::from_secs(30)
                         });
                     }
                     if ok && room.readable_tail() == Some(&event) {
+                        room.public_due = None;
                         room.read_confirmed = Some(event);
                         room.unread = 0;
                         room.marked_unread = false;
                     }
-                    if !ok && mode != ReadMode::Automatic {
+                    if !ok && !automatic {
                         self.notice.error("Ошибка отправки отметки");
                     } else if ok && mode == ReadMode::Public {
                         self.notice.info("Публичная отметка отправлена");
@@ -1184,25 +1214,66 @@ impl Preview {
                 }
             }
             Update::Text(id, msg) => {
+                let public_due = self.synced && self.share_reads && msg.sender != self.me;
                 if let Some(room) = self.by_id(&id) {
-                    if !room
+                    if let Some(existing) = room.messages.iter_mut().find(|m| m.id == msg.id) {
+                        if msg.media.is_some() && existing.media.is_none() {
+                            *existing = msg;
+                        }
+                    } else if !room
                         .missing
                         .resolve(&msg.id, Some(&msg), &mut room.messages)
-                        && !room.messages.iter().any(|m| m.id == msg.id)
                     {
+                        // Muted rooms may have a zero notification count.
+                        room.public_due = public_due.then(|| msg.id.clone());
                         room.messages.push(msg);
                     }
                     room.trim();
                 }
             }
-            Update::Sent(id, msg) => {
-                if let Some(room) = self.by_id(&id) {
-                    room.pending = false;
-                    room.close_history();
-                    room.draft.clear();
-                    room.reply = None;
+            Update::Queued(id, local, txn) => {
+                if let Some(room) = self.by_id(&id)
+                    && let Some(msg) = room.outbox.iter_mut().find(|m| m.id == local)
+                {
+                    msg.id = txn;
                 }
-                self.apply(Update::Text(id, msg));
+            }
+            Update::Restored(id, msg, failed) => {
+                if let Some(room) = self.by_id(&id)
+                    && !room.outbox.iter().any(|m| m.id == msg.id)
+                {
+                    if failed {
+                        room.failed.insert(msg.id.clone());
+                    }
+                    room.reveal_outgoing |= msg.media.is_some();
+                    room.outbox.push(msg);
+                }
+            }
+            Update::Sent(id, txn, event) => {
+                if let Some(mut msg) = self.by_id(&id).and_then(|room| room.take_outgoing(&txn)) {
+                    msg.id = event;
+                    // During upload the SDK uses a cache-only local URI. Never
+                    // pass this URI on to downloads or another room.
+                    if msg.media.as_ref().is_some_and(|media| {
+                        !matches!(
+                            media.source,
+                            matrix_sdk::ruma::events::room::MediaSource::Encrypted(_)
+                        )
+                    }) {
+                        msg.media = None;
+                    }
+                    self.apply(Update::Text(id, msg));
+                }
+            }
+            Update::Discarded(id, txn) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.take_outgoing(&txn);
+                }
+            }
+            Update::Retrying(id, txn) => {
+                if let Some(room) = self.by_id(&id) {
+                    room.failed.remove(&txn);
+                }
             }
             Update::Removed(id, event) => {
                 self.media.clear(&id, Some(&event));
@@ -1224,10 +1295,11 @@ impl Preview {
                         .retain(|id, (target, _, _)| id != &event && target != &event);
                 }
             }
-            Update::Failed(id) => {
-                if let Some(room) = self.by_id(&id) {
-                    room.pending = false;
-                    room.failed = true;
+            Update::Failed(id, txn) => {
+                if let Some(room) = self.by_id(&id)
+                    && room.outbox.iter().any(|m| m.id == txn)
+                {
+                    room.failed.insert(txn);
                 }
             }
             Update::End(reason) => {
@@ -1316,7 +1388,7 @@ impl Preview {
                 room.id.as_ref(),
                 &room.title,
                 session,
-                self.online && !self.stopping && !self.working && !self.media.busy(),
+                !self.stopping,
                 &mut self.notice,
                 c,
             );
@@ -1456,11 +1528,20 @@ impl Preview {
         let Some(room) = self.current.and_then(|i| self.rooms.get_mut(i)) else {
             return;
         };
-        if room.archive.is_some() || room.unread == 0 || room.read_pending {
+        if room.archive.is_some() || room.read_pending {
             return;
         }
         let (Some(id), Some(event)) = (&room.id, room.readable_tail()) else {
             return;
+        };
+        let share = self.share_reads && room.messages.last().is_some_and(|m| m.sender != self.me);
+        if room.unread == 0 && !(share && room.public_due.as_deref() == Some(event)) {
+            return;
+        }
+        let mode = if share {
+            ReadMode::AutomaticPublic
+        } else {
+            ReadMode::Automatic
         };
         if let Some(wait) = room
             .read_retry
@@ -1477,7 +1558,7 @@ impl Preview {
         if candidate.2 > now {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(candidate.2 - now));
             self.read_candidate = Some(candidate);
-        } else if session.request(Command::Read(candidate.0, candidate.1, ReadMode::Automatic)) {
+        } else if session.request(Command::Read(candidate.0, candidate.1, mode)) {
             room.read_pending = true;
         } else {
             ctx.request_repaint_after(std::time::Duration::from_millis(350));
@@ -1503,7 +1584,7 @@ impl Preview {
             return;
         }
         if live {
-            let waiting = self.stopping || !self.online || self.rooms.is_empty();
+            let waiting = self.stopping || (!self.synced && !self.online) || self.rooms.is_empty();
             if waiting {
                 self.session_screen(ctx);
                 return;
@@ -1542,10 +1623,7 @@ impl Preview {
                 if let Some(target) = &room.reply {
                     let quote = room.quote(target);
                     ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(!room.pending, egui::Button::new("Отменить ответ"))
-                            .clicked()
-                        {
+                        if ui.button("Отменить ответ").clicked() {
                             room.reply = None;
                         }
                         emoji::label(ui, &quote, 14., accent, emoji::Kind::Preview);
@@ -1553,7 +1631,7 @@ impl Preview {
                 }
                 ui.horizontal(|ui| {
                     let room = &mut self.rooms[current];
-                    let available = !room.pending;
+                    let available = !self.stopping;
                     let draft_id = ui.make_persistent_id(("draft", current, &room.id));
                     let paste_button = room
                         .id
@@ -1919,14 +1997,8 @@ impl Preview {
                         .unwrap()
                         .request(Command::History(id, Page::Recent));
                 }
-                let room = &self.rooms[current];
-                if room.id.is_some() {
-                    if room.failed {
-                        ui.colored_label(
-                            c.warning,
-                            "Нет подтверждения отправки. Проверьте чат перед повтором.",
-                        );
-                    }
+                if let Some(session) = &self.session {
+                    self.rooms[current].send_error(ui, session, c, &mut self.notice);
                 }
                 ui.add_space(6.);
                 actions::bar(ui, &mut self.rooms[current], &self.me, &mut prompt);
@@ -1939,6 +2011,7 @@ impl Preview {
                         r.loading = s.request(Command::History(id.clone(), Page::Context(target)));
                     }
                 }
+                let reveal = std::mem::take(&mut r.reveal_outgoing);
                 let focus = r.focus_event.take();
                 let room = &self.rooms[current];
                 ui.add_space(12.);
@@ -1960,6 +2033,9 @@ impl Preview {
                     && let Some(y) = rows.prepare(room.visible(), ui.available_width(), jump)
                 {
                     scroll = scroll.vertical_scroll_offset(y);
+                }
+                if reveal && virtualized && !room.visible().is_empty() {
+                    scroll = scroll.vertical_scroll_offset(rows.y(room.visible().len()));
                 }
                 let timeline = scroll.show_viewport(ui, |ui, viewport| {
                     ui.multiply_opacity(fade);
@@ -1983,19 +2059,12 @@ impl Preview {
                     }
                     ui.spacing_mut().item_spacing.y = 5.;
                     let mut summaries = room.reaction_summary();
-                    let marks: BTreeSet<_> = room
-                        .readers
-                        .iter()
-                        .filter(|(who, _)| *who != &self.me)
-                        .map(|(_, id)| id)
-                        .collect();
-                    let latest_read = (!marks.is_empty())
-                        .then(|| {
-                            room.visible()
-                                .iter()
-                                .rposition(|msg| marks.contains(&msg.id))
-                        })
-                        .flatten();
+                    let latest_read = room.latest_read(&self.me);
+                    let pending = if room.archive.is_none() {
+                        &room.outbox[..]
+                    } else {
+                        &[]
+                    };
                     let messages = room.visible();
                     let origin = ui.cursor().top();
                     let header = origin - ui.max_rect().top();
@@ -2015,9 +2084,15 @@ impl Preview {
                     let mut end = start;
                     let mut delta = 0.;
                     let mut correction = 0.;
-                    for (j, msg) in messages.iter().enumerate().skip(start) {
+                    for (j, msg) in messages.iter().chain(pending).enumerate().skip(start) {
+                        let local = j >= messages.len();
                         let top = ui.cursor().top();
-                        if virtualized && top - origin > viewport.bottom() + 240. && j > first {
+                        if virtualized
+                            && !local
+                            && !reveal
+                            && top - origin > viewport.bottom() + 240.
+                            && j > first
+                        {
                             break;
                         }
                         ui.push_id(&msg.id, |ui| {
@@ -2057,7 +2132,7 @@ impl Preview {
                                 egui::vec2(ui.available_width(), 0.),
                                 layout,
                                 |ui| {
-                                    let check = (!room.selected.is_empty()).then(|| {
+                                    let check = (!local && !room.selected.is_empty()).then(|| {
                                         ui.allocate_space(egui::vec2(23., 23.)).1.center().x
                                     });
                                     if live && ui.available_width() >= 300. {
@@ -2117,21 +2192,22 @@ impl Preview {
                                             } else {
                                                 room.display(&msg.sender)
                                             };
-                                            let hide_name = msg.media.as_ref().is_some_and(|m| {
-                                                (thumb.is_some() || m.kind.playable())
-                                                    && body
-                                                        .strip_prefix(m.kind.label())
-                                                        .and_then(|s| s.strip_prefix(" · "))
-                                                        == Some(m.name.as_str())
-                                            });
+                                            let hide_name = !local
+                                                && msg.media.as_ref().is_some_and(|m| {
+                                                    (thumb.is_some() || m.kind.playable())
+                                                        && body
+                                                            .strip_prefix(m.kind.label())
+                                                            .and_then(|s| s.strip_prefix(" · "))
+                                                            == Some(m.name.as_str())
+                                                });
                                             let quote = msg
                                                 .reply
                                                 .as_ref()
                                                 .map(|target| room.quoted(target, &self.me));
                                             let author = (!room.direct && msg.sender != self.me)
                                                 || source.is_some();
-                                            let read = msg.sender == self.me
-                                                && latest_read.is_some_and(|last| last >= j);
+                                            let delivery = (msg.sender == self.me && live)
+                                                .then(|| room.delivery(j, latest_read));
                                             let measure = |text: &str, font| {
                                                 ui.painter()
                                                     .layout(text.to_owned(), font, c.ink, limit)
@@ -2140,10 +2216,11 @@ impl Preview {
                                                     .ceil()
                                             };
                                             let font = egui::TextStyle::Body.resolve(ui.style());
-                                            let stamp = measure(
-                                                date_parts(&msg.time).1,
-                                                egui::FontId::proportional(12.),
-                                            ) + if read { 26. } else { 1. };
+                                            let stamp =
+                                                measure(
+                                                    date_parts(&msg.time).1,
+                                                    egui::FontId::proportional(12.),
+                                                ) + if delivery.is_some() { 26. } else { 1. };
                                             let body_width = if hide_name {
                                                 0.
                                             } else {
@@ -2177,7 +2254,9 @@ impl Preview {
                                                             + 22.,
                                                     );
                                             }
-                                            if let Some(m) = &msg.media {
+                                            if local && msg.media.is_some() {
+                                                width = width.max(168.);
+                                            } else if let Some(m) = &msg.media {
                                                 width = width.max(thumb.unwrap_or_default()).max(
                                                     match m.kind {
                                                         network::MediaKind::Image => 76.,
@@ -2337,36 +2416,35 @@ impl Preview {
                                                             .on_hover_text(id);
                                                         });
                                                 }
-                                                let text_rect =
-                                                    if msg.media.as_ref().is_some_and(|m| {
+                                                let text_rect = if !local
+                                                    && msg.media.as_ref().is_some_and(|m| {
                                                         m.kind == network::MediaKind::File
                                                     }) {
-                                                        if media::file_row(
-                                                            ui,
-                                                            body,
-                                                            rich.as_ref(),
-                                                            c,
-                                                        ) {
-                                                            chosen = Some((
-                                                                msg.id.clone(),
-                                                                media::Goal::Save,
-                                                            ));
-                                                        }
-                                                        None
-                                                    } else if hide_name || body.is_empty() {
-                                                        None
-                                                    } else {
-                                                        Some(
-                                                            emoji::body(
-                                                                ui,
-                                                                body,
-                                                                rich.as_ref(),
-                                                                c.ink,
-                                                            )
+                                                    if media::file_row(ui, body, rich.as_ref(), c) {
+                                                        chosen = Some((
+                                                            msg.id.clone(),
+                                                            media::Goal::Save,
+                                                        ));
+                                                    }
+                                                    None
+                                                } else if hide_name || body.is_empty() {
+                                                    None
+                                                } else {
+                                                    Some(
+                                                        emoji::body(ui, body, rich.as_ref(), c.ink)
                                                             .rect,
-                                                        )
-                                                    };
-                                                if let Some(id) = &room.id {
+                                                    )
+                                                };
+                                                if local && msg.media.is_some() {
+                                                    if let Some(session) = &self.session {
+                                                        room.pending_file(
+                                                            ui,
+                                                            &msg.id,
+                                                            session,
+                                                            &mut self.notice,
+                                                        );
+                                                    }
+                                                } else if let Some(id) = &room.id {
                                                     self.media.inline(ui, id, msg, &mut chosen, c);
                                                 }
                                                 if room.edited(msg).is_some() {
@@ -2417,7 +2495,7 @@ impl Preview {
                                                     ui,
                                                     band,
                                                     &msg.time,
-                                                    read,
+                                                    delivery,
                                                     if msg.sender == self.me {
                                                         c.ink
                                                     } else {
@@ -2451,6 +2529,15 @@ impl Preview {
                                 *tail_visible = ui.clip_rect().contains(
                                     row.response.rect.center_bottom() - egui::vec2(0., 1.),
                                 );
+                            }
+                            if local {
+                                row.response.context_menu(|ui| {
+                                    if ui.button("Копировать текст").clicked() {
+                                        ui.ctx().copy_text(msg.body.to_string());
+                                        ui.close();
+                                    }
+                                });
+                                return;
                             }
                             let (response, button) = row.inner;
                             use message_menu::Choice;
@@ -2493,7 +2580,7 @@ impl Preview {
                                 row.response.scroll_to_me(Some(Align::Center));
                             }
                         });
-                        if virtualized {
+                        if virtualized && !local {
                             let change = rows.measure(msg, j, ui.cursor().top() - top);
                             delta += change;
                             if j < first {
@@ -2501,6 +2588,9 @@ impl Preview {
                             }
                             end = j + 1;
                         }
+                    }
+                    if reveal {
+                        ui.scroll_to_cursor(Some(Align::BOTTOM));
                     }
                     if virtualized && !messages.is_empty() {
                         rows.finish(messages, start, end, delta);
@@ -2752,7 +2842,7 @@ mod tests {
             body: "hello".into(),
         };
         p.apply(Update::Text(id.clone(), msg("$1")));
-        p.apply(Update::Sent(id.clone(), msg("$1")));
+        p.apply(Update::Sent(id.clone(), "old".into(), "$1".into()));
         p.apply(Update::Text(id.clone(), msg("$2")));
         p.apply(Update::Reader(
             id.clone(),
@@ -2817,7 +2907,7 @@ mod tests {
         ));
         p.rooms[0].reply = Some("$m".into());
         p.rooms[0].draft = "response".into();
-        p.apply(Update::Failed(id.clone()));
+        p.apply(Update::Failed(id.clone(), "old".into()));
         assert_eq!(p.rooms[0].reply.as_deref(), Some("$m"));
         assert!(p.rooms[0].quote("$m").contains("original"));
         p.apply(Update::Removed(id, "$m".into()));

@@ -762,6 +762,10 @@ fn attachments_require_explicit_confirmation_and_keep_the_draft() {
     let path = d.path().join("file.txt");
     std::fs::write(&path, b"test").unwrap();
     for confirm in [false, true] {
+        if confirm {
+            s.app.apply(Update::Online(true));
+            s.app.apply(Update::Online(false));
+        }
         s.app
             .paste
             .start(&s.ctx, id.clone(), Some(vec![path.clone()]), None);
@@ -778,7 +782,7 @@ fn attachments_require_explicit_confirmation_and_keep_the_draft() {
             assert!(
                 matches!(commands.try_recv(),Ok(Command::Upload(r,files)) if r==id && files[0].name=="file.txt")
             );
-            s.app.apply(Update::Uploaded(id.clone(), 1));
+            s.app.apply(Update::FilesQueued(id.clone(), 1));
         } else {
             s.left("Отмена");
             assert!(commands.try_recv().is_err());
@@ -1562,7 +1566,7 @@ fn restored_session_has_compact_header_and_accessible_controls() {
         s.app.rooms[0].draft = "Тест".into();
         s.settle();
         s.click(pos2(w - 32., 628.), PointerButton::Primary);
-        assert!(matches!(rx.try_recv(),Ok(Command::Send(_,body,_)) if body=="Тест"));
+        assert!(matches!(rx.try_recv(),Ok(Command::Send(_,msg)) if &*msg.body=="Тест"));
         s.left("Настройки");
         s.find("Выйти");
         s.left("Восстановить");
@@ -1583,7 +1587,7 @@ fn full_queue_keeps_draft_and_allows_logout_retry() {
     s.app.rooms[0].draft = "Черновик".into();
     s.app.send();
     assert_eq!(s.app.rooms[0].draft, "Черновик");
-    assert!(!s.app.rooms[0].pending && !s.app.notice.is_empty());
+    assert!(s.app.rooms[0].outbox.is_empty() && !s.app.notice.is_empty());
     s.settle();
     s.left("Настройки");
     s.left("Выйти");
@@ -2130,7 +2134,9 @@ fn multiline_paste_preserves_breaks_and_enter_sends_once() {
         modifiers: Modifiers::SHIFT,
     }]);
     s.frame(vec![enter(Modifiers::NONE)]);
-    assert!(matches!(rx.try_recv(),Ok(Command::Send(_,text,None)) if text==expected));
+    assert!(
+        matches!(rx.try_recv(),Ok(Command::Send(_,msg)) if msg.reply.is_none() && *msg.body==expected)
+    );
     assert!(rx.try_recv().is_err());
 }
 
@@ -2283,4 +2289,226 @@ fn private_read_waits_for_visible_tail_and_preserves_a_newer_notification() {
     s.app.apply(Update::Flags(id, true, 2));
     assert_eq!(s.app.rooms[0].unread, 2);
     assert!(s.app.rooms[0].readable_tail().is_none());
+}
+
+#[test]
+fn offline_enter_keeps_focus_and_matches_identical_messages_by_transaction() {
+    let mut s = Screen::new(1000., 700.);
+    let (session, mut rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.backup_ready = true;
+    s.app.apply(Update::Online(true));
+    s.app.apply(Update::Online(false));
+    s.settle();
+    s.left("Сообщение");
+    let id = s.app.rooms[0].id.clone().unwrap();
+    s.app.rooms[0].reply = Some("$demo2".into());
+    let mut txns = vec![];
+    for i in 0..2 {
+        s.frame(vec![Event::Text("Повтор".into())]);
+        for pressed in [true, false] {
+            s.frame(vec![Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        let Command::Send(_, msg) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        assert_eq!(msg.reply.as_deref(), (i == 0).then_some("$demo2"));
+        let r = &s.app.rooms[0];
+        assert!(r.draft.is_empty() && r.reply.is_none());
+        assert_eq!(r.readable_tail(), Some("$demo2"));
+        assert_eq!(r.outbox.len(), i + 1);
+        assert_eq!(r.delivery(r.messages.len() + i, None), Delivery::Waiting);
+        txns.push(msg.id);
+        s.settle();
+        s.find("Повтор");
+    }
+    assert_ne!(txns[0], txns[1]);
+    for (i, temp) in txns.into_iter().enumerate() {
+        s.app
+            .apply(Update::Queued(id.clone(), temp, format!("txn{i}")));
+    }
+    s.app.rooms[0].draft = "Следующий текст".into();
+    s.app.rooms[0].reply = Some("$demo1".into());
+    s.app.apply(Update::Online(true));
+    for i in 0..2 {
+        let event = format!("$sent{i}");
+        let mut echo = s.app.rooms[0].outbox[0].clone();
+        echo.id = event.clone();
+        if i == 0 {
+            s.app.apply(Update::Text(id.clone(), echo.clone()));
+        }
+        s.app
+            .apply(Update::Sent(id.clone(), format!("txn{i}"), event.clone()));
+        s.app.apply(Update::Text(id.clone(), echo));
+        s.app
+            .apply(Update::Sent(id.clone(), format!("txn{i}"), event));
+    }
+    let r = &s.app.rooms[0];
+    assert!(r.outbox.is_empty());
+    assert_eq!(r.messages.len(), 5);
+    assert_eq!(r.draft, "Следующий текст");
+    assert_eq!(r.reply.as_deref(), Some("$demo1"));
+    assert_eq!(r.delivery(4, r.latest_read(&s.app.me)), Delivery::Sent);
+}
+
+#[test]
+fn one_other_public_reader_is_enough_in_direct_and_group_chats() {
+    for direct in [true, false] {
+        let mut app = Preview::demo();
+        let id = app.rooms[0].id.clone().unwrap();
+        app.rooms[0].direct = direct;
+        app.rooms[0].messages[2].sender = app.me.clone();
+        app.apply(Update::Reader(id.clone(), app.me.clone(), "$demo2".into()));
+        let status = |app: &Preview, i| {
+            let room = &app.rooms[0];
+            room.delivery(i, room.latest_read(&app.me))
+        };
+        assert_eq!(status(&app, 1), Delivery::Sent);
+        app.apply(Update::Reader(id.clone(), "A".into(), "$demo1".into()));
+        assert_eq!(status(&app, 1), Delivery::Read);
+        assert_eq!(status(&app, 2), Delivery::Sent);
+        app.apply(Update::Reader(id.clone(), "A".into(), "$reaction".into()));
+        assert_eq!(status(&app, 1), Delivery::Read);
+        assert_eq!(app.rooms[0].read_by(1), ["A"]);
+        app.apply(Update::Reader(
+            id,
+            if direct { "A" } else { "B" }.into(),
+            "$demo2".into(),
+        ));
+        assert_eq!(status(&app, 2), Delivery::Read);
+        assert_eq!(status(&app, 3), Delivery::Waiting);
+    }
+}
+
+#[test]
+fn restored_queue_handles_errors_without_touching_new_draft() {
+    let mut s = Screen::new(1000., 700.);
+    let (session, mut rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    let id = s.app.rooms[0].id.clone().unwrap();
+    let mut msg = s.app.rooms[0].messages[1].clone();
+    msg.id = "txn".into();
+    s.app.rooms[0].draft = "Новый текст".into();
+    for _ in 0..2 {
+        s.app.apply(Update::Restored(id.clone(), msg.clone(), true));
+    }
+    assert_eq!(s.app.rooms[0].outbox.len(), 1);
+    s.settle();
+    s.left("Повторить");
+    assert!(matches!(rx.try_recv(),Ok(Command::ResolveSend(_,txn,false)) if txn=="txn"));
+    s.app.apply(Update::Retrying(id.clone(), msg.id.clone()));
+    assert!(s.app.rooms[0].failed.is_empty());
+    s.app.apply(Update::Failed(id.clone(), msg.id.clone()));
+    s.settle();
+    s.left("Убрать из очереди");
+    assert!(matches!(rx.try_recv(),Ok(Command::ResolveSend(_,txn,true)) if txn=="txn"));
+    s.app.apply(Update::Discarded(id, msg.id));
+    assert!(s.app.rooms[0].outbox.is_empty());
+    assert_eq!(s.app.rooms[0].draft, "Новый текст");
+}
+
+#[test]
+fn public_reads_only_mark_visible_incoming_events_and_reset_on_logout() {
+    let mut s = Screen::new(1000., 700.);
+    let (session, mut rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.apply(Update::Online(true));
+    s.app.backup_ready = true;
+    assert!(!s.app.share_reads);
+    let id = s.app.rooms[0].id.clone().unwrap();
+    let mut msg = s.app.rooms[0].messages[2].clone();
+    s.app.apply(Update::ShareReads(true));
+    msg.id = "$muted".into();
+    s.app.apply(Update::Text(id.clone(), msg));
+    s.app.mark_visible_read(&s.ctx, false);
+    assert!(rx.try_recv().is_err());
+    s.settle();
+    s.app.read_candidate.as_mut().unwrap().2 = 0.;
+    s.settle();
+    assert!(
+        matches!(rx.try_recv(),Ok(Command::Read(_,e,ReadMode::AutomaticPublic)) if e=="$muted")
+    );
+    s.app.apply(Update::Receipt(
+        id,
+        "$muted".into(),
+        ReadMode::AutomaticPublic,
+        true,
+    ));
+    s.settle();
+    assert!(!s.app.rooms[0].read_pending && s.app.read_candidate.is_none());
+    s.app.apply(Update::End("logout"));
+    assert!(!s.app.share_reads);
+}
+
+#[test]
+fn offline_local_echo_is_visible_at_the_end_of_a_virtualized_timeline() {
+    let mut s = Screen::new(900., 620.);
+    let (session, _rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.apply(Update::Online(true));
+    s.app.apply(Update::Online(false));
+    let r = &mut s.app.rooms[0];
+    let sample = r.messages[0].clone();
+    r.messages = (0..500)
+        .map(|i| Message {
+            id: format!("$history{i}"),
+            ..sample.clone()
+        })
+        .collect();
+    s.settle();
+    s.ctx
+        .memory_mut(|m| m.data.insert_temp("jump".into(), 1usize));
+    s.settle();
+    s.app.rooms[0].draft = "Сообщение без сети".into();
+    s.app.send();
+    s.settle();
+    let bubble = s.find("Сообщение без сети");
+    assert!(
+        s.bounds.contains_rect(bubble) && bubble.bottom() < 560.,
+        "{bubble:?}"
+    );
+    assert_eq!(s.app.rooms[0].messages.len(), 500);
+}
+
+#[test]
+fn queued_media_can_be_cancelled_before_any_remote_event_exists() {
+    let mut s = Screen::new(1000., 700.);
+    let (session, mut rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.apply(Update::Online(true));
+    s.app.apply(Update::Online(false));
+    let id = s.app.rooms[0].id.clone().unwrap();
+    let mut msg = s.app.rooms[0].messages[1].clone();
+    msg.id = "file-txn".into();
+    msg.body = "Видео · clip.webm".into();
+    msg.media = Some(Box::new(network::Media {
+        poster: None,
+        name: "clip.webm".into(),
+        kind: network::MediaKind::Video,
+        duration: None,
+        size: Some(4096),
+        source: matrix_sdk::ruma::events::room::MediaSource::Plain("mxc://local/clip".into()),
+    }));
+    s.app
+        .apply(Update::Restored(id.clone(), msg.clone(), false));
+    s.app
+        .apply(Update::FileProgress(id.clone(), msg.id.clone(), 36));
+    s.settle();
+    s.find("36 %");
+    s.find("Видео · clip.webm");
+    assert!(rx.try_recv().is_err());
+    s.left("Отменить");
+    assert!(matches!(rx.try_recv(),Ok(Command::ResolveSend(_,txn,true)) if txn==msg.id));
+    s.app.apply(Update::Discarded(id, msg.id));
+    s.settle();
+    let r = &s.app.rooms[0];
+    assert!(r.outbox.is_empty() && r.upload_progress.is_empty());
+    assert_eq!(r.readable_tail(), Some("$demo2"));
 }

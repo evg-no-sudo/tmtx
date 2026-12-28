@@ -166,12 +166,20 @@ impl Preview {
         if self.session.is_none() {
             return;
         }
+        if !self.online {
+            ui.label(
+                egui::RichText::new("Нет связи · повторяем подключение…")
+                    .size(13.)
+                    .color(c.accent),
+            );
+            return;
+        }
         let pending = self
             .rooms
             .iter()
             .filter(|r| r.needs_restore(true) || r.hydrating)
             .count();
-        let transfer = self.working || self.media.user_transfer() || self.paste.sending();
+        let transfer = self.working || self.media.user_transfer();
         if self.unlocking || self.key_busy || (self.backup_ready && pending > 0) || transfer {
             Frame::new()
                 .fill(c.selected)
