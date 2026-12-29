@@ -1485,6 +1485,7 @@ fn bubbles_fit_the_contents_and_keep_timestamps_inside() {
                 .insert("$r".into(), ("$demo1".into(), "👍".into(), "Анна".into()));
             room.messages[2].body = "Файл · план.pdf".into();
             room.messages[2].media = Some(Box::new(network::Media {
+                dimensions: None,
                 waveform: Vec::new(),
                 poster: None,
                 name: "план.pdf".into(),
@@ -1531,6 +1532,7 @@ fn portrait_thumbnail_has_no_empty_wing_and_preserves_captions() {
         let room = &mut s.app.rooms[0];
         let msg = &mut room.messages[1];
         msg.media = Some(Box::new(network::Media {
+            dimensions: None,
             waveform: Vec::new(),
             poster: None,
             source: matrix_sdk::ruma::events::room::MediaSource::Plain(
@@ -1951,6 +1953,7 @@ fn photo_gallery_zoom_save_and_close_while_switching() {
         let id = r.id.clone().unwrap();
         for m in &mut r.messages {
             m.media = Some(Box::new(network::Media {
+                dimensions: None,
                 waveform: Vec::new(),
                 poster: None,
                 name: "test.png".into(),
@@ -2315,6 +2318,7 @@ fn media_players_keep_captions_and_do_not_duplicate_names() {
                 s.app.appearance.dark = dark;
                 let msg = &mut s.app.rooms[0].messages[2];
                 msg.media = Some(Box::new(network::Media {
+                    dimensions: None,
                     waveform: Vec::new(),
                     poster: None,
                     name: "clip".into(),
@@ -2668,6 +2672,7 @@ fn queued_media_can_be_cancelled_before_any_remote_event_exists() {
     msg.id = "file-txn".into();
     msg.body = "Видео · clip.webm".into();
     msg.media = Some(Box::new(network::Media {
+        dimensions: None,
         waveform: Vec::new(),
         poster: None,
         name: "clip.webm".into(),
@@ -3215,6 +3220,32 @@ fn room_names_in_details_and_chat_survive_partial_sync() {
 }
 
 #[test]
+fn reaction_details_align_modified_emoji_with_read_receipts() {
+    let mut s = Screen::new(1080., 720.);
+    let r = &mut s.app.rooms[0];
+    r.record_read("@reader:example.org".into(), "$demo1".into());
+    let keys = ["👍🏻", "👍🏽", "❤️", "👩‍💻", "OK"];
+    for (i, key) in keys.iter().enumerate() {
+        r.reactions.insert(
+            format!("$react{i}"),
+            (
+                "$demo1".into(),
+                (*key).into(),
+                format!("@user{i}:example.org"),
+            ),
+        );
+    }
+    s.settle();
+    s.right("Мне нравится бирюзовый. А тебе?");
+    s.left("Прочтения и реакции");
+    let x = s.find("@reader:example.org").left();
+    for i in 0..keys.len() {
+        let name = s.find(&format!("@user{i}:example.org"));
+        assert!((name.left() - x).abs() < 2.);
+    }
+}
+
+#[test]
 fn reaction_follows_last_row_only_at_bottom() {
     for count in [35, 500] {
         let mut s = Screen::new(840., 600.);
@@ -3262,5 +3293,58 @@ fn reaction_follows_last_row_only_at_bottom() {
         s.settle();
         assert!((s.app.rooms[0].previous_offset - offset).abs() < 1.);
         assert!(s.jump_button().is_some());
+    }
+}
+
+#[test]
+fn loading_and_evicting_images_preserves_the_visible_message() {
+    for (count, dimensions) in [
+        (35, None),
+        (500, Some((1600, 900))),
+        (500, Some((600, 1200))),
+    ] {
+        let mut s = Screen::new(1080., 800.);
+        let room = &mut s.app.rooms[0];
+        let id = room.id.clone().unwrap();
+        let sample = room.messages[0].clone();
+        let middle = count / 2;
+        room.messages = (0..count)
+            .map(|i| Message {
+                id: format!("$row{i}"),
+                body: format!("Реплика {i}").into(),
+                ..sample.clone()
+            })
+            .collect();
+        let photo = &mut room.messages[middle - 1];
+        photo.media = Some(Box::new(network::Media {
+            dimensions,
+            waveform: vec![],
+            poster: None,
+            name: "photo.png".into(),
+            kind: network::MediaKind::Image,
+            duration: None,
+            size: Some(400_000),
+            source: matrix_sdk::ruma::events::room::MediaSource::Plain(
+                "mxc://example.org/photo".into(),
+            ),
+        }));
+        photo.body = "Изображение · photo.png".into();
+        let event = photo.id.clone();
+        let anchor = format!("Реплика {middle}");
+        s.settle();
+        s.ctx
+            .memory_mut(|m| m.data.insert_temp("jump".into(), middle));
+        s.settle();
+        let before = s.find(&anchor).min.y;
+        assert!(s.jump_button().is_some());
+        // Deliberately use a portrait texture even when the sender claimed landscape.
+        s.app.media.test_thumbnail(&s.ctx, id.clone(), event);
+        for _ in 0..3 {
+            s.frame(vec![]);
+            assert!((before - s.find(&anchor).min.y).abs() < 1.);
+        }
+        s.app.media.release_graphics();
+        s.settle();
+        assert!((before - s.find(&anchor).min.y).abs() < 1.);
     }
 }

@@ -78,7 +78,27 @@ fn download_button(ui: &egui::Ui, rect: egui::Rect, c: appearance::Colors, overl
     button.clicked()
 }
 
+const THUMBNAILS: usize = 12;
+const AUTO_BYTES: u64 = 8 * 1024 * 1024;
+
+impl network::Media {
+    // Layout must not depend on texture residency or untrusted pixel counts.
+    pub(super) fn preview_slot(&self) -> Option<egui::Vec2> {
+        if self.kind != MediaKind::Image || !self.size.is_some_and(|n| n <= AUTO_BYTES) {
+            return None;
+        }
+        let (w, h) = self
+            .dimensions
+            .filter(|(w, h)| *w != 0 && *h != 0)
+            .unwrap_or((300, 200));
+        let size = egui::vec2(w as f32, h as f32);
+        let scale = (330. / size.x).min(260. / size.y).min(1.);
+        Some((size * scale).floor().max(egui::vec2(76., 48.)))
+    }
+}
+
 struct Picture {
+    last_visible: std::cell::Cell<u64>,
     mini: egui::TextureHandle,
 }
 struct Load {
@@ -295,11 +315,47 @@ impl Gallery {
         }
     }
     pub fn thumbnail_width(&self, id: &Id, msg: &Message) -> Option<f32> {
-        msg.media.as_ref().filter(|m| m.kind == MediaKind::Image)?;
-        self.loaded
-            .get(&(id.clone(), msg.id.clone()))
-            .map(|p| p.mini.size_vec2().x)
+        let media = msg.media.as_ref().filter(|m| m.kind == MediaKind::Image)?;
+        media.preview_slot().map(|size| size.x).or_else(|| {
+            self.loaded
+                .get(&(id.clone(), msg.id.clone()))
+                .map(|p| p.mini.size_vec2().x)
+        })
     }
+
+    fn cache_mini(&mut self, ctx: &egui::Context, key: Key, mini: egui::TextureHandle) {
+        if self.loaded.len() >= THUMBNAILS
+            && !self.loaded.contains_key(&key)
+            && let Some(old) = self
+                .loaded
+                .iter()
+                .min_by_key(|(_, p)| p.last_visible.get())
+                .map(|(key, _)| key.clone())
+        {
+            self.loaded.remove(&old);
+        }
+        self.skipped.remove(&key);
+        self.loaded.insert(
+            key,
+            Picture {
+                mini,
+                last_visible: ctx.cumulative_frame_nr().into(),
+            },
+        );
+    }
+
+    fn can_load_preview(&self, ctx: &egui::Context, key: &Key) -> bool {
+        // If every slot is on screen, don't continuously evict and download the same files.
+        let frame = ctx.cumulative_frame_nr();
+        !self.busy()
+            && !self.skipped.contains(key)
+            && (self.loaded.len() < THUMBNAILS
+                || self
+                    .loaded
+                    .values()
+                    .any(|p| p.last_visible.get().saturating_add(1) < frame))
+    }
+
     pub fn inline(
         &self,
         ui: &mut egui::Ui,
@@ -322,16 +378,30 @@ impl Gallery {
         if media.kind != MediaKind::Image {
             return;
         }
-        if let Some(pic) = self.loaded.get(&key) {
-            let image = ui
-                .add(
+        let pic = self.loaded.get(&key);
+        if let Some(size) = media
+            .preview_slot()
+            .or_else(|| pic.map(|p| p.mini.size_vec2()))
+        {
+            let size = size * (ui.available_width() / size.x).clamp(0.01, 1.);
+            let (r, image) = ui.allocate_exact_size(size, egui::Sense::click());
+            let image = image.on_hover_cursor(egui::CursorIcon::ZoomIn);
+            if ui.is_rect_visible(r) {
+                if let Some(pic) = pic {
+                    pic.last_visible.set(ui.ctx().cumulative_frame_nr());
+                    let actual = pic.mini.size_vec2();
+                    let fit = (r.width() / actual.x).min(r.height() / actual.y).min(1.);
                     egui::Image::new(&pic.mini)
-                        .max_width(ui.available_width())
                         .corner_radius(8)
-                        .sense(egui::Sense::click()),
-                )
-                .on_hover_cursor(egui::CursorIcon::ZoomIn);
-            let r = image.rect;
+                        .paint_at(ui, egui::Rect::from_center_size(r.center(), actual * fit));
+                } else {
+                    ui.painter().rect_filled(r, 8, colors.soft);
+                    appearance::icon(ui, 10, r.center(), 22., colors.dim);
+                    if chosen.is_none() && self.can_load_preview(ui.ctx(), &key) {
+                        *chosen = Some((msg.id.clone(), Goal::Inline));
+                    }
+                }
+            }
             let overlay = r.width() >= 72. && r.height() >= 44.;
             let save = if overlay {
                 egui::Rect::from_center_size(
@@ -348,17 +418,7 @@ impl Gallery {
             }
             return;
         }
-        // Large images and images without size metadata need a manual preview.
-        if ui.is_rect_visible(egui::Rect::from_min_size(
-            ui.cursor().min,
-            egui::vec2(ui.available_width(), 260.),
-        )) && media.size.is_some_and(|n| n <= 8 * 1024 * 1024)
-            && !self.skipped.contains(&key)
-            && chosen.is_none()
-            && !self.busy()
-        {
-            *chosen = Some((msg.id.clone(), Goal::Inline));
-        }
+        // Large or unknown byte counts still require explicit user action.
         ui.horizontal(|ui| {
             let (r, view) = ui.allocate_exact_size(egui::Vec2::splat(32.), egui::Sense::click());
             let view = view
@@ -515,14 +575,10 @@ impl Gallery {
                         mut pixels,
                     }) = pixels
                     {
-                        if self.loaded.len() >= 12 {
-                            self.loaded.pop_first();
-                        }
-                        self.loaded.insert(
+                        self.cache_mini(
+                            ctx,
                             load.key.clone(),
-                            Picture {
-                                mini: ctx.load_texture("matrix-thumb", mini, Default::default()),
-                            },
+                            ctx.load_texture("matrix-thumb", mini, Default::default()),
                         );
                         if let Some(full) = full {
                             let Some(pixels) = pixels.take() else { return };
@@ -668,7 +724,7 @@ impl Gallery {
             egui::ColorImage::filled([181, 260], egui::Color32::BLUE),
             Default::default(),
         );
-        self.loaded.insert((id, event), Picture { mini });
+        self.cache_mini(ctx, (id, event), mini);
     }
     pub(super) fn test_viewer(&mut self, ctx: &egui::Context, id: Id, event: String) {
         self.viewer = Some(Viewer {
@@ -696,6 +752,7 @@ fn photo_download_does_not_open_preview() {
     let id = room.id.as_ref().unwrap();
     let msg = &mut room.messages[0];
     msg.media = Some(Box::new(network::Media {
+        dimensions: None,
         waveform: Vec::new(),
         poster: None,
         name: "test.png".into(),
@@ -737,4 +794,27 @@ fn photo_download_does_not_open_preview() {
         frame(vec![press(true)]);
         assert!(frame(vec![press(false)]).1 == Some(goal));
     }
+}
+
+#[test]
+fn thumbnail_eviction_preserves_recently_visible_pictures_and_allows_reload() {
+    let mut gallery = Gallery::default();
+    let ctx = egui::Context::default();
+    let room = Preview::demo().rooms[0].id.clone().unwrap();
+    let key = |n: usize| (room.clone(), format!("$thumb{n:02}"));
+    for i in 0..THUMBNAILS {
+        gallery.test_thumbnail(&ctx, room.clone(), key(i).1);
+    }
+    assert!(!gallery.can_load_preview(&ctx, &key(THUMBNAILS)));
+    for _ in 0..3 {
+        let _ = ctx.run(Default::default(), |_| {});
+    }
+    gallery.loaded[&key(0)]
+        .last_visible
+        .set(ctx.cumulative_frame_nr());
+    gallery.test_thumbnail(&ctx, room.clone(), key(THUMBNAILS).1);
+    assert_eq!(gallery.loaded.len(), THUMBNAILS);
+    assert!(gallery.loaded.contains_key(&key(0)));
+    assert!(!gallery.loaded.contains_key(&key(1)));
+    assert!(gallery.can_load_preview(&ctx, &key(1)));
 }

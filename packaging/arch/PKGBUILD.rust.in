@@ -8,9 +8,12 @@ conflicts=('tmtx-rust-preview')
 depends=(mpv libpulse opus-tools ffmpeg zenity libsecret gnupg pacman polkit libarchive ca-certificates glibc gcc-libs libx11 libxcursor libxi libxrandr libxkbcommon libxkbcommon-x11 wayland libglvnd fontconfig)
 optdepends=('xdg-utils: Open browser for calls' 'wl-clipboard: Clipboard fallback for Wayland without XWayland or data-control')
 options=(!strip !debug !lto)
-source=(tmtx icon.png tmtx.desktop README.md README.ru.md LICENSE tmtx-install dev.tmtx.update.policy release.gpg hicolor.tar)
+source=(tmtx icon.png tmtx.desktop README.md README.ru.md LICENSE tmtx-install dev.tmtx.update.policy release.gpg hicolor.tar @GPU@)
 sha256sums=(@HASHES@)
 package() {
+    if [[ -f tmtx-speech-gpu ]]; then
+        install -Dm755 tmtx-speech-gpu "$pkgdir/usr/lib/$pkgname/tmtx-speech-gpu"
+    fi
     install -Dm755 tmtx-install "$pkgdir/usr/lib/$pkgname/install"
     install -Dm644 release.gpg "$pkgdir/usr/lib/$pkgname/release.gpg"
     install -Dm644 dev.tmtx.update.policy "$pkgdir/usr/share/polkit-1/actions/dev.tmtx.update.policy"

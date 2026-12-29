@@ -80,7 +80,7 @@ Choose **Full history** to load all available pages for one room. Pause stops af
 
 With the message field empty, hold the microphone to record and release to send. Slide left to discard or up to lock recording. You can also click once to record hands-free. Stop to preview, then send or delete. Escape cancels the recording. The maximum length is 15 minutes. TMTX sends Ogg/Opus audio with Matrix voice metadata. Source builds need `parec` from PulseAudio utilities and `opus-tools`. Local transcription uses system `ffmpeg` and accepts voice messages up to 15 minutes long in Ogg, WebM, M4A, AAC, MP3, FLAC and WAV formats.
 
-Click the small waveform and **A** next to the download arrow to transcribe a voice message. Click again to collapse the text. Transcription runs locally on the CPU. TMTX keeps up to 32 transcripts in memory and never posts them to the chat. The audio must be available to the client. Check important details against the recording.
+Click the small waveform and **A** next to the download arrow to transcribe a voice message. Click again to collapse the text. Transcription stays local. Builds with the optional Vulkan worker automatically use a compatible GPU. If acceleration is unavailable or fails, TMTX uses the CPU with the same model. TMTX keeps up to 32 transcripts in memory and never posts them to the chat. The audio must be available to the client. Check important details against the recording.
 
 On first use, approve the download of Whisper Base (142 MiB) or Small (466 MiB) from Hugging Face. TMTX verifies the file against its SHA-256 digest and reuses it after restart. Models are stored in `$XDG_DATA_HOME/tmtx/models`, normally `~/.local/share/tmtx/models`. Under **Settings → Language**, select a model and a spoken language. The default follows the interface. Automatic detection is also available.
 
@@ -148,7 +148,7 @@ Starting with 0.1.0-29 the package is `tmtx`. Install it manually once when swit
 
 ## Debian packages for amd64
 
-For Debian 13, choose `tmtx_0.1.0-34-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 33 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
+For Debian 13, choose `tmtx_0.1.0-35-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 35 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
 
 ## Third-party components
 

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod gpu;
 use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt;
@@ -144,7 +145,7 @@ impl Model {
         temp.persist(path).map_err(|_| storage)?;
         Ok(())
     }
-    fn load(self) -> Result<WhisperContext> {
+    fn load(self) -> Result<Vec<u8>> {
         let bad = BAD;
         let path = self.file().ok_or(bad)?;
         let file = fs::File::open(&path).map_err(|_| bad)?;
@@ -155,10 +156,7 @@ impl Model {
         if data.len() as u64 != self.size() || hex(&Sha256::digest(&data)) != self.digest() {
             return Err(bad);
         }
-        whisper_rs::install_logging_hooks();
-        let mut options = WhisperContextParameters::default();
-        options.use_gpu(false);
-        WhisperContext::new_from_buffer_with_params(&data, options).map_err(|_| FAILED)
+        Ok(data)
     }
 
     pub fn run(
@@ -181,7 +179,21 @@ impl Model {
                 .block_on(self.download(progress))?;
         }
         progress.store(100, Ordering::Relaxed);
-        let context = self.load()?;
+        let model = self.load()?;
+        Self::transcribe(model, &pcm, language)
+    }
+
+    fn transcribe(model: Vec<u8>, pcm: &[f32], language: &str) -> Result<String> {
+        if let Some(text) = gpu::transcribe(&model, pcm, language) {
+            return Ok(text);
+        }
+        let fail = FAILED;
+        whisper_rs::install_logging_hooks();
+        let mut options = WhisperContextParameters::default();
+        options.use_gpu(false);
+        let context =
+            WhisperContext::new_from_buffer_with_params(&model, options).map_err(|_| fail)?;
+        drop(model);
         let mut state = context.create_state().map_err(|_| fail)?;
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         params.set_language(Some(language));
@@ -195,7 +207,7 @@ impl Model {
         params.set_print_timestamps(false);
         params.set_print_special(false);
         params.set_no_context(true);
-        state.full(params, &pcm).map_err(|_| fail)?;
+        state.full(params, pcm).map_err(|_| fail)?;
         let mut text = String::new();
         for segment in state.as_iter() {
             let part = segment.to_str_lossy().map_err(|_| fail)?;
@@ -227,5 +239,28 @@ fn windows_offline_speech() {
     let text = Model::Base
         .run(bytes, "ru", false, &AtomicUsize::new(0))
         .unwrap();
+    assert!(text.chars().filter(|c| ('а'..='я').contains(c)).count() > 6);
+}
+
+#[test]
+#[ignore = "requires an offline Base model and a 16 kHz mono Russian float32 fixture"]
+fn automatic_speech_backend() {
+    let dir = PathBuf::from(std::env::var_os("TMTX_SPEECH_FIXTURES").unwrap());
+    let data = fs::read(dir.join("ggml-base.bin")).unwrap();
+    assert_eq!(hex(&Sha256::digest(&data)), Model::Base.digest());
+    let pcm: Vec<_> = fs::read(dir.join("speech.f32"))
+        .unwrap()
+        .chunks_exact(4)
+        .map(|s| f32::from_le_bytes(s.try_into().unwrap()))
+        .collect();
+    let expected = std::env::var("TMTX_EXPECT_BACKEND").unwrap();
+    let text = match expected.as_str() {
+        "vulkan" => gpu::transcribe(&data, &pcm, "ru").expect("Vulkan failed"),
+        "cpu" => {
+            assert!(gpu::transcribe(&data, &pcm, "ru").is_none());
+            Model::transcribe(data, &pcm, "ru").unwrap()
+        }
+        _ => panic!("expected cpu or vulkan"),
+    };
     assert!(text.chars().filter(|c| ('а'..='я').contains(c)).count() > 6);
 }

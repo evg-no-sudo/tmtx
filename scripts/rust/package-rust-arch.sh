@@ -27,9 +27,12 @@ cp "$repo/tmtx-install" packaging/rust/dev.tmtx.update.policy "$work/"
 gpg --batch --dearmor <packaging/arch/tmtx.asc >"$work/release.gpg"
 bash packaging/rust/icons.sh "$work/hicolor"
 tar -C "$work" -cf "$work/hicolor.tar" hicolor
+bash scripts/rust/build-speech-gpu.sh linux "$work"
+gpu=()
+if [[ -f $work/tmtx-speech-gpu ]]; then gpu=(tmtx-speech-gpu); fi
 cd "$work"
-hashes=$(sha256sum tmtx icon.png tmtx.desktop README.md README.ru.md LICENSE tmtx-install dev.tmtx.update.policy release.gpg hicolor.tar | awk '{printf "%s ",$1}')
-sed "s/@REL@/$rel/;s/@HASHES@/$hashes/" "$root/packaging/arch/PKGBUILD.rust.in" >PKGBUILD
+hashes=$(sha256sum tmtx icon.png tmtx.desktop README.md README.ru.md LICENSE tmtx-install dev.tmtx.update.policy release.gpg hicolor.tar "${gpu[@]}" | awk '{printf "%s ",$1}')
+sed "s/@GPU@/${gpu[*]}/;s/@REL@/$rel/;s/@HASHES@/$hashes/" "$root/packaging/arch/PKGBUILD.rust.in" >PKGBUILD
 PKGEXT=.pkg.tar.zst makepkg --noconfirm "${args[@]}"
 if [[ -n ${TMTX_PACMAN_DIR:-} ]]; then
  "$PACMAN" -Qip "$file"

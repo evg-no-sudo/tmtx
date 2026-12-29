@@ -1793,6 +1793,7 @@ fn attachment(
     (
         label.into(),
         Some(Box::new(Media {
+            dimensions: None,
             waveform: Vec::new(),
             name,
             source,
@@ -1828,6 +1829,11 @@ fn message_parts(kind: MessageType, reply: bool) -> Option<(Body, Option<Box<Med
             (
                 label.into(),
                 Some(Box::new(Media {
+                    dimensions: t.info.as_ref().and_then(|i| {
+                        let width = u32::try_from(u64::from(i.width?)).ok()?;
+                        let height = u32::try_from(u64::from(i.height?)).ok()?;
+                        (width > 0 && height > 0).then_some((width, height))
+                    }),
                     waveform: Vec::new(),
                     name,
                     source: t.source,
@@ -1986,6 +1992,30 @@ mod tests {
     use super::*;
     use matrix_sdk::ruma::exports::serde_json::from_str;
     use std::cell::RefCell;
+
+    #[test]
+    fn image_metadata_reserves_a_bounded_slot_before_download() {
+        use matrix_sdk::ruma::exports::serde_json::{from_value, json};
+        let slot = |info| {
+            let raw = json!({"msgtype":"m.image","body":"pic.png","url":"mxc://example.org/pic","info":info});
+            let (_, file) = message_parts(from_value(raw).unwrap(), false).unwrap();
+            file.unwrap().preview_slot()
+        };
+        assert_eq!(
+            slot(json!({"size":1000,"w":1920,"h":1080})),
+            Some(eframe::egui::vec2(330., 185.))
+        );
+        assert_eq!(
+            slot(json!({"size":1000,"w":0,"h":100})),
+            Some(eframe::egui::vec2(300., 200.))
+        );
+        assert_eq!(
+            slot(json!({"size":1000})),
+            Some(eframe::egui::vec2(300., 200.))
+        );
+        assert!(slot(json!({"w":640,"h":480})).is_none());
+        assert!(slot(json!({"size":9_000_000,"w":640,"h":480})).is_none());
+    }
 
     #[test]
     fn voice_metadata_distinguishes_recordings_from_music() {

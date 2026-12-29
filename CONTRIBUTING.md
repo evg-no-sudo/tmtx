@@ -50,9 +50,9 @@ The script runs tests and builds the client and installer in the `dev` profile u
 
 | Target | Example | Requirements |
 | --- | --- | --- |
-| Mint 22.x and 27 | `bash scripts/rust/package-rust-mint.sh 33` | dpkg-deb, desktop-file-validate and a compatible glibc baseline |
-| Arch Linux and CachyOS | `bash scripts/rust/package-rust-arch.sh 33` | makepkg, pacman, bsdtar |
-| Debian 12 | `bash scripts/rust/package-rust-debian.sh 33 12` | dpkg-deb, desktop-file-validate, matching Debian or `DEBIAN_SYSROOT` |
+| Mint 22.x and 27 | `bash scripts/rust/package-rust-mint.sh 35` | dpkg-deb, desktop-file-validate and a compatible glibc baseline |
+| Arch Linux and CachyOS | `bash scripts/rust/package-rust-arch.sh 35` | makepkg, pacman, bsdtar |
+| Debian 12 | `bash scripts/rust/package-rust-debian.sh 35 12` | dpkg-deb, desktop-file-validate, matching Debian or `DEBIAN_SYSROOT` |
 
 Prefer building on each target distribution. When using `DEBIAN_SYSROOT`, configure CMake separately to compile Whisper with compatible C and C++ headers. Use a separate build directory per target. Check glibc and libstdc++ symbol versions with the target loader.
 
@@ -66,3 +66,12 @@ Keep `tmtx` identifiers, the `tmtx-v` tag prefix and the Secret Service attribut
 The Russian source strings are the GNU gettext message IDs. The other four languages live in [rust-ui/po](rust-ui/po/). Install GNU gettext before building. Cargo runs `msgfmt --check` and embeds the resulting MO files, so the installed client needs no locale packs.
 
 Use `gettext!("…")` for UI text and `gettext_noop!("…")` for labels stored in static tables. Preserve numbered fields such as `{0}` and `{1}`. Never translate message bodies or user-supplied names. Run `python3 rust-ui/po/update.py` after changing labels, then translate new entries in the PO files and check both the sign-in screen and Settings → Language.
+
+## Local speech acceleration
+
+On Linux the package scripts build a separate Vulkan worker when the Vulkan development headers, loader library, CMake, GCC and `glslc` are available. They use the whisper.cpp source from the locked whisper-rs-sys dependency. The Windows cross-build also uses the MinGW-w64 tools and the verified Vulkan DLL in the runtime package. For an unpackaged build, run `bash scripts/rust/build-speech-gpu.sh linux release/rust` next to the standard build step.
+
+- Set `TMTX_VULKAN=on` when packaging to require the worker, or `off` for CPU only. The default is `auto`.
+- For `DEBIAN_SYSROOT` builds, set `TMTX_SPEECH_WORKER` to an absolute path to the worker built against the target libraries. Without it, automatic packaging keeps CPU support only.
+- Put the worker in `/usr/lib/tmtx` for a Linux package or beside the executable for Windows and local builds. Run `tmtx-speech-gpu --probe` to check hardware detection.
+- The worker receives verified model bytes and decoded samples through a pipe. A failure or timeout triggers CPU processing and a five-minute pause before retrying acceleration. No additional model download is needed.

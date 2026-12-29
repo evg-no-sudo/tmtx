@@ -226,6 +226,15 @@ pub(super) struct Rows {
 }
 impl Rows {
     const ESTIMATE: f32 = 56.;
+    fn height(&self, m: &Message) -> f32 {
+        self.heights.get(&m.id).copied().unwrap_or_else(|| {
+            m.media
+                .as_ref()
+                .and_then(|file| file.preview_slot())
+                .map_or(Self::ESTIMATE, |size| size.y + 42.)
+        })
+    }
+
     pub(super) fn prepare(
         &mut self,
         messages: &[Message],
@@ -259,7 +268,7 @@ impl Rows {
                 {
                     offset = Some((y + inset).max(0.));
                 }
-                y += self.heights.get(&m.id).copied().unwrap_or(Self::ESTIMATE);
+                y += self.height(m);
                 self.offsets.push(y);
             }
             if self.heights.len() > messages.len() * 2 {
@@ -293,12 +302,7 @@ impl Rows {
             }
         }
         for i in start..end {
-            self.offsets[i + 1] = self.offsets[i]
-                + self
-                    .heights
-                    .get(&messages[i].id)
-                    .copied()
-                    .unwrap_or(Self::ESTIMATE);
+            self.offsets[i + 1] = self.offsets[i] + self.height(&messages[i]);
         }
     }
     pub(super) fn remember(&mut self, messages: &[Message], offset: f32) {

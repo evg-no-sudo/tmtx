@@ -124,6 +124,9 @@ impl Gallery {
             if let Some(t) = player.and_then(|p| p.texture.as_ref()) {
                 egui::Image::new(t).corner_radius(10).paint_at(ui, rect);
             } else if let Some(pic) = self.loaded.get(key) {
+                if ui.is_rect_visible(rect) {
+                    pic.last_visible.set(ui.ctx().cumulative_frame_nr());
+                }
                 let size = pic.mini.size_vec2();
                 let scale = (rect.width() / size.x).min(rect.height() / size.y);
                 p.rect_filled(rect, 10, Color32::BLACK);
@@ -134,9 +137,8 @@ impl Gallery {
                 if ui.is_rect_visible(rect)
                     && media.poster.is_some()
                     && player.is_none()
-                    && !self.skipped.contains(key)
+                    && self.can_load_preview(ui.ctx(), key)
                     && chosen.is_none()
-                    && !self.busy()
                 {
                     *chosen = Some((key.1.clone(), Goal::Poster));
                 }

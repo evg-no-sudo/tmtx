@@ -15,6 +15,7 @@ while read -r hash file; do
     cp "$runtime/$file" .
 done < "$pkg/runtime.sha256"
 sha256sum --check "$pkg/runtime.sha256"
+TMTX_VULKAN_DLL="$PWD/vulkan-1.dll" bash "$root/scripts/rust/build-speech-gpu.sh" windows "$PWD"
 cp "$root/LICENSE" "$pkg/THIRD-PARTY.txt" "$out/tmtx.exe" .
 gpg --batch --dearmor < "$root/packaging/arch/tmtx.asc" > release.gpg
 python3 "$pkg/icon.py" "$work/icon.ico"

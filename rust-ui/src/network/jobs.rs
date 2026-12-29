@@ -31,6 +31,7 @@ impl MediaKind {
 
 #[derive(Clone)]
 pub struct Media {
+    pub dimensions: Option<(u32, u32)>,
     pub waveform: Vec<f32>,
     pub source: MediaSource,
     pub poster: Option<Box<MediaSource>>,

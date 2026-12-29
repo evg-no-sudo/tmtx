@@ -10,7 +10,7 @@
 Encrypted chats, local search and a message queue that keeps working offline.</p>
 
 <p align="center">
-  <a href="#download"><strong>Download 0.1.0-34</strong></a> ·
+  <a href="#download"><strong>Download 0.1.0-35</strong></a> ·
   <a href="INSTALL.md">Installation</a> ·
   <a href="rust-ui/README.md">User guide</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
@@ -30,7 +30,7 @@ TMTX follows your system language. Choose English, Russian, German, Spanish or F
 
 **TMTX is in public beta.** On 0.1.0-29 or later, use **Settings → Updates** to keep your profile. On 0.1.0-28 or earlier, [install manually](INSTALL.md) and sign in again. Have a trusted device or recovery key ready.
 
-| Platform | Package 0.1.0-34 |
+| Platform | Package 0.1.0-35 |
 | --- | --- |
 | Windows 10 and 11 x64 · testing | [Installer][setup] · [Portable ZIP][zip] |
 | Linux Mint 22.x, including 22.3 | [DEB · Ubuntu 24.04][mint22] |
@@ -41,7 +41,7 @@ TMTX follows your system language. Choose English, Russian, German, Spanish or F
 
 [Windows guide](docs/windows.md) · The installer has a detached GPG signature and no Authenticode signature. Use a test account.
 
-[Verify and install](INSTALL.md) · [Release notes and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-34) · [Test report](docs/qa/QA-0.1.0-34.md)
+[Verify and install](INSTALL.md) · [Release notes and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-35) · [Test report](docs/qa/QA-0.1.0-35.md)
 
 ## Get started
 
@@ -56,7 +56,7 @@ TMTX follows your system language. Choose English, Russian, German, Spanish or F
 - **Offline messages.** Keep writing after the first sync. A clock means the message is waiting, ✓ means the server accepted it, and ✓✓ means at least one other participant sent a public read receipt. Saved sessions keep the queue across restarts.
 - **Search and history.** Press `Ctrl+F` for one chat or `Ctrl+Shift+F` for selected chats. Search runs locally on downloaded messages. Load the full available history of a room on demand. While you scroll through history, the down arrow counts new messages, even in muted rooms. Click it to return to the latest message without losing your draft.
 - **Messages and media.** Reply, forward, edit, react and use Markdown or spoilers. Click **+** to choose files or paste them with `Ctrl+V`. Play audio and video in the conversation.
-- **[Voice messages](rust-ui/README.md#voice-messages).** Hold the microphone to record. To read a voice message, click the waveform icon with an A. After a one-time Whisper model download, transcription runs offline on your computer.
+- **[Voice messages](rust-ui/README.md#voice-messages).** Hold the microphone to record. To read a voice message, click the waveform icon with an A. After a one-time Whisper model download, transcription runs offline on your computer. TMTX uses a compatible GPU automatically and falls back to the CPU when acceleration is unavailable.
 - **Desktop integration.** Choose from six palettes in light and dark modes. Get notifications without message text and see the unread count in the tray.
 
 ## Before you sign in
@@ -70,12 +70,12 @@ TMTX follows your system language. Choose English, Russian, German, Spanish or F
 - [User guide](rust-ui/README.md) · [Roadmap and known issues](ROADMAP.md) · [Building and contributing](CONTRIBUTING.md)
 - TMTX uses eframe and the Matrix Rust SDK. [GPL-3.0-or-later](rust-ui/LICENSE) · [Third-party components](rust-ui/README.md#third-party-components)
 
-[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx_0.1.0-34-ubuntu24.04_amd64.deb
-[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx_0.1.0-34-ubuntu26.04_amd64.deb
-[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx_0.1.0-34-debian12_amd64.deb
-[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx_0.1.0-34-debian13_amd64.deb
-[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx_0.1.0-34-debian10_amd64.deb
-[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx_0.1.0-34-debian11_amd64.deb
-[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx-0.1.0-34-x86_64.pkg.tar.zst
-[setup]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx-0.1.0-34-windows-x64.exe
-[zip]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx-0.1.0-34-windows-x64.zip
+[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-35/tmtx_0.1.0-35-ubuntu24.04_amd64.deb
+[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-35/tmtx_0.1.0-35-ubuntu26.04_amd64.deb
+[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-35/tmtx_0.1.0-35-debian12_amd64.deb
+[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-35/tmtx_0.1.0-35-debian13_amd64.deb
+[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-35/tmtx_0.1.0-35-debian10_amd64.deb
+[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-35/tmtx_0.1.0-35-debian11_amd64.deb
+[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-35/tmtx-0.1.0-35-x86_64.pkg.tar.zst
+[setup]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-35/tmtx-0.1.0-35-windows-x64.exe
+[zip]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-35/tmtx-0.1.0-35-windows-x64.zip

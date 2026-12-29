@@ -106,6 +106,27 @@ fn paint(ui: &Ui, clip: Rect, i: usize, rect: Rect) {
         .image(tex.id(), rect, uv, Color32::WHITE);
 }
 
+// Keep the name column aligned with read receipts, including skin tones and ZWJ emoji.
+// Matrix also accepts arbitrary text and multiple emoji as a single reaction key.
+pub(super) fn reaction_detail(ui: &mut Ui, key: &str, ink: Color32) {
+    if let Some(i) = index(key) {
+        let (r, _) = ui.allocate_exact_size(vec2(26., 32.), Sense::hover());
+        paint(
+            ui,
+            ui.clip_rect(),
+            i,
+            Rect::from_center_size(r.center(), vec2(21., 21.)),
+        );
+        return;
+    }
+    let symbol = Line::new(ui, key, 15., ink, 72., true);
+    let size = symbol.galley.size();
+    let (r, _) = ui.allocate_exact_size(vec2(size.x.max(26.), 32.), Sense::hover());
+    let origin = r.center() - size / 2.;
+    ui.painter().galley(origin, symbol.galley.clone(), ink);
+    symbol.overlay(ui, origin, ui.clip_rect().intersect(r));
+}
+
 struct Line {
     galley: Arc<egui::Galley>,
     sprites: Vec<(usize, usize)>,

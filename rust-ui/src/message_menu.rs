@@ -248,19 +248,14 @@ impl Menu<'_> {
         );
         for (key, who) in people.skip(page * PAGE).take(PAGE) {
             ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(26., 32.), Sense::hover());
-                let mut text = self.room.display(who).to_owned();
                 if let Some(key) = key {
-                    if let Some(i) = reaction_index(key) {
-                        actions::reaction_icon(ui.ctx(), i)
-                            .paint_at(ui, Rect::from_center_size(r.center(), vec2(21., 21.)));
-                    } else {
-                        text = format!("{key}   {text}");
-                    }
+                    emoji::reaction_detail(ui, key, c.ink);
                 } else {
+                    let (r, _) = ui.allocate_exact_size(vec2(26., 32.), Sense::hover());
                     draw(ui, r.center(), Glyph::Read, c.accent);
                 }
-                ui.add(egui::Label::new(text).truncate()).on_hover_text(who);
+                ui.add(egui::Label::new(self.room.display(who)).truncate())
+                    .on_hover_text(who);
             });
         }
         if pages > 1 {
