@@ -15,8 +15,8 @@ pub enum MediaKind {
     Video,
 }
 impl MediaKind {
-    pub fn playable(self) -> bool {
-        cfg!(unix) && matches!(self, Self::Audio | Self::Voice | Self::Video)
+    pub fn audio_or_video(self) -> bool {
+        matches!(self, Self::Audio | Self::Voice | Self::Video)
     }
     pub fn label(self) -> &'static str {
         match self {
@@ -36,7 +36,6 @@ pub struct Media {
     pub poster: Option<Box<MediaSource>>,
     pub name: String,
     pub kind: MediaKind,
-    #[cfg_attr(windows, allow(dead_code))] // Used by the inline player on Linux.
     pub duration: Option<Duration>,
     pub size: Option<u64>,
 }

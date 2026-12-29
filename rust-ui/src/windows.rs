@@ -25,7 +25,11 @@ pub fn credentials(
     if cancelled() {
         return Err(fail);
     }
-    let mut name: Vec<_> = "TMTX/Matrix/v1\0".encode_utf16().collect();
+    #[cfg(not(test))]
+    let target = "TMTX/Matrix/v1";
+    #[cfg(test)]
+    let target = format!("TMTX/Test/{}/v1", std::process::id());
+    let mut name: Vec<_> = target.encode_utf16().chain([0]).collect();
     // SAFETY: the target name is NUL terminated. Credential Manager copies the
     // input synchronously. Read results are copied before releasing the record.
     unsafe {

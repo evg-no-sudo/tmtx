@@ -265,9 +265,17 @@ impl Session {
                 .build();
             let status = match runtime {
                 Ok(rt) => {
-                    let result = rt.block_on(run(login, rx, photos, stop, &post));
+                    // Background SDK tasks can retain SQLite handles even after
+                    // dropping Client. Keep the profile lock until they have stopped.
+                    let mut logout_profile = None;
+                    let result =
+                        rt.block_on(run(login, rx, photos, stop, &post, &mut logout_profile));
                     rt.shutdown_timeout(Duration::from_secs(2));
-                    result
+                    if logout_profile.is_some_and(|p| p.clear().is_none()) {
+                        gettext!("Сеанс закрыт, но не удалось удалить локальные данные.")
+                    } else {
+                        result
+                    }
                 }
                 Err(_) => gettext!("Не удалось запустить сетевой модуль."),
             };
@@ -957,6 +965,7 @@ async fn run(
     photos: channel::Receiver<crate::avatars::Source>,
     mut stop: tokio::sync::oneshot::Receiver<()>,
     post: &impl Fn(Update),
+    logout_profile: &mut Option<Profile>,
 ) -> &'static str {
     let mut profile = if login.mode == Mode::Temporary {
         None
@@ -1559,12 +1568,7 @@ async fn run(
     finish_backup(&client).await;
     match timeout(Duration::from_secs(12), client.logout()).await {
         Ok(Ok(())) => {
-            drop(client);
-            if let Some(p) = profile {
-                if p.clear().is_none() {
-                    return gettext!("Сеанс закрыт, но не удалось удалить локальные данные.");
-                }
-            }
+            *logout_profile = profile;
             gettext!("Сеанс завершён.")
         }
         _ => gettext!("Сервер не подтвердил выход. Завершите сеанс TMTX на другом устройстве."),

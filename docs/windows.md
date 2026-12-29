@@ -15,12 +15,22 @@ With the default Cargo target directory, the executable is in `rust-ui/target/x8
 
 ## Run
 
-Open `tmtx.exe` for the sign-in screen or run `tmtx.exe --demo` to try the interface offline. No Matrix account is needed for demo mode. Closing the window exits the app.
+Open `tmtx.exe` for the sign-in screen or run `tmtx.exe --demo` to try the interface offline. No Matrix account is needed for demo mode. By default, the close button hides TMTX in the Windows notification area. Click the tray icon to restore the previous chat and draft. Right-click it and select **Quit** to stop TMTX. If Explorer cannot register the icon, the close button exits the app. You can also disable **Close to tray** in **Settings → Notifications**.
+
+The icon shows up to 99 unread notifications, then 99+. Background notifications omit message content. Windows notification settings can suppress them. Audio, voice and video attachments have a download button and show duration when available.
 
 The Windows client uses wgpu with DirectX 12, the system locale and native file dialogs. It stores preferences under `%APPDATA%\tmtx` and the local profile under `%LOCALAPPDATA%\TMTX`. The saved session and database key use a per-user Windows Credential Manager entry named `TMTX/Matrix/v1`.
 
 ## Test status
 
-On a Windows 11 x64 virtual machine, the first build opened in English, rendered the sign-in screen and demo chat list, maximized, switched between two demo rooms and accepted a text draft. No test messages were sent to a server.
+To build the Windows test suite on Linux, run the following command and transfer the generated test executable to a disposable Windows desktop.
 
-Before a public release, verify sign-in, encrypted chat, credential storage, restart and sign-out with disposable accounts. Test Windows 10 separately. Desktop notifications, tray integration, calling, voice recording, inline playback, transcription, signing and Windows updates still need platform work.
+```bash
+cargo test --locked --manifest-path rust-ui/Cargo.toml --target x86_64-pc-windows-gnu --bin tmtx --no-run
+```
+
+Run the test executable with `--test-threads=1`. The session test uses a mock login and logout endpoint on loopback, an isolated Credential Manager entry and a temporary directory with Cyrillic characters. It checks exclusive access, reopens the encrypted SDK database, verifies the same device identity and checks cleanup after logout.
+
+On both Windows 10 and Windows 11 x64 the offline suite passed 158 tests with three ignored. Both systems opened the demo chat, showed the unread badge and removed the tray icon on Quit. On Windows 11 the demo client restored a maximized chat with its draft intact after closing to the tray.
+
+Before publishing, test real sign-in, encrypted chat, notifications, attachment transfers, restart and sign-out against a disposable Matrix server. Calling, voice recording, inline playback, transcription, signing and automatic Windows updates still need platform work.

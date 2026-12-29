@@ -324,12 +324,36 @@ impl Gallery {
     ) {
         let Some(media) = &msg.media else { return };
         let key = (id.clone(), msg.id.clone());
-        #[cfg(unix)]
-        if media.kind.playable() {
-            self.playback_controls(ui, &key, media, chosen, colors);
-            if media.kind == MediaKind::Voice {
-                self.transcript.inline(ui, &key, colors);
+        if media.kind.audio_or_video() {
+            #[cfg(unix)]
+            {
+                self.playback_controls(ui, &key, media, chosen, colors);
+                if media.kind == MediaKind::Voice {
+                    self.transcript.inline(ui, &key, colors);
+                }
             }
+            #[cfg(windows)]
+            ui.horizontal(|ui| {
+                let rect = ui.allocate_space(egui::Vec2::splat(32.)).1;
+                ui.painter()
+                    .circle_filled(rect.center(), 16., colors.ink.gamma_multiply(0.10));
+                if download_button(ui, rect, colors, false) {
+                    *chosen = Some((msg.id.clone(), Goal::Save));
+                }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    let title = if media.kind == MediaKind::Voice || media.name.is_empty() {
+                        media.kind.label()
+                    } else {
+                        &media.name
+                    };
+                    ui.add(egui::Label::new(RichText::new(title).strong()).truncate())
+                        .on_hover_text(title);
+                    if let Some(d) = media.duration {
+                        ui.small(format!("{}:{:02}", d.as_secs() / 60, d.as_secs() % 60));
+                    }
+                });
+            });
             return;
         }
         if media.kind != MediaKind::Image {

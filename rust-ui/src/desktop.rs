@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+#[cfg(windows)]
+mod win_tray;
 #[cfg(unix)]
 use ksni::TrayMethods;
 #[cfg(unix)]
@@ -31,8 +33,8 @@ static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 static MAIN: OnceLock<winit::event_loop::EventLoopProxy<eframe::UserEvent>> = OnceLock::new();
 static CONTEXT: Mutex<Option<egui::Context>> = Mutex::new(None);
-static ALERTS: OnceLock<tokio::sync::mpsc::Sender<()>> = OnceLock::new();
 #[cfg(unix)]
+static ALERTS: OnceLock<tokio::sync::mpsc::Sender<()>> = OnceLock::new();
 static FAILED: AtomicBool = AtomicBool::new(false);
 
 pub fn wake() {
@@ -47,18 +49,24 @@ pub fn wake() {
         });
     }
 }
-#[cfg(unix)]
 fn action(a: u8) {
     ACTION.store(a, SeqCst);
     wake()
 }
+#[cfg(unix)]
 static BADGE: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
 pub fn refresh_language() {
+    #[cfg(windows)]
+    win_tray::refresh();
+    #[cfg(unix)]
     if let Some(tx) = BADGE.get() {
         tx.send_modify(|_| {});
     }
 }
 pub fn unread(count: u64) {
+    #[cfg(windows)]
+    win_tray::unread(count);
+    #[cfg(unix)]
     if let Some(tx) = BADGE.get() {
         tx.send_if_modified(|old| {
             let changed = *old != count;
@@ -69,7 +77,6 @@ pub fn unread(count: u64) {
 }
 #[cfg(unix)]
 struct Tray(u64);
-#[cfg(unix)]
 fn draw_badge(data: &mut image::RgbaImage, n: u64) {
     if n == 0 {
         return;
@@ -117,14 +124,31 @@ fn draw_badge(data: &mut image::RgbaImage, n: u64) {
         }
     }
 }
+fn tray_title(count: u64) -> String {
+    if count == 0 {
+        "TMTX".into()
+    } else {
+        gettext!("TMTX · Непрочитанные уведомления — {0}", count)
+    }
+}
+fn icon(count: u64) -> image::RgbaImage {
+    static ICON: std::sync::LazyLock<image::RgbaImage> = std::sync::LazyLock::new(|| {
+        image::load_from_memory(include_bytes!("../icon.png"))
+            .unwrap()
+            .thumbnail(64, 64)
+            .into_rgba8()
+    });
+    let mut data = ICON.clone();
+    draw_badge(&mut data, count);
+    data
+}
+
 #[test]
-#[cfg(unix)]
 fn badge_counts_and_caps() {
-    use ksni::Tray as _;
-    let pixels = |n| Tray(n).icon_pixmap().remove(0).data;
+    let pixels = icon;
     assert!(pixels(0) != pixels(1) && pixels(9) != pixels(99) && pixels(99) != pixels(100));
     assert!(pixels(100) == pixels(u64::MAX));
-    assert!(Tray(123).title().contains("123"));
+    assert!(tray_title(123).contains("123"));
 }
 #[cfg(unix)]
 impl ksni::Tray for Tray {
@@ -132,21 +156,10 @@ impl ksni::Tray for Tray {
         "tmtx".into()
     }
     fn title(&self) -> String {
-        if self.0 == 0 {
-            "TMTX".into()
-        } else {
-            gettext!("TMTX · Непрочитанные уведомления — {0}", self.0)
-        }
+        tray_title(self.0)
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        static ICON: std::sync::LazyLock<image::RgbaImage> = std::sync::LazyLock::new(|| {
-            image::load_from_memory(include_bytes!("../icon.png"))
-                .unwrap()
-                .thumbnail(64, 64)
-                .into_rgba8()
-        });
-        let mut data = ICON.clone();
-        draw_badge(&mut data, self.0);
+        let mut data = icon(self.0);
         let (w, h) = data.dimensions();
         for p in data.pixels_mut() {
             p.0.rotate_right(1)
@@ -193,6 +206,9 @@ pub fn alert() {
     if NOTIFY.load(SeqCst)
         && (HIDDEN.load(SeqCst) || context.is_some_and(|c| !c.input(|i| i.focused)))
     {
+        #[cfg(windows)]
+        win_tray::alert();
+        #[cfg(unix)]
         if let Some(tx) = ALERTS.get() {
             let _ = tx.try_send(());
         }
@@ -226,22 +242,9 @@ async fn notify() -> zbus::Result<()> {
         .await?;
     Ok(())
 }
-#[cfg(windows)]
-pub fn start(proxy: winit::event_loop::EventLoopProxy<eframe::UserEvent>) {
-    MAIN.set(proxy).ok();
-    TRAY_STATE.store(UNAVAILABLE, SeqCst);
-    CLOSE_TO_TRAY.store(false, SeqCst);
-}
-#[cfg(windows)]
-pub fn settings(ui: &mut egui::Ui, _: appearance::Colors) {
-    ui.weak(gettext!("Трей недоступен. Крестик закроет приложение."));
-}
-
-#[cfg(unix)]
 fn path() -> Option<std::path::PathBuf> {
     appearance::Appearance::path().map(|p| p.with_file_name("desktop"))
 }
-#[cfg(unix)]
 pub fn settings(ui: &mut egui::Ui, colors: appearance::Colors) {
     let mut n = NOTIFY.load(SeqCst);
     let mut c = CLOSE_TO_TRAY.load(SeqCst);
@@ -285,7 +288,6 @@ pub fn settings(ui: &mut egui::Ui, colors: appearance::Colors) {
         }
     }
 }
-#[cfg(unix)]
 pub fn start(proxy: winit::event_loop::EventLoopProxy<eframe::UserEvent>) {
     MAIN.set(proxy).ok();
     if let Some(p) = path() {
@@ -299,6 +301,15 @@ pub fn start(proxy: winit::event_loop::EventLoopProxy<eframe::UserEvent>) {
             CLOSE_TO_TRAY.store(b[1] == 1, SeqCst);
         }
     }
+    #[cfg(unix)]
+    start_linux();
+}
+
+#[cfg(windows)]
+pub use win_tray::TrayWindow;
+
+#[cfg(unix)]
+fn start_linux() {
     let (tx, mut rx) = tokio::sync::mpsc::channel(1);
     ALERTS.set(tx).ok();
     let (sender, mut counts) = tokio::sync::watch::channel(0);
@@ -448,6 +459,8 @@ impl eframe::App for Window {
             return;
         }
         if a == SHOW {
+            #[cfg(windows)]
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         if a == HIDE {

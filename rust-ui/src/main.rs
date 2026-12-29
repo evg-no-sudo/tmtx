@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #![recursion_limit = "256"]
-#![cfg_attr(windows, windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 #[macro_use]
 mod i18n;
 mod actions;
@@ -2326,7 +2326,8 @@ impl Preview {
                                                 && msg.media.as_ref().is_some_and(|m| {
                                                     (m.kind == network::MediaKind::Voice
                                                         && body == m.kind.label())
-                                                        || (thumb.is_some() || m.kind.playable())
+                                                        || (thumb.is_some()
+                                                            || m.kind.audio_or_video())
                                                             && body
                                                                 .strip_prefix(m.kind.label())
                                                                 .and_then(|s| s.strip_prefix(" · "))
@@ -2852,6 +2853,8 @@ fn main() -> eframe::Result {
         winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event().build()?;
     i18n::initialize();
     desktop::start(event_loop.create_proxy());
+    #[cfg(windows)]
+    let _tray = desktop::TrayWindow::new();
     #[cfg(windows)]
     let restart_failed = false;
     #[cfg(unix)]

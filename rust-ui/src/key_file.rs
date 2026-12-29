@@ -201,7 +201,7 @@ pub struct Dialog {
 impl Dialog {
     pub fn new(export: bool) -> Self {
         let path = if export {
-            std::env::var_os("HOME")
+            std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
                 .map(|h| {
                     PathBuf::from(h)
                         .join(format!(

@@ -145,6 +145,13 @@ pub fn has_store() -> bool {
 impl Profile {
     pub fn open(mode: Mode, cancelled: impl FnMut() -> bool) -> Result<Self, &'static str> {
         let root = profile_dir().ok_or(crate::i18n::gettext(DAMAGED))?;
+        Self::open_at(root, mode, cancelled)
+    }
+    fn open_at(
+        root: PathBuf,
+        mode: Mode,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<Self, &'static str> {
         directory()
             .recursive(true)
             .create(&root)
@@ -290,4 +297,78 @@ fn reaction_frequency_is_local_and_survives_restart() {
         &ReactionUsage::load(dir.path()).order()[..4],
         &[14, 6, 0, 1]
     );
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn windows_saved_session_roundtrip() {
+    use axum::{Router, routing::post};
+    use matrix_sdk::{Client, ruma::api::MatrixVersion};
+
+    // The test executable uses a separate Credential Manager target. Never open
+    // the user's store, and keep the mock login endpoint on loopback.
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("Проверка TMTX");
+    let open = |mode| Profile::open_at(root.clone(), mode, || false);
+    let mut profile = open(Mode::Save).unwrap();
+    assert!(open(Mode::Resume).is_err());
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let profile = runtime.block_on(async {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let routes = Router::new()
+        .route(
+            "/_matrix/client/v3/login",
+            post(|| async {
+                r#"{"user_id":"@tester:localhost","device_id":"TEST1","access_token":"local-only"}"#
+            }),
+        )
+        .route("/_matrix/client/v3/logout", post(|| async { "{}" }));
+        let server = tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let builder = |p: &Profile| {
+            Client::builder()
+                .homeserver_url(&url)
+                .server_versions([MatrixVersion::V1_11])
+                .sqlite_store(&p.db, Some(&p.key))
+        };
+        let client = builder(&profile).build().await.unwrap();
+        client
+            .matrix_auth()
+            .login_username("tester", "dummy")
+            .send()
+            .await
+            .unwrap();
+        let key = client.encryption().ed25519_key().await.unwrap();
+        profile
+            .store(&url, &client.matrix_auth().session().unwrap())
+            .unwrap();
+        drop(client);
+        drop(profile);
+        assert!(open(Mode::Save).is_err());
+        let mut profile = open(Mode::Resume).unwrap();
+        let (saved_url, session) = profile.saved.take().unwrap();
+        assert_eq!(saved_url, url);
+        let client = builder(&profile).build().await.unwrap();
+        client
+            .matrix_auth()
+            .restore_session(session, Default::default())
+            .await
+            .unwrap();
+        assert_eq!(client.device_id().unwrap().as_str(), "TEST1");
+        assert_eq!(client.encryption().ed25519_key().await.unwrap(), key);
+        client.matrix_auth().logout().await.unwrap();
+        drop(client);
+        server.abort();
+        profile
+    });
+    runtime.shutdown_timeout(std::time::Duration::from_secs(2));
+    profile.clear().unwrap();
+    assert!(!profile.db.exists());
+    assert!(secrets("lookup", None, || false).unwrap().is_none());
 }
