@@ -56,11 +56,11 @@ fn control(ui: &Ui, at: Pos2, label: &str) -> Response {
 }
 
 impl Draft {
-    pub fn microphone(ui: &mut Ui, room: &Id, c: Colors) -> Option<Self> {
-        let (r, b) = ui.allocate_exact_size(Vec2::splat(35.), Sense::click_and_drag());
+    pub fn microphone(ui: &mut Ui, r: Rect, room: &Id, c: Colors) -> Option<Self> {
+        let b = ui.interact(r, ui.id().with(("record", room)), Sense::click_and_drag());
         let at = r.center();
         let p = ui.painter();
-        p.circle_filled(at, if b.hovered() { 17.5 } else { 16.5 }, c.button);
+        super::composer_action(ui, r, &b, c);
         let pen = Stroke::new(1.7, c.button_text);
         p.rect_stroke(
             Rect::from_center_size(at - vec2(0., 3.), vec2(7., 11.)),
@@ -173,8 +173,10 @@ impl Draft {
         if self.clip.is_none() {
             ui.ctx().request_repaint_after(Duration::from_millis(40));
         }
-        let r = ui.allocate_space(vec2(ui.available_width(), 40.)).1;
+        let r = ui.allocate_space(vec2(ui.available_width(), 48.)).1;
         let p = ui.painter();
+        p.rect_filled(r, 24, c.base);
+        let r = r.shrink(4.);
         let left = r.left_center() + vec2(19., 0.);
         let trash = control(ui, left, gettext!("Удалить запись"));
         let red = c.warning;

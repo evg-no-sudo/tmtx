@@ -756,6 +756,44 @@ fn connecting_does_not_overlay_device_controls_on_logout() {
 }
 
 #[test]
+fn floating_composer_keeps_controls_at_the_bottom_and_sends_once() {
+    for width in [720., 1200.] {
+        let mut s = Screen::new(width, 480.);
+        let (session, mut rx) = Session::fixture();
+        s.app.session = Some(session);
+        s.app.online = true;
+        s.app.backup_ready = true;
+        s.settle();
+        s.left("Сообщение");
+        let id = s.ctx.memory(|m| m.focused()).unwrap();
+        let control = |s: &Screen, name| s.ctx.read_response(id.with(name)).unwrap().rect;
+        let clip = control(&s, "paperclip");
+        let smile = control(&s, "smile");
+        let editor = s.ctx.read_response(id).unwrap().rect;
+        assert!(clip.right() <= editor.left() && editor.right() <= smile.left());
+        let body = "Сообщение 👋\n".repeat(18);
+        s.frame(vec![Event::Paste(body.clone())]);
+        s.settle();
+        let send = control(&s, "send");
+        assert!(s.bounds.contains_rect(send) && send.left() > smile.right());
+        assert_eq!(clip, control(&s, "paperclip"));
+        assert_eq!(smile, control(&s, "smile"));
+        assert_eq!(send.center().y, clip.center().y);
+        let tall = s.ctx.read_response(id).unwrap().interact_rect;
+        assert!(tall.top() < editor.top() && tall.top() > editor.top() - 120.);
+        s.click(send.center(), PointerButton::Primary);
+        assert!(
+            matches!(rx.try_recv(), Ok(Command::Send(_, msg)) if msg.body.trim() == body.trim())
+        );
+        assert!(rx.try_recv().is_err());
+        assert!(s.app.rooms[0].draft.is_empty());
+        assert_eq!(editor, s.ctx.read_response(id).unwrap().rect);
+        s.click(smile.center(), PointerButton::Primary);
+        assert!(egui::Popup::is_id_open(&s.ctx, id.with("emojis")));
+    }
+}
+
+#[test]
 fn attachment_button_opens_a_menu_without_reading_or_sending() {
     for width in [720., 1200.] {
         let mut s = Screen::new(width, 480.);
@@ -764,8 +802,10 @@ fn attachment_button_opens_a_menu_without_reading_or_sending() {
         s.app.online = true;
         s.app.rooms[0].draft = "черновик".into();
         s.settle();
-        let button = s.find("+");
-        s.left("+");
+        s.left("черновик");
+        let draft = s.ctx.memory(|m| m.focused()).unwrap();
+        let button = s.ctx.read_response(draft.with("paperclip")).unwrap().rect;
+        s.click(button.center(), PointerButton::Primary);
         for label in ["Фото или видео", "Файл", "Вставить из буфера обмена"]
         {
             let item = s.find(label);

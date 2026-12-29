@@ -290,6 +290,7 @@ fn menu_frame(ui: &Ui, c: appearance::Colors) -> Frame {
 
 pub fn attachments(
     ui: &mut Ui,
+    rect: Rect,
     draft: egui::Id,
     enabled: bool,
     c: appearance::Colors,
@@ -297,8 +298,9 @@ pub fn attachments(
     use paste::Source;
     let id = draft.with("attachments");
     let open = egui::Popup::is_id_open(ui.ctx(), id);
-    let (rect, button) = ui.allocate_exact_size(
-        vec2(34., 34.),
+    let button = ui.interact(
+        rect,
+        draft.with("paperclip"),
         if enabled {
             Sense::click()
         } else {
@@ -307,21 +309,27 @@ pub fn attachments(
     );
     let label = gettext!("Прикрепить");
     button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
-    let (bg, ink) = if open {
-        (c.button, c.button_text)
-    } else if enabled && (button.hovered() || button.has_focus()) {
-        (c.selected, c.accent)
+    let ink = if enabled && (open || button.hovered() || button.has_focus()) {
+        c.accent
     } else {
-        (c.soft, c.dim)
+        c.dim
     };
-    ui.painter().circle_filled(rect.center(), 17., bg);
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        "+",
-        FontId::proportional(23.),
-        ink,
-    );
+    // Trace the three bends as a single tilted wire, independent of icon fonts.
+    let at = rect.center();
+    let mut wire = vec![at + vec2(9., -0.5)];
+    use std::f32::consts::{FRAC_PI_4, PI};
+    for (x, y, radius, start) in [
+        (-3., 3., 6., FRAC_PI_4),
+        (3., -3., 4., PI + FRAC_PI_4),
+        (-3., 3., 2., FRAC_PI_4),
+    ] {
+        for step in 0..=14 {
+            let angle = start + PI * step as f32 / 14.;
+            wire.push(at + vec2(x, y) + egui::Vec2::angled(angle) * radius);
+        }
+    }
+    wire.push(at + vec2(2.5, -5.3));
+    ui.painter().line(wire, Stroke::new(1.75, ink));
     if !enabled {
         return None;
     }
@@ -333,7 +341,7 @@ pub fn attachments(
     egui::Popup::menu(&button)
         .id(id)
         .align(egui::RectAlign::TOP_START)
-        .gap(8.)
+        .gap(12.)
         .width(WIDTH + 16.)
         .frame(menu_frame(ui, c))
         .layout(Layout::top_down(Align::Min))

@@ -382,11 +382,15 @@ pub fn backdrop(ui: &Ui, prefs: Appearance) {
     }
     ui.painter().add(mesh);
 }
-pub fn background(ui: &Ui, prefs: Appearance) {
+pub fn background(ctx: &Context, prefs: Appearance) {
     let c = prefs.colors();
-    let r = ui.max_rect().expand(16.);
+    // Paint the timeline and floating composer as a single continuous wallpaper.
+    let r = ctx.available_rect();
+    let painter = ctx.layer_painter(LayerId::background()).with_clip_rect(r);
     if prefs.gradient {
-        gradient(ui.painter(), r, c.wall, c.end)
+        gradient(&painter, r, c.wall, c.end)
+    } else {
+        painter.rect_filled(r, 0, c.wall);
     }
     if !prefs.pattern {
         return;
@@ -404,8 +408,7 @@ pub fn background(ui: &Ui, prefs: Appearance) {
                     35. + 74. * j as f32,
                 );
             let line = |x, y, a, b| {
-                ui.painter()
-                    .line_segment([z + vec2(x, y), z + vec2(a, b)], stroke);
+                painter.line_segment([z + vec2(x, y), z + vec2(a, b)], stroke);
             };
             match (i + j * 2) % 4 {
                 0 => {
@@ -414,7 +417,7 @@ pub fn background(ui: &Ui, prefs: Appearance) {
                     line(-9., 6., 9., 6.)
                 }
                 1 => {
-                    ui.painter().circle_stroke(z, 5., stroke);
+                    painter.circle_stroke(z, 5., stroke);
                 }
                 2 => {
                     line(-5., 0., 5., 0.);

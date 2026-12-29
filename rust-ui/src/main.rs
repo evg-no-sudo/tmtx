@@ -264,22 +264,34 @@ fn date_label(day: &str) -> String {
     };
     format!("{prefix}{}", d.format("%d.%m.%Y"))
 }
+fn composer_action(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    button: &egui::Response,
+    c: appearance::Colors,
+) {
+    let fill = if button.hovered() || button.has_focus() {
+        c.button.lerp_to_gamma(c.accent, 0.30)
+    } else if ui.visuals().dark_mode {
+        c.button.lerp_to_gamma(c.accent, 0.16)
+    } else {
+        c.button
+    };
+    ui.painter()
+        .circle_filled(rect.center(), rect.width() / 2., fill);
+}
+
 fn send_arrow(p: &egui::Painter, center: egui::Pos2, ink: egui::Color32) {
-    let stroke = egui::Stroke::new(2., ink);
-    p.line_segment(
-        [center + egui::vec2(0., 7.), center - egui::vec2(0., 7.)],
-        stroke,
-    );
-    p.line(
-        [
-            egui::vec2(-6., -1.),
-            egui::vec2(0., -7.),
-            egui::vec2(6., -1.),
-        ]
-        .map(|v| center + v)
-        .to_vec(),
-        stroke,
-    );
+    // Two wings leave a narrow cutout down the centre of the paper plane.
+    for sign in [-1., 1.] {
+        p.add(egui::Shape::convex_polygon(
+            [(-10., 9.), (11., 0.), (4., 0.), (-7., 1.3)]
+                .map(|(x, y)| center + egui::vec2(x, y * sign))
+                .to_vec(),
+            ink,
+            egui::Stroke::NONE,
+        ));
+    }
 }
 
 // Paint read marks independently of the bundled font's glyph coverage.
@@ -1724,15 +1736,15 @@ impl Preview {
         }
         let accent = c.accent;
         self.sidebar(ctx);
+        appearance::background(ctx, self.appearance);
         self.check_voice();
         let Some(current) = self.current else {
             // Sync order is not a user selection. Continue recovery without
             // displaying a conversation or creating a hidden composer.
             self.request_visible_history();
             egui::CentralPanel::default()
-                .frame(Frame::new().fill(c.wall).inner_margin(16))
+                .frame(Frame::new().inner_margin(16))
                 .show(ctx, |ui| {
-                    appearance::background(ui, self.appearance);
                     let size = (ui.max_rect().size().min_elem() * 0.19).clamp(72., 112.);
                     let rect = egui::Rect::from_center_size(
                         ui.max_rect().center(),
@@ -1750,7 +1762,14 @@ impl Preview {
             .transition
             .opacity(ctx, self.rooms[current].id.as_ref());
         egui::TopBottomPanel::bottom("composer")
-            .frame(Frame::new().fill(c.base).inner_margin(14))
+            .show_separator_line(false)
+            .default_height(70.)
+            .frame(Frame::new().inner_margin(egui::Margin {
+                left: 14,
+                right: 14,
+                top: 8,
+                bottom: 14,
+            }))
             .show(ctx, |ui| {
                 if self.voice_bar(ui, c) {
                     return;
@@ -1765,48 +1784,43 @@ impl Preview {
                         emoji::label(ui, &quote, 14., accent, emoji::Kind::Preview);
                     });
                 }
-                ui.horizontal(|ui| {
+                ui.scope(|ui| {
                     let room = &mut self.rooms[current];
                     let available = !self.stopping;
                     let draft_id = ui.make_persistent_id(("draft", current, &room.id));
-                    let attachment_button = room
-                        .id
-                        .as_ref()
-                        .filter(|_| {
-                            live && available
-                                && self.key_dialog.is_none()
-                                && !self.recovery_open
-                                && !self.offer_recovery
-                                && self.verification.is_none()
-                        })
-                        .map(|id| {
-                            self.paste.input(ui, id, draft_id, &mut self.notice);
-                            // Reserve the column first so we can centre the button on tall drafts.
-                            (id, ui.allocate_space(egui::Vec2::splat(34.)).1)
-                        });
+                    let attachment_room = room.id.as_ref().filter(|_| {
+                        live && available
+                            && self.key_dialog.is_none()
+                            && !self.recovery_open
+                            && !self.offer_recovery
+                            && self.verification.is_none()
+                    });
+                    if let Some(id) = attachment_room {
+                        self.paste.input(ui, id, draft_id, &mut self.notice);
+                    }
                     if available {
                         formatting::shortcuts(ui, draft_id, &mut room.draft);
                         room.mentions.keys(ui, draft_id);
                     }
-                    let field = emoji::composer(
+                    let emoji::Composer {
+                        field,
+                        clip,
+                        action,
+                    } = emoji::composer(
                         ui,
                         draft_id,
                         &mut room.draft,
                         &room.mentions,
                         c,
                         available,
+                        live,
                     );
-                    if let Some((id, mut rect)) = attachment_button {
-                        rect.set_center(egui::pos2(rect.center().x, ui.min_rect().center().y));
-                        let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(
-                            egui::Layout::centered_and_justified(egui::Direction::TopDown),
-                        ));
-                        if let Some(source) =
-                            message_menu::attachments(&mut slot, draft_id, !self.paste.busy(), c)
-                        {
-                            self.paste.start(ui.ctx(), id.clone(), source);
-                            ui.memory_mut(|m| m.request_focus(draft_id));
-                        }
+                    if let Some(id) = attachment_room
+                        && let Some(source) =
+                            message_menu::attachments(ui, clip, draft_id, !self.paste.busy(), c)
+                    {
+                        self.paste.start(ui.ctx(), id.clone(), source);
+                        field.request_focus();
                     }
                     if ui
                         .memory_mut(|m| m.data.remove_temp::<bool>("focus-draft".into()))
@@ -1855,32 +1869,26 @@ impl Preview {
                             }
                         });
                     }
-                    if let Some((id, _)) = attachment_button
+                    if let Some(id) = attachment_room
                         && room.draft.is_empty()
                         && room.reply.is_none()
                         && !self.paste.busy()
                         && !self.paste.confirming()
                     {
-                        if let Some(draft) = voice::Draft::microphone(ui, id, c) {
+                        if let Some(draft) = voice::Draft::microphone(ui, action, id, c) {
                             self.media.stop_playback();
                             self.voice = Some(draft);
                         }
                         return;
                     }
-                    let (rect, send) =
-                        ui.allocate_exact_size(egui::Vec2::splat(35.), egui::Sense::click());
-                    let center = rect.center();
-                    ui.painter().circle_filled(
-                        center,
-                        if send.hovered() { 17.5 } else { 16.5 },
-                        c.button,
-                    );
+                    let send = ui.interact(action, draft_id.with("send"), egui::Sense::click());
+                    composer_action(ui, action, &send, c);
                     if available {
-                        send_arrow(ui.painter(), center, c.button_text);
+                        send_arrow(ui.painter(), action.center(), c.button_text);
                     } else {
                         egui::Spinner::new()
                             .color(c.button_text)
-                            .paint_at(ui, rect.shrink(7.));
+                            .paint_at(ui, action.shrink(12.));
                     }
                     send.widget_info(|| {
                         egui::WidgetInfo::labeled(
@@ -1926,9 +1934,8 @@ impl Preview {
         let mut reply_to = None;
         let mut reaction = None;
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(c.wall).inner_margin(16))
+            .frame(Frame::new().inner_margin(16))
             .show(ctx, |ui| {
-                appearance::background(ui, self.appearance);
                 let room = &mut self.rooms[current];
                 if let (Some(a), Some(id), Some(session)) = (&room.archive, &room.id, &self.session)
                 {

@@ -86,7 +86,7 @@ On first use, approve the download of Whisper Base (142 MiB) or Small (466 MiB) 
 
 ## Attachments and playback
 
-Click **+** and choose **Photo or video** for PNG, JPEG, MP4, M4V, WebM or MOV, or **File** for any file, including audio. The system file picker uses Zenity, included as a package dependency. You can also drag files into the window.
+Click the paperclip and choose **Photo or video** for PNG, JPEG, MP4, M4V, WebM or MOV, or **File** for any file, including audio. The system file picker uses Zenity, included as a package dependency. You can also drag files into the window.
 
 Opening the menu leaves the clipboard untouched. Choose **Paste from clipboard** or press **Ctrl+V** or **Shift+Insert** in the message field to paste. The clipboard accepts `image/png` and `text/uri-list`. On Wayland this depends on compositor support or XWayland. On GNOME without XWayland, install `wl-clipboard` for images and files.
 
@@ -148,7 +148,7 @@ Starting with 0.1.0-29 the package is `tmtx`. Install it manually once when swit
 
 ## Debian packages for amd64
 
-For Debian 13, choose `tmtx_0.1.0-35-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 35 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
+For Debian 13, choose `tmtx_0.1.0-36-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 36 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
 
 ## Third-party components
 

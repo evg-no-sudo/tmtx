@@ -1,6 +1,6 @@
 # TMTX on Windows x64
 
-This test build shares the Linux 0.1.0-35 client, UI and Matrix SDK. The installer and app do not have Authenticode signatures. Use a disposable account for testing.
+This test build shares the Linux 0.1.0-36 client, UI and Matrix SDK. The installer and app do not have Authenticode signatures. Use a disposable account for testing.
 
 ## Install and run
 
@@ -20,7 +20,7 @@ Use Rust 1.96 with the x86_64-pc-windows-gnu standard library, MinGW-w64 POSIX G
 ```bash
 export CARGO_PROFILE_DEV_DEBUG=0
 bash scripts/rust/build-windows.sh
-bash scripts/rust/package-windows.sh 0.1.0-35 /path/to/runtime
+bash scripts/rust/package-windows.sh 0.1.0-36 /path/to/runtime
 ```
 
 With older MinGW headers missing the thread power throttling definitions, set the following compatibility flags before building.

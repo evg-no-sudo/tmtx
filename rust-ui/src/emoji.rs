@@ -464,7 +464,7 @@ fn draft_editor(
     let mut layout = |ui: &Ui, buf: &dyn egui::TextBuffer, width: f32| {
         let text = buf.as_str();
         let rich = Display::draft(id, text, mentions.tags_for(text), col);
-        let line = Line::build(ui, text, 14., col.ink, width, false, rich.as_ref());
+        let line = Line::build(ui, text, 16., col.ink, width, false, rich.as_ref());
         let galley = line.galley.clone();
         last = Some(line);
         galley
@@ -479,7 +479,11 @@ fn draft_editor(
             egui::Modifiers::SHIFT,
             egui::Key::Enter,
         ))
-        .hint_text(gettext!("Сообщение"))
+        .hint_text(
+            egui::RichText::new(gettext!("Сообщение"))
+                .size(16.)
+                .color(col.dim),
+        )
         .layouter(&mut layout)
         .show(ui);
     if let Some(line) = &last {
@@ -492,6 +496,12 @@ fn draft_editor(
     out.response
 }
 
+pub struct Composer {
+    pub field: Response,
+    pub clip: Rect,
+    pub action: Rect,
+}
+
 pub fn composer(
     ui: &mut Ui,
     id: egui::Id,
@@ -499,7 +509,8 @@ pub fn composer(
     mentions: &crate::mentions::Draft,
     col: super::appearance::Colors,
     enabled: bool,
-) -> Response {
+    live: bool,
+) -> Composer {
     if enabled && ui.memory(|m| m.has_focus(id)) {
         // Clipboard providers may supply CRLF or bare CR. Keep blank lines,
         // indentation and trailing newlines intact for the Matrix body.
@@ -513,29 +524,39 @@ pub fn composer(
             }
         });
     }
-    let width = (ui.available_width() - 35. - 32. - ui.spacing().item_spacing.x * 2.).max(70.);
+    const ACTION: f32 = 48.;
+    const GAP: f32 = 10.;
+    let width = (ui.available_width() - ACTION - GAP).max(130.);
     let height = (ui.ctx().screen_rect().height() * 0.22).clamp(72., 120.);
-    let out = ui
+    let frame = ui
         .allocate_ui_with_layout(
-            vec2(width, ui.available_height()),
+            vec2(width, ACTION),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
                 if !enabled {
                     ui.disable();
                 }
-                let border = if ui.memory(|m| m.has_focus(id)) {
-                    ui.visuals().selection.stroke
-                } else {
-                    ui.visuals().widgets.inactive.bg_stroke
-                };
-                let frame = egui::Frame::new()
-                    .fill(ui.visuals().text_edit_bg_color())
-                    .stroke(border)
-                    .corner_radius(18)
-                    .inner_margin(egui::Margin::symmetric(14, 9))
+                egui::Frame::new()
+                    .fill(if ui.visuals().dark_mode {
+                        col.soft
+                    } else {
+                        col.base
+                    })
+                    .shadow(egui::Shadow {
+                        offset: [0, 2],
+                        blur: 8,
+                        spread: 0,
+                        color: Color32::from_black_alpha(30),
+                    })
+                    .corner_radius(24)
+                    .inner_margin(egui::Margin {
+                        left: if live { 50 } else { 18 },
+                        right: 50,
+                        top: 13,
+                        bottom: 13,
+                    })
                     .show(ui, |ui| {
-                        // The enclosing horizontal row initially reserves just one line.
-                        // Give the scroll area room to grow, then shrink to shorter drafts.
+                        ui.set_min_height(22.);
                         egui::ScrollArea::vertical()
                             .id_salt(id.with("draft-scroll"))
                             .min_scrolled_height(height)
@@ -544,27 +565,55 @@ pub fn composer(
                             .animated(false)
                             .show(ui, |ui| draft_editor(ui, id, draft, mentions, col))
                             .inner
-                    });
-                if enabled
-                    && ui.input(|i| i.pointer.primary_clicked())
-                    && frame.response.contains_pointer()
-                {
-                    frame.inner.request_focus();
-                }
-                frame.inner
+                    })
             },
         )
         .inner;
-    let (r, button) = ui.allocate_exact_size(
-        vec2(32., 34.),
+    let out = frame.inner;
+    let pill = frame.response.rect;
+    if out.has_focus() {
+        ui.painter().rect_stroke(
+            pill,
+            24,
+            egui::Stroke::new(1., col.accent.gamma_multiply(0.35)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    // Place all controls from the measured bottom edge, including the frame
+    // in which wrapping, pasting or deleting text changes the draft height.
+    let y = pill.bottom() - ACTION / 2.;
+    let slot = |x| Rect::from_center_size(egui::pos2(x, y), vec2(40., 40.));
+    let clip = slot(pill.left() + 26.);
+    let r = slot(pill.right() - 26.);
+    let action = Rect::from_center_size(
+        egui::pos2(pill.right() + GAP + ACTION / 2., y),
+        egui::Vec2::splat(ACTION),
+    );
+    if enabled
+        && ui.input(|i| i.pointer.primary_clicked())
+        && frame.response.contains_pointer()
+        && !ui.rect_contains_pointer(r)
+        && !(live && ui.rect_contains_pointer(clip))
+    {
+        out.request_focus();
+    }
+    let button = ui.interact(
+        r,
+        id.with("smile"),
         if enabled {
             Sense::click()
         } else {
             Sense::hover()
         },
     );
+    button.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, gettext!("Эмодзи"))
+    });
     let at = r.center();
-    let ink = if button.hovered() {
+    let ink = if button.hovered()
+        || button.has_focus()
+        || egui::Popup::is_id_open(ui.ctx(), id.with("emojis"))
+    {
         col.accent
     } else {
         col.dim
@@ -589,6 +638,8 @@ pub fn composer(
     if enabled {
         egui::Popup::menu(&button)
             .id(id.with("emojis"))
+            .align(egui::RectAlign::TOP_END)
+            .gap(12.)
             .width(336.)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .layout(egui::Layout::top_down(egui::Align::Min))
@@ -603,7 +654,11 @@ pub fn composer(
                 }
             });
     }
-    out
+    Composer {
+        field: out,
+        clip,
+        action,
+    }
 }
 
 fn picker(ui: &mut Ui, c: super::appearance::Colors) -> Option<usize> {

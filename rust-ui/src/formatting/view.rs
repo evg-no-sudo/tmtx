@@ -37,9 +37,9 @@ impl<'a> Display<'a> {
             reveal: false,
             colors,
         };
-        let normal = TextFormat::simple(FontId::proportional(14.), colors.ink);
-        let mut mention = TextFormat::simple(FontId::proportional(14.), colors.accent);
-        mention.background = colors.soft;
+        let normal = TextFormat::simple(FontId::proportional(16.), colors.ink);
+        let mut mention = TextFormat::simple(FontId::proportional(16.), colors.accent);
+        mention.background = colors.selected;
         let mut start = 0;
         for tag in tags {
             d.push(&text[start..tag.range.start], normal.clone(), None, false);

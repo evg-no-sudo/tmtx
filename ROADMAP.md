@@ -10,6 +10,7 @@
 
 | Release | Result | Scope |
 | --- | --- | --- |
+| [0.1.0-36](docs/qa/QA-0.1.0-36.md) | Floating message field with attachment and emoji controls inside. | Checked multiline paste, button alignment and sending in narrow and wide windows. |
 | [0.1.0-35](docs/qa/QA-0.1.0-35.md) | Stable scrolling as images load and automatic GPU or CPU selection for local transcription. | Checked text position in 35- and 500-message chats, Intel Arc A380 acceleration and CPU fallback on Linux. |
 | [0.1.0-34](docs/qa/QA-0.1.0-34.md) | Display names, scrolling after a reaction and Enter to send attachments. | Tested receipt and reaction menus, draft retention and scroll position in short and long chats. |
 | [0.1.0-33](docs/qa/QA-0.1.0-33.md) | Track update progress and choose when to restart. Saved sessions skip repeated full key recovery. | Checked restart with a signed package and compared key requests on a local Synapse server. |
