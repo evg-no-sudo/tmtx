@@ -345,7 +345,7 @@ impl Preview {
                                     room.avatar_source(),
                                     self.session.as_ref(),
                                 ) {
-                                    avatar(ui, at, &room.title, !room.direct);
+                                    avatar(ui, at, room.chat_title(), !room.direct);
                                 }
                                 let mut rect =
                                     Rect::from_min_max(r.min + vec2(53., 9.), r.max - vec2(5., 6.));
@@ -395,9 +395,9 @@ impl Preview {
                                     ui.add(
                                         egui::Label::new(
                                             RichText::new(if room.pinned.is_some() {
-                                                format!("★ {}", room.title)
+                                                format!("★ {}", room.chat_title())
                                             } else {
-                                                room.title.clone()
+                                                room.chat_title().to_owned()
                                             })
                                             .font(appearance::semibold(14.)),
                                         )
@@ -511,7 +511,7 @@ impl Preview {
                                     }
                                     if ui.button(gettext!("Копировать название")).clicked()
                                     {
-                                        ui.ctx().copy_text(room.title.clone());
+                                        ui.ctx().copy_text(room.chat_title().to_owned());
                                         ui.close();
                                     }
                                 });
@@ -522,7 +522,7 @@ impl Preview {
                                 let mut first = true;
                                 for i in self.chat_order() {
                                     let room = &self.rooms[i];
-                                    if !room.title.to_lowercase().contains(&query) {
+                                    if !room.chat_title().to_lowercase().contains(&query) {
                                         continue;
                                     }
                                     if first {
@@ -530,7 +530,10 @@ impl Preview {
                                         first = false;
                                     }
                                     if ui
-                                        .selectable_label(Some(i) == self.current, &room.title)
+                                        .selectable_label(
+                                            Some(i) == self.current,
+                                            room.chat_title(),
+                                        )
                                         .clicked()
                                     {
                                         self.current = Some(i);

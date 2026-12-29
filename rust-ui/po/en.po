@@ -77,11 +77,11 @@ msgstr "Pin"
 msgid "Не удалось создать сеанс звонка."
 msgstr "Could not create a call session."
 
-msgid "Не удалось запустить браузер через xdg-open."
-msgstr "Could not start the browser via xdg-open."
-
 msgid "Не удалось открыть локальное окно звонка."
 msgstr "Could not open the local call window."
+
+msgid "Не удалось запустить браузер через xdg-open."
+msgstr "Could not start the browser via xdg-open."
 
 msgid "Браузер не открыл окно звонка."
 msgstr "The browser did not open the call window."
@@ -395,9 +395,8 @@ msgstr "Retry"
 msgid "Убрать из очереди"
 msgstr "Remove from queue"
 
-#, python-brace-format
-msgid "TMTX · Непрочитанные уведомления — {0}"
-msgstr "TMTX · Unread notifications · {0}"
+msgid "Новое сообщение"
+msgstr "New message"
 
 msgid "Показать TMTX"
 msgstr "Show TMTX"
@@ -408,8 +407,9 @@ msgstr "Hide to tray"
 msgid "Завершить работу"
 msgstr "Quit"
 
-msgid "Новое сообщение"
-msgstr "New message"
+#, python-brace-format
+msgid "TMTX · Непрочитанные уведомления — {0}"
+msgstr "TMTX · Unread notifications · {0}"
 
 msgid "Уведомления в фоне"
 msgstr "Background notifications"
@@ -1388,8 +1388,26 @@ msgstr "Messages deleted · {0}"
 msgid "Не удалось загрузить очередь отправки."
 msgstr "Cannot load send queue."
 
+msgid "Сеанс закрыт, но не удалось удалить локальные данные."
+msgstr "Signed out, but local data could not be removed."
+
 msgid "Не удалось запустить сетевой модуль."
 msgstr "Network module failed to start."
+
+msgid "Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа."
+msgstr "Sign-in failed. Check the HTTPS address, network and credentials."
+
+msgid "Сервер отклонил вход. Проверьте имя пользователя и пароль."
+msgstr "The server rejected the sign-in. Check your username and password."
+
+msgid "Слишком много попыток входа. Попробуйте позже."
+msgstr "Too many sign-in attempts. Try again later."
+
+msgid "Время ожидания входа истекло. Попробуйте ещё раз."
+msgstr "Sign-in timed out. Try again."
+
+msgid "Не удалось сохранить сеанс на этом устройстве."
+msgstr "Could not save the session on this device."
 
 msgid "Не удалось обновить историю. Повторите попытку."
 msgstr "Could not refresh history. Try again."
@@ -1399,12 +1417,6 @@ msgstr "Cannot save chat settings on the server."
 
 msgid "История недоступна. Повторите попытку."
 msgstr "History unavailable. Try again."
-
-msgid "Сеанс сохранён."
-msgstr "Session saved."
-
-msgid "Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа."
-msgstr "Sign-in failed. Check the HTTPS address, network and credentials."
 
 msgid "Очередь отправки недоступна."
 msgstr "Send queue unavailable."
@@ -1436,8 +1448,8 @@ msgstr "Cannot update send queue."
 msgid "Подготовка индекса"
 msgstr "Preparing index"
 
-msgid "Сеанс закрыт, но не удалось удалить локальные данные."
-msgstr "Signed out, but local data could not be removed."
+msgid "Сеанс сохранён."
+msgstr "Session saved."
 
 msgid "Сеанс завершён."
 msgstr "Signed out."
@@ -1665,6 +1677,9 @@ msgstr "Show"
 msgid "Завершаем сеанс…"
 msgstr "Ending session…"
 
+msgid "Отменяем вход…"
+msgstr "Cancelling sign-in…"
+
 msgid "Нет доступных зашифрованных комнат"
 msgstr "No encrypted rooms available"
 
@@ -1676,6 +1691,10 @@ msgstr "Opening saved session…"
 
 msgid "Подключаемся к Matrix…"
 msgstr "Connecting to Matrix…"
+
+#, python-brace-format
+msgid "Время ожидания · {0}"
+msgstr "Time elapsed · {0}"
 
 msgid "Вход в TMTX"
 msgstr "Sign in to TMTX"

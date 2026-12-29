@@ -26,7 +26,7 @@ msgstr ""
 msgid "Удалить"
 msgstr ""
 
-#: actions.rs create.rs dialogs.rs settings.rs
+#: actions.rs create.rs dialogs.rs settings.rs signin.rs
 msgid "Отмена"
 msgstr ""
 
@@ -98,11 +98,11 @@ msgid "Не удалось создать сеанс звонка."
 msgstr ""
 
 #: calls/bridge.rs
-msgid "Не удалось запустить браузер через xdg-open."
+msgid "Не удалось открыть локальное окно звонка."
 msgstr ""
 
 #: calls/bridge.rs
-msgid "Не удалось открыть локальное окно звонка."
+msgid "Не удалось запустить браузер через xdg-open."
 msgstr ""
 
 #: calls/bridge.rs
@@ -520,25 +520,25 @@ msgstr ""
 msgid "Убрать из очереди"
 msgstr ""
 
-#: desktop.rs
-#, python-brace-format
-msgid "TMTX · Непрочитанные уведомления — {0}"
+#: desktop.rs desktop/win_tray.rs
+msgid "Новое сообщение"
 msgstr ""
 
-#: desktop.rs
+#: desktop.rs desktop/win_tray.rs
 msgid "Показать TMTX"
 msgstr ""
 
-#: desktop.rs
+#: desktop.rs desktop/win_tray.rs
 msgid "Скрыть в трей"
 msgstr ""
 
-#: desktop.rs
+#: desktop.rs desktop/win_tray.rs
 msgid "Завершить работу"
 msgstr ""
 
 #: desktop.rs
-msgid "Новое сообщение"
+#, python-brace-format
+msgid "TMTX · Непрочитанные уведомления — {0}"
 msgstr ""
 
 #: desktop.rs
@@ -1612,11 +1612,11 @@ msgstr ""
 msgid "Прикрепить"
 msgstr ""
 
-#: message_menu.rs paste.rs
+#: message_menu.rs paste.rs windows.rs
 msgid "Фото или видео"
 msgstr ""
 
-#: message_menu.rs network/jobs.rs paste.rs
+#: message_menu.rs network/jobs.rs paste.rs windows.rs
 msgid "Файл"
 msgstr ""
 
@@ -1837,7 +1837,31 @@ msgid "Не удалось загрузить очередь отправки."
 msgstr ""
 
 #: network.rs
+msgid "Сеанс закрыт, но не удалось удалить локальные данные."
+msgstr ""
+
+#: network.rs
 msgid "Не удалось запустить сетевой модуль."
+msgstr ""
+
+#: network.rs
+msgid "Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа."
+msgstr ""
+
+#: network.rs
+msgid "Сервер отклонил вход. Проверьте имя пользователя и пароль."
+msgstr ""
+
+#: network.rs
+msgid "Слишком много попыток входа. Попробуйте позже."
+msgstr ""
+
+#: network.rs
+msgid "Время ожидания входа истекло. Попробуйте ещё раз."
+msgstr ""
+
+#: network.rs
+msgid "Не удалось сохранить сеанс на этом устройстве."
 msgstr ""
 
 #: network.rs
@@ -1850,14 +1874,6 @@ msgstr ""
 
 #: network.rs
 msgid "История недоступна. Повторите попытку."
-msgstr ""
-
-#: network.rs
-msgid "Сеанс сохранён."
-msgstr ""
-
-#: network.rs
-msgid "Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа."
 msgstr ""
 
 #: network.rs
@@ -1901,7 +1917,7 @@ msgid "Подготовка индекса"
 msgstr ""
 
 #: network.rs
-msgid "Сеанс закрыт, но не удалось удалить локальные данные."
+msgid "Сеанс сохранён."
 msgstr ""
 
 #: network.rs
@@ -1983,7 +1999,7 @@ msgstr ""
 msgid "Профиль уже существует. Выберите «Продолжить сохранённый сеанс»."
 msgstr ""
 
-#: profile.rs
+#: profile.rs windows.rs
 msgid "Не удалось открыть сохранённый профиль."
 msgstr ""
 
@@ -2205,6 +2221,10 @@ msgid "Завершаем сеанс…"
 msgstr ""
 
 #: signin.rs
+msgid "Отменяем вход…"
+msgstr ""
+
+#: signin.rs
 msgid "Нет доступных зашифрованных комнат"
 msgstr ""
 
@@ -2218,6 +2238,11 @@ msgstr ""
 
 #: signin.rs
 msgid "Подключаемся к Matrix…"
+msgstr ""
+
+#: signin.rs
+#, python-brace-format
+msgid "Время ожидания · {0}"
 msgstr ""
 
 #: signin.rs

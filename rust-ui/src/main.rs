@@ -170,6 +170,8 @@ struct Room {
     outbox: Vec<Message>,
     upload_progress: BTreeMap<String, u8>,
     reveal_tail: bool,
+    follow_reaction: bool,
+    names_requested: bool,
     jump_unread: history::JumpUnread,
     reacting: bool,
     reply: Option<String>,
@@ -618,6 +620,17 @@ impl Room {
             .map(|p| p.name.as_str())
             .filter(|n| !n.is_empty())
             .unwrap_or(sender)
+    }
+    fn chat_title(&self) -> &str {
+        if let Some(peer) = self.peer.as_deref()
+            && (self.title == peer
+                || self.title.is_empty()
+                || self.id.as_ref().is_some_and(|id| id.as_str() == self.title))
+            && !self.display(peer).is_empty()
+        {
+            return self.display(peer);
+        }
+        &self.title
     }
     // A name followed by a colon is ordinary text unless Matrix reports a mention.
     fn addressed<'a>(&self, msg: &'a Message, body: &'a str) -> (Option<&'a str>, &'a str) {
@@ -1146,6 +1159,13 @@ impl Preview {
             Update::Reaction(id, key, target, emoji, user) => {
                 if let Some(room) = self.by_id(&id) {
                     if room.has_target(&target) {
+                        // A reaction can add a row without changing the last event ID.
+                        if !room.jump_unread.tracking
+                            && room.archive.is_none()
+                            && room.messages.last().is_some_and(|m| m.id == target)
+                        {
+                            room.follow_reaction = true;
+                        }
                         room.reactions.insert(key, (target, emoji, user));
                     }
                 }
@@ -1386,13 +1406,26 @@ impl Preview {
                 }
             }
             Update::End(reason) => {
+                let cancelled = self.session.as_ref().is_some_and(Session::stopping);
+                let before_login = self.me.is_empty() && !self.synced && !self.stopping;
+                let saved = cancelled && !self.temporary && !self.me.is_empty();
                 *self = Self {
                     updater: std::mem::take(&mut self.updater),
                     appearance: self.appearance,
                     config: self.config.take(),
                     status: reason.into(),
                     global: true,
-                    resume_pending: self.resume_pending && !self.stopping,
+                    server: if before_login {
+                        std::mem::take(&mut self.server)
+                    } else {
+                        String::new()
+                    },
+                    user: if before_login {
+                        std::mem::take(&mut self.user)
+                    } else {
+                        String::new()
+                    },
+                    resume_pending: (self.resume_pending || saved) && !self.stopping,
                     temporary: self.temporary && self.me.is_empty(),
                     login_options: self.temporary && self.me.is_empty(),
                     ..Default::default()
@@ -1471,7 +1504,7 @@ impl Preview {
             self.paste.dialog(
                 ctx,
                 room.id.as_ref(),
-                &room.title,
+                room.chat_title(),
                 session,
                 !self.stopping,
                 &mut self.notice,
@@ -1678,7 +1711,10 @@ impl Preview {
             return;
         }
         if live {
-            let waiting = self.stopping || (!self.synced && !self.online) || self.rooms.is_empty();
+            let waiting = self.stopping
+                || self.session.as_ref().is_some_and(Session::stopping)
+                || (!self.synced && !self.online)
+                || self.rooms.is_empty();
             if waiting {
                 self.voice = None;
                 self.media.stop_preview();
@@ -1875,7 +1911,10 @@ impl Preview {
                             self.session.as_ref(),
                             c,
                         );
-                    if available && (send.clicked() || (enter && !picked)) {
+                    if available
+                        && !self.paste.confirming()
+                        && (send.clicked() || (enter && !picked))
+                    {
                         self.send();
                         field.request_focus();
                     }
@@ -1998,7 +2037,7 @@ impl Preview {
                     .avatars
                     .paint(ui, at, room.avatar_source(), self.session.as_ref())
                 {
-                    appearance::avatar(ui, at, &room.title, !room.direct);
+                    appearance::avatar(ui, at, room.chat_title(), !room.direct);
                 }
                 let search = egui::Rect::from_center_size(
                     bar.right_center() - egui::vec2(17., 0.),
@@ -2065,7 +2104,7 @@ impl Preview {
                     ui.spacing_mut().item_spacing.y = 0.;
                     ui.add(
                         egui::Label::new(
-                            RichText::new(&room.title).font(appearance::semibold(16.)),
+                            RichText::new(room.chat_title()).font(appearance::semibold(16.)),
                         )
                         .truncate(),
                     );
@@ -2122,10 +2161,22 @@ impl Preview {
                     }
                 }
                 let reveal = std::mem::take(&mut r.reveal_tail);
+                let follow_reaction = std::mem::take(&mut r.follow_reaction);
                 let focus = r.focus_event.take();
                 let room = &self.rooms[current];
                 ui.add_space(12.);
                 let jump = ui.memory_mut(|m| m.data.remove_temp::<usize>("jump".into()));
+                let reveal = reveal
+                    || (follow_reaction
+                        && jump.is_none()
+                        && focus.is_none()
+                        && room.archive.is_none()
+                        && !room.jump_unread.tracking
+                        && !ui.input(|i| {
+                            i.raw_scroll_delta.y > 0.
+                                || i.smooth_scroll_delta.y > 0.
+                                || i.pointer.is_decidedly_dragging()
+                        }));
                 let mut manual = false;
                 let virtualized = room.archive.is_none()
                     && (room.visible().len() >= 80 || room.download.is_some());
@@ -2152,6 +2203,9 @@ impl Preview {
                 if reveal && virtualized && !room.visible().is_empty() {
                     scroll = scroll.vertical_scroll_offset(rows.y(room.visible().len()));
                 }
+                let missing = |id: &str| id.starts_with('@') && !room.members.contains_key(id);
+                let lookup = !room.names_requested && !room.mentions.loaded && self.online && live;
+                let mut need_names = lookup && room.readers.keys().any(|id| missing(id));
                 let timeline = scroll.show_viewport(ui, |ui, viewport| {
                     ui.set_max_width(message_width);
                     ui.multiply_opacity(fade);
@@ -2244,6 +2298,10 @@ impl Preview {
                                 (Layout::left_to_right(Align::Center), c.received)
                             };
                             let reactions = summaries.remove(msg.id.as_str()).unwrap_or_default();
+                            if lookup && !need_names {
+                                need_names = missing(&msg.sender)
+                                    || reactions.values().flatten().any(|id| missing(id));
+                            }
                             let row = ui.allocate_ui_with_layout(
                                 egui::vec2(ui.available_width(), 0.),
                                 layout,
@@ -2561,7 +2619,7 @@ impl Preview {
                                                     ui.small(gettext!("изменено"));
                                                 }
                                                 let band = if !reactions.is_empty() {
-                                                    chips.show(ui, fill, c)
+                                                    chips.show(ui, fill, c, room)
                                                 } else {
                                                     text_rect
                                                         .filter(|_| msg.media.is_none())
@@ -2709,6 +2767,12 @@ impl Preview {
                 let short = timeline.content_size.y <= timeline.inner_rect.height() + 1.;
                 let capacity = self.rooms.iter().filter(|r| r.loading).count() < 3;
                 let room = &mut self.rooms[current];
+                // A resumed sync may omit membership events. Reuse the @ picker request
+                // once per open room, never on every repaint or for every sender.
+                if need_names && let (Some(session), Some(id)) = (&self.session, &room.id) {
+                    room.names_requested = true;
+                    room.mentions.loaded = session.request(Command::MentionMembers(id.clone()));
+                }
                 room.previous_offset = offset;
                 let below = timeline.content_size.y - timeline.inner_rect.height() - offset;
                 let away = room.archive.is_some() || below > 8.;

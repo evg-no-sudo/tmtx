@@ -157,6 +157,8 @@ async fn widget(
         room.own_user_id(),
         room.client().device_id().ok_or(err)?
     ));
+    let member = permissions.0.clone();
+    let mut delayed = super::leave::DelayedLeave::default();
     let (driver, handle) = WidgetDriver::new(settings);
     let drive = driver.run(room, permissions);
     tokio::pin!(drive);
@@ -177,14 +179,22 @@ async fn widget(
                 bridge::write(&mut socket,json!({"api":"toWidget","action":"im.vector.hangup","widgetId":id,"requestId":bridge::random()?,"data":{}}).to_string()).await?;
             }
             _=&mut drive=>return Err(err),
-            outgoing=handle.recv()=>bridge::write(&mut socket,outgoing.ok_or(err)?).await?,
+            outgoing=handle.recv()=>{
+                let message = outgoing.ok_or(err)?;
+                if let Some(retry) = delayed.retry(&message).filter(|_| !closing) {
+                    if !handle.send(retry) {return Err(err);}
+                } else {
+                    bridge::write(&mut socket, message).await?;
+                }
+            },
             incoming=socket.recv()=>{
                 match incoming{
                     Some(Ok(Message::Text(text)))=>{
-                        let v:Value=serde_json::from_str(text.as_str()).map_err(|_|err)?;
+                        let mut v:Value=serde_json::from_str(text.as_str()).map_err(|_|err)?;
                         if v["widgetId"]!=id {continue;}
                         if v["api"]=="fromWidget" && matches!(v["action"].as_str(),Some("io.element.hangup"|"im.vector.hangup"|"io.element.close"|"close")){return Ok(());}
-                        if !handle.send(text.to_string()){return Err(err);}
+                        let message = delayed.request(&mut v, text.as_str(), &member).unwrap_or_else(||text.to_string());
+                        if !handle.send(message){return Err(err);}
                     }
                     Some(Ok(Message::Ping(_)|Message::Pong(_)))=>continue,
                     _=>return Ok(()),
@@ -223,22 +233,27 @@ mod tests {
     };
 
     // Real SDK session and widget driver, with no external homeserver or media devices.
-    async fn test_room() -> Room {
+    async fn test_room(extra_member: bool) -> Room {
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let api=axum::Router::new().fallback(|uri:axum::http::Uri| async move {
+        let api=axum::Router::new().fallback(move |uri:axum::http::Uri| async move {
             let body=if uri.path().ends_with("/sync"){
-                json!({"next_batch":"next","rooms":{"join":{"!test:example.org":{
-                    "summary":{"m.joined_member_count":2},
+                let mut sync=json!({"next_batch":"next","rooms":{"join":{"!test:example.org":{
                     "state":{"events":[
                         {"type":"m.room.create","sender":"@me:example.org","state_key":"","event_id":"$create","origin_server_ts":123,"content":{"creator":"@me:example.org"}},
                         {"type":"m.room.member","sender":"@me:example.org","state_key":"@me:example.org","event_id":"$member","origin_server_ts":124,"content":{"membership":"join"}},
                         {"type":"m.room.member","sender":"@test:example.org","state_key":"@test:example.org","event_id":"$other","origin_server_ts":125,"content":{"membership":"join"}},
                         {"type":"m.room.encryption","sender":"@me:example.org","state_key":"","event_id":"$enc","origin_server_ts":126,"content":{"algorithm":"m.megolm.v1.aes-sha2"}}
                     ]},"timeline":{"events":[],"limited":false}
-                }}},"account_data":{"events":[{"type":"m.direct","content":{"@test:example.org":["!test:example.org"]}}]}})
+                }}},"account_data":{"events":[{"type":"m.direct","content":{"@test:example.org":["!test:example.org"]}}]}});
+                if extra_member {
+                    sync["rooms"]["join"]["!test:example.org"]["state"]["events"].as_array_mut().unwrap().push(
+                        json!({"type":"m.room.member","sender":"@third:example.org","state_key":"@third:example.org","event_id":"$third","origin_server_ts":127,"content":{"membership":"join"}})
+                    );
+                }
+                sync
             }else{json!({})};
             ([("Content-Type","application/json")],body.to_string())
         });
@@ -266,21 +281,44 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "requires loopback sockets"]
+    async fn direct_calls_require_exact_members_even_without_summary() {
+        let room = test_room(true).await;
+        assert!(crate::calls::peer(&room).await.is_none());
+        let room = test_room(false).await;
+        assert_eq!(room.joined_members_count(), 0);
+        let mut manager = crate::calls::Manager::default();
+        let ring = json!({"sender":"@test:example.org", "event_id":"$ring",
+            "unsigned":{"age":120}, "origin_server_ts":1,
+            "content":{"notification_type":"ring","lifetime":90000}});
+        assert!(matches!(
+            manager
+                .event(&room, "org.matrix.msc4075.rtc.notification", ring)
+                .await,
+            Some(crate::calls::Status::Ring(..))
+        ));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires loopback sockets"]
     async fn local_call_widget_handshake() {
-        let room = timeout(Duration::from_secs(12), test_room()).await.unwrap();
+        let room = timeout(Duration::from_secs(12), test_room(false))
+            .await
+            .unwrap();
         let mut manager = crate::calls::Manager::default();
         let invite = json!({"sender":"@test:example.org","unsigned":{"age":120},"content":{"call_id":"c","party_id":"p","version":"1","lifetime":60000,"offer":{"type":"offer","sdp":"v=0\r\n"}}});
         assert!(matches!(
-            manager.event(&room, "m.call.invite", invite),
+            manager.event(&room, "m.call.invite", invite).await,
             Some(crate::calls::Status::Incoming(_, _, false))
         ));
-        assert!(manager.event(&room,"m.call.hangup",json!({"sender":"@stranger:example.org","content":{"call_id":"c","party_id":"p"}})).is_none());
+        assert!(manager.event(&room,"m.call.hangup",json!({"sender":"@stranger:example.org","content":{"call_id":"c","party_id":"p"}})).await.is_none());
         assert!(matches!(
-            manager.event(
-                &room,
-                "m.call.hangup",
-                json!({"sender":"@test:example.org","content":{"call_id":"c","party_id":"p"}})
-            ),
+            manager
+                .event(
+                    &room,
+                    "m.call.hangup",
+                    json!({"sender":"@test:example.org","content":{"call_id":"c","party_id":"p"}})
+                )
+                .await,
             Some(crate::calls::Status::Done(_))
         ));
         let (tx, rx) = tokio::sync::oneshot::channel();

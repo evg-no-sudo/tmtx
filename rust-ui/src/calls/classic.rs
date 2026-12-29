@@ -57,7 +57,7 @@ impl Invite {
 
 async fn send(room: &Room, ty: &str, body: Value) -> Result<()> {
     let err = gettext!("Не удалось отправить сигнал звонка.");
-    if !room.encryption_state().is_encrypted() || room.joined_members_count() != 2 {
+    if !room.encryption_state().is_encrypted() || super::peer(room).await.is_none() {
         return Err(err);
     }
     timeout(Duration::from_secs(10), async {

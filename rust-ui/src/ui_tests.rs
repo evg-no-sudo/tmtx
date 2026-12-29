@@ -801,7 +801,8 @@ fn attachments_require_explicit_confirmation_and_keep_the_draft() {
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("file.txt");
     std::fs::write(&path, b"test").unwrap();
-    for confirm in [false, true] {
+    for action in ["cancel", "click", "enter"] {
+        let confirm = action != "cancel";
         if confirm {
             s.app.apply(Update::Online(true));
             s.app.apply(Update::Online(false));
@@ -820,10 +821,34 @@ fn attachments_require_explicit_confirmation_and_keep_the_draft() {
         }
         assert!(commands.try_recv().is_err());
         if confirm {
-            s.left("Отправить вложения");
+            if action == "enter" {
+                let key = |pressed, modifiers| Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                };
+                s.frame(vec![
+                    key(true, Modifiers::SHIFT),
+                    key(false, Modifiers::SHIFT),
+                ]);
+                assert!(commands.try_recv().is_err());
+                s.frame(vec![
+                    key(true, Modifiers::NONE),
+                    key(false, Modifiers::NONE),
+                ]);
+                s.frame(vec![
+                    key(true, Modifiers::NONE),
+                    key(false, Modifiers::NONE),
+                ]);
+            } else {
+                s.left("Отправить вложения");
+            }
             assert!(
                 matches!(commands.try_recv(),Ok(Command::Upload(r,files)) if r==id && files[0].name=="file.txt")
             );
+            assert!(commands.try_recv().is_err());
             s.app.apply(Update::FilesQueued(id.clone(), 1));
         } else {
             s.left("Отмена");
@@ -3075,4 +3100,167 @@ fn updater_shows_download_progress_and_offers_restart_even_outside_settings() {
     s.left("Перезапустить TMTX");
     s.left("Перезапустить");
     assert!(s.app.updater.restart_requested());
+}
+
+#[test]
+fn login_cancel_preserves_retry_without_password_or_logout() {
+    for resume in [false, true] {
+        let mut s = Screen::new(720., 480.);
+        let (mut session, mut commands) = Session::fixture();
+        session.started -= std::time::Duration::from_secs(150);
+        s.app = Preview {
+            session: Some(session),
+            resume_pending: resume,
+            user: "tester".into(),
+            server: "https://example.org".into(),
+            ..Default::default()
+        };
+        s.settle();
+        assert!(s.bounds.contains_rect(s.find("Время ожидания · 2:30")));
+        assert!(s.bounds.contains_rect(s.find("Отмена")));
+        if resume {
+            s.frame(vec![Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
+            s.settle();
+        } else {
+            s.left("Отмена");
+        }
+        s.find("Отменяем вход…");
+        assert!(s.app.session.as_ref().unwrap().stopping());
+        assert!(matches!(
+            commands.try_recv(),
+            Err(tokio::sync::mpsc::error::TryRecvError::Disconnected)
+        ));
+        s.app.apply(Update::End(""));
+        s.settle();
+        s.find("Войти");
+        assert!(s.app.password.is_empty());
+        assert_eq!(s.app.user, "tester");
+        assert_eq!(s.app.server, "https://example.org");
+        assert_eq!(s.app.resume_pending, resume);
+    }
+}
+
+#[test]
+fn successful_login_racing_cancel_keeps_resume_available() {
+    let mut s = Screen::new(720., 480.);
+    let (session, _commands) = Session::fixture();
+    s.app = Preview {
+        session: Some(session),
+        ..Default::default()
+    };
+    s.settle();
+    s.left("Отмена");
+    s.app.apply(Update::Identity(
+        "@tester:example.org".into(),
+        "DEVICE".into(),
+    ));
+    s.app.apply(Update::Online(true));
+    s.settle();
+    s.find("Отменяем вход…");
+    s.app.apply(Update::End("Сеанс сохранён."));
+    s.settle();
+    s.find("Продолжить сохранённый сеанс");
+}
+
+#[test]
+fn room_names_in_details_and_chat_survive_partial_sync() {
+    let mut s = Screen::new(1080., 720.);
+    let (session, mut rx) = Session::fixture();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.backup_ready = true;
+    let r = &mut s.app.rooms[0];
+    let id = r.id.clone().unwrap();
+    let user = "@ivan:example.org";
+    let other = "@ira:example.org";
+    r.direct = false;
+    r.messages[0].sender = user.into();
+    r.record_read(user.into(), "$demo1".into());
+    r.reactions.insert(
+        "$react".into(),
+        ("$demo1".into(), "👍".into(), other.into()),
+    );
+    s.settle();
+    assert!(matches!(rx.try_recv(), Ok(Command::MentionMembers(room)) if room == id));
+    s.app.apply(Update::MentionMembers(
+        id,
+        Some(
+            [
+                (user.into(), avatars::Member::new(Some("Иван Петров"), None)),
+                (other.into(), avatars::Member::new(Some("Ирина"), None)),
+            ]
+            .into(),
+        ),
+    ));
+    s.settle();
+    s.find("Иван Петров");
+    s.right("Мне нравится бирюзовый. А тебе?");
+    s.left("Прочтения и реакции");
+    s.find("Ирина");
+    assert!(s.text.iter().filter(|(t, _)| t == "Иван Петров").count() >= 2);
+    assert!(!s.text.iter().any(|(t, _)| t == user || t == other));
+    let r = &mut s.app.rooms[0];
+    r.peer = Some(user.into());
+    r.title = user.into();
+    assert_eq!(r.chat_title(), "Иван Петров");
+    r.title = "Работа".into();
+    assert_eq!(r.chat_title(), "Работа");
+    assert_eq!(r.display("@unknown:example.org"), "@unknown:example.org");
+}
+
+#[test]
+fn reaction_follows_last_row_only_at_bottom() {
+    for count in [35, 500] {
+        let mut s = Screen::new(840., 600.);
+        let r = &mut s.app.rooms[0];
+        let id = r.id.clone().unwrap();
+        let sample = r.messages[0].clone();
+        r.messages = (0..count)
+            .map(|i| Message {
+                id: format!("$row{i}"),
+                body: format!("Текст {i}").into(),
+                ..sample.clone()
+            })
+            .collect();
+        let last = r.messages.last().unwrap().id.clone();
+        let react = |key: &str| {
+            Update::Reaction(
+                id.clone(),
+                format!("$react{key}"),
+                last.clone(),
+                key.into(),
+                "Вы".into(),
+            )
+        };
+        s.settle();
+        let old = s.app.rooms[0].previous_offset;
+        s.app.apply(react("👍"));
+        s.settle();
+        assert!(s.app.rooms[0].previous_offset > old);
+        assert!(s.jump_button().is_none());
+        assert!(s.find("1").bottom() < s.find("Сообщение").top());
+        s.frame(vec![
+            Event::PointerMoved(pos2(635., 280.)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., 320.),
+                modifiers: Modifiers::NONE,
+            },
+        ]);
+        for _ in 0..45 {
+            s.frame(vec![]);
+        }
+        let offset = s.app.rooms[0].previous_offset;
+        assert!(s.jump_button().is_some());
+        s.app.apply(react("🔥"));
+        s.settle();
+        assert!((s.app.rooms[0].previous_offset - offset).abs() < 1.);
+        assert!(s.jump_button().is_some());
+    }
 }

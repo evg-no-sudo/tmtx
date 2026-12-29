@@ -276,7 +276,13 @@ impl<'a> ReactionRow<'a> {
     }
 
     // Wrap whole chips, keeping the timestamp and delivery marks with the last one.
-    pub fn show(self, ui: &mut Ui, fill: Color32, c: crate::appearance::Colors) -> Option<Rect> {
+    pub fn show(
+        self,
+        ui: &mut Ui,
+        fill: Color32,
+        c: crate::appearance::Colors,
+        room: &crate::Room,
+    ) -> Option<Rect> {
         let width = ui.available_width();
         let len = self.chips.len();
         let layout = egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true);
@@ -321,7 +327,13 @@ impl<'a> ReactionRow<'a> {
                     rect.right_center() - vec2(chip.count.size().x + 9., chip.count.size().y / 2.);
                 ui.painter().galley(at, chip.count, c.ink);
                 response.on_hover_ui(|ui| {
-                    ui.label(chip.users.iter().copied().collect::<Vec<_>>().join("\n"));
+                    ui.label(
+                        chip.users
+                            .iter()
+                            .map(|id| room.display(id))
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    );
                 });
             }
             band

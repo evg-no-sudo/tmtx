@@ -92,6 +92,8 @@ Opening the menu leaves the clipboard untouched. Choose **Paste from clipboard**
 
 Review the room, file list and previews before confirming. **Esc** cancels. Select up to eight nonempty regular files totalling 24 MiB. Server limits may be lower. Directories and symlinks are rejected. PNG and JPEG images can contain up to 24 million pixels and measure up to 16,384 pixels per side. Photos retain metadata, including possible location information. Screenshots are encoded as PNG. Files are separate encrypted events. Draft text and replies stay in the composer. After a partial failure, check which files remain before retrying.
 
+In the attachment preview, press **Enter** to send the files or **Esc** to cancel. Your draft stays in the composer.
+
 TMTX checks file extensions and headers for audio and video. Recognized media use `m.audio` or `m.video`. Other files use `m.file`. Click play or the video to download it fully and play inline. Click again to pause, drag the slider to seek, use the speaker to mute and the down arrow to save. Switching chats, hiding the window in the tray or starting another recording stops playback.
 
 Debian 10 and 11 use system `libmpv.so.1`. Other builds use `libmpv.so.2`. Mint and Debian 12–13 packages depend on `libmpv2`, Arch and CachyOS on `mpv`. Decrypted data reaches the player through an anonymous in-memory file descriptor. If a codec is unavailable, save the original for an external player.
@@ -146,7 +148,7 @@ Starting with 0.1.0-29 the package is `tmtx`. Install it manually once when swit
 
 ## Debian packages for amd64
 
-For Debian 13, choose `tmtx_0.1.0-33-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 33 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
+For Debian 13, choose `tmtx_0.1.0-34-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 33 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
 
 ## Third-party components
 

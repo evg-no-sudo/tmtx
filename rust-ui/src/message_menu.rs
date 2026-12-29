@@ -249,13 +249,13 @@ impl Menu<'_> {
         for (key, who) in people.skip(page * PAGE).take(PAGE) {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(26., 32.), Sense::hover());
-                let mut text = who.to_owned();
+                let mut text = self.room.display(who).to_owned();
                 if let Some(key) = key {
                     if let Some(i) = reaction_index(key) {
                         actions::reaction_icon(ui.ctx(), i)
                             .paint_at(ui, Rect::from_center_size(r.center(), vec2(21., 21.)));
                     } else {
-                        text = format!("{key}   {who}");
+                        text = format!("{key}   {text}");
                     }
                 } else {
                     draw(ui, r.center(), Glyph::Read, c.accent);

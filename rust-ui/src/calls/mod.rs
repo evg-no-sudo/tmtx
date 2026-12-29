@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod bridge;
 mod classic;
+mod leave;
 mod rtc;
 mod ui;
 use crate::network::Id;
@@ -48,8 +49,10 @@ pub struct Manager {
     active: Option<Active>,
 }
 
-fn peer(room: &Room) -> Option<String> {
-    if room.joined_members_count() != 2 {
+async fn peer(room: &Room) -> Option<String> {
+    // Full /sync responses can omit the member count. Never infer a DM
+    // from m.direct alone: check the joined members in the local SDK store.
+    if !matches!(room.joined_members_count(), 0 | 2) {
         return None;
     }
     let targets = room.direct_targets();
@@ -58,7 +61,14 @@ fn peer(room: &Room) -> Option<String> {
         .filter_map(|u| u.as_user_id())
         .filter(|u| *u != room.own_user_id());
     let other = peers.next()?;
-    peers.next().is_none().then(|| other.to_string())
+    if peers.next().is_some() {
+        return None;
+    }
+    let joined = room.joined_user_ids().await.ok()?;
+    (joined.len() == 2
+        && joined.iter().any(|u| u == room.own_user_id())
+        && joined.iter().any(|u| u == other))
+    .then(|| other.to_string())
 }
 
 impl Manager {
@@ -72,9 +82,9 @@ impl Manager {
         None
     }
 
-    pub fn event(&mut self, room: &Room, ty: &str, event: Value) -> Option<Status> {
+    pub async fn event(&mut self, room: &Room, ty: &str, event: Value) -> Option<Status> {
         let id = room.room_id();
-        let other = peer(room)?;
+        let other = peer(room).await?;
         let c = &event["content"];
         if event["sender"] == room.own_user_id().as_str() {
             if self
@@ -152,7 +162,7 @@ impl Manager {
         None
     }
 
-    pub fn command(&mut self, client: &Client, action: Action) -> Option<Status> {
+    pub async fn command(&mut self, client: &Client, action: Action) -> Option<Status> {
         if let Some(a) = &mut self.active {
             if matches!(action, Action::End) {
                 if a.signals.take().is_none() {
@@ -207,7 +217,7 @@ impl Manager {
                 Box::pin(rtc::run(room, options, rx))
             }
             Action::Classic(_, _) | Action::Answer(..) | Action::Reject(..) => {
-                let Some(other) = peer(&room) else {
+                let Some(other) = peer(&room).await else {
                     return invalid;
                 };
                 let (video, call_id, invite) = match action {

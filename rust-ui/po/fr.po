@@ -77,11 +77,11 @@ msgstr "Épingler"
 msgid "Не удалось создать сеанс звонка."
 msgstr "Impossible de créer une session d’appel."
 
-msgid "Не удалось запустить браузер через xdg-open."
-msgstr "Impossible de lancer le navigateur via xdg-open."
-
 msgid "Не удалось открыть локальное окно звонка."
 msgstr "Impossible d’ouvrir la fenêtre d’appel locale."
+
+msgid "Не удалось запустить браузер через xdg-open."
+msgstr "Impossible de lancer le navigateur via xdg-open."
 
 msgid "Браузер не открыл окно звонка."
 msgstr "Le navigateur n’a pas ouvert la fenêtre d’appel."
@@ -395,9 +395,8 @@ msgstr "Réessayer"
 msgid "Убрать из очереди"
 msgstr "Retirer de la file"
 
-#, python-brace-format
-msgid "TMTX · Непрочитанные уведомления — {0}"
-msgstr "TMTX · Notifications non lues · {0}"
+msgid "Новое сообщение"
+msgstr "Nouveau message"
 
 msgid "Показать TMTX"
 msgstr "Afficher TMTX"
@@ -408,8 +407,9 @@ msgstr "Réduire dans la zone de notification"
 msgid "Завершить работу"
 msgstr "Quitter"
 
-msgid "Новое сообщение"
-msgstr "Nouveau message"
+#, python-brace-format
+msgid "TMTX · Непрочитанные уведомления — {0}"
+msgstr "TMTX · Notifications non lues · {0}"
 
 msgid "Уведомления в фоне"
 msgstr "Notifications en arrière-plan"
@@ -1388,8 +1388,26 @@ msgstr "Messages supprimés · {0}"
 msgid "Не удалось загрузить очередь отправки."
 msgstr "Chargement de la file d’envoi impossible."
 
+msgid "Сеанс закрыт, но не удалось удалить локальные данные."
+msgstr "Session fermée, mais suppression des données locales impossible."
+
 msgid "Не удалось запустить сетевой модуль."
 msgstr "Démarrage du module réseau impossible."
+
+msgid "Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа."
+msgstr "Connexion impossible. Vérifiez l’adresse HTTPS, le réseau et vos identifiants."
+
+msgid "Сервер отклонил вход. Проверьте имя пользователя и пароль."
+msgstr "Le serveur a refusé la connexion. Vérifiez votre nom d’utilisateur et votre mot de passe."
+
+msgid "Слишком много попыток входа. Попробуйте позже."
+msgstr "Trop de tentatives de connexion. Réessayez plus tard."
+
+msgid "Время ожидания входа истекло. Попробуйте ещё раз."
+msgstr "Le délai de connexion a expiré. Réessayez."
+
+msgid "Не удалось сохранить сеанс на этом устройстве."
+msgstr "Impossible d’enregistrer la session sur cet appareil."
 
 msgid "Не удалось обновить историю. Повторите попытку."
 msgstr "Échec de mise à jour de l’historique. Réessayez."
@@ -1399,12 +1417,6 @@ msgstr "Enregistrement des paramètres sur le serveur impossible."
 
 msgid "История недоступна. Повторите попытку."
 msgstr "Historique indisponible. Réessayez."
-
-msgid "Сеанс сохранён."
-msgstr "Session enregistrée."
-
-msgid "Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа."
-msgstr "Connexion impossible. Vérifiez l’adresse HTTPS, le réseau et vos identifiants."
 
 msgid "Очередь отправки недоступна."
 msgstr "File d’envoi indisponible."
@@ -1436,8 +1448,8 @@ msgstr "Mise à jour de la file d’envoi impossible."
 msgid "Подготовка индекса"
 msgstr "Préparation de l’index"
 
-msgid "Сеанс закрыт, но не удалось удалить локальные данные."
-msgstr "Session fermée, mais suppression des données locales impossible."
+msgid "Сеанс сохранён."
+msgstr "Session enregistrée."
 
 msgid "Сеанс завершён."
 msgstr "Session fermée."
@@ -1665,6 +1677,9 @@ msgstr "Afficher"
 msgid "Завершаем сеанс…"
 msgstr "Fermeture de la session…"
 
+msgid "Отменяем вход…"
+msgstr "Annulation de la connexion…"
+
 msgid "Нет доступных зашифрованных комнат"
 msgstr "Aucun salon chiffré disponible"
 
@@ -1676,6 +1691,10 @@ msgstr "Ouverture de la session enregistrée…"
 
 msgid "Подключаемся к Matrix…"
 msgstr "Connexion à Matrix…"
+
+#, python-brace-format
+msgid "Время ожидания · {0}"
+msgstr "Temps écoulé · {0}"
 
 msgid "Вход в TMTX"
 msgstr "Connexion à TMTX"

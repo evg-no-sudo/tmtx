@@ -202,12 +202,18 @@ impl ksni::Tray for Tray {
     }
 }
 pub fn alert() {
+    background_alert(false);
+}
+pub fn call_alert() {
+    background_alert(true);
+}
+fn background_alert(_call: bool) {
     let context = CONTEXT.lock().unwrap().clone();
     if NOTIFY.load(SeqCst)
         && (HIDDEN.load(SeqCst) || context.is_some_and(|c| !c.input(|i| i.focused)))
     {
         #[cfg(windows)]
-        win_tray::alert();
+        win_tray::alert(_call);
         #[cfg(unix)]
         if let Some(tx) = ALERTS.get() {
             let _ = tx.try_send(());

@@ -77,11 +77,11 @@ msgstr "Anheften"
 msgid "Не удалось создать сеанс звонка."
 msgstr "Anrufsitzung konnte nicht erstellt werden."
 
-msgid "Не удалось запустить браузер через xdg-open."
-msgstr "Browserstart mit xdg-open fehlgeschlagen."
-
 msgid "Не удалось открыть локальное окно звонка."
 msgstr "Lokales Anruffenster konnte nicht geöffnet werden."
+
+msgid "Не удалось запустить браузер через xdg-open."
+msgstr "Browserstart mit xdg-open fehlgeschlagen."
 
 msgid "Браузер не открыл окно звонка."
 msgstr "Der Browser hat das Anruffenster nicht geöffnet."
@@ -395,9 +395,8 @@ msgstr "Erneut versuchen"
 msgid "Убрать из очереди"
 msgstr "Aus Warteschlange entfernen"
 
-#, python-brace-format
-msgid "TMTX · Непрочитанные уведомления — {0}"
-msgstr "TMTX · Ungelesene Benachrichtigungen · {0}"
+msgid "Новое сообщение"
+msgstr "Neue Nachricht"
 
 msgid "Показать TMTX"
 msgstr "TMTX anzeigen"
@@ -408,8 +407,9 @@ msgstr "In den Infobereich"
 msgid "Завершить работу"
 msgstr "Beenden"
 
-msgid "Новое сообщение"
-msgstr "Neue Nachricht"
+#, python-brace-format
+msgid "TMTX · Непрочитанные уведомления — {0}"
+msgstr "TMTX · Ungelesene Benachrichtigungen · {0}"
 
 msgid "Уведомления в фоне"
 msgstr "Hintergrundbenachrichtigungen"
@@ -1388,8 +1388,26 @@ msgstr "Gelöscht · {0}"
 msgid "Не удалось загрузить очередь отправки."
 msgstr "Sendewarteschlange konnte nicht geladen werden."
 
+msgid "Сеанс закрыт, но не удалось удалить локальные данные."
+msgstr "Abgemeldet, aber lokale Daten konnten nicht gelöscht werden."
+
 msgid "Не удалось запустить сетевой модуль."
 msgstr "Netzwerkmodul konnte nicht starten."
+
+msgid "Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа."
+msgstr "Anmeldung fehlgeschlagen. HTTPS-Adresse, Netzwerk und Zugangsdaten prüfen."
+
+msgid "Сервер отклонил вход. Проверьте имя пользователя и пароль."
+msgstr "Der Server hat die Anmeldung abgelehnt. Prüfe deinen Benutzernamen und dein Passwort."
+
+msgid "Слишком много попыток входа. Попробуйте позже."
+msgstr "Zu viele Anmeldeversuche. Versuche es später erneut."
+
+msgid "Время ожидания входа истекло. Попробуйте ещё раз."
+msgstr "Zeitüberschreitung bei der Anmeldung. Versuche es erneut."
+
+msgid "Не удалось сохранить сеанс на этом устройстве."
+msgstr "Die Sitzung konnte auf diesem Gerät nicht gespeichert werden."
 
 msgid "Не удалось обновить историю. Повторите попытку."
 msgstr "Verlauf nicht aktualisiert. Erneut versuchen."
@@ -1399,12 +1417,6 @@ msgstr "Chat-Einstellungen nicht auf dem Server gespeichert."
 
 msgid "История недоступна. Повторите попытку."
 msgstr "Verlauf nicht verfügbar. Erneut versuchen."
-
-msgid "Сеанс сохранён."
-msgstr "Sitzung gespeichert."
-
-msgid "Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа."
-msgstr "Anmeldung fehlgeschlagen. HTTPS-Adresse, Netzwerk und Zugangsdaten prüfen."
 
 msgid "Очередь отправки недоступна."
 msgstr "Sendewarteschlange nicht verfügbar."
@@ -1436,8 +1448,8 @@ msgstr "Sendewarteschlange nicht aktualisiert."
 msgid "Подготовка индекса"
 msgstr "Index wird vorbereitet"
 
-msgid "Сеанс закрыт, но не удалось удалить локальные данные."
-msgstr "Abgemeldet, aber lokale Daten konnten nicht gelöscht werden."
+msgid "Сеанс сохранён."
+msgstr "Sitzung gespeichert."
 
 msgid "Сеанс завершён."
 msgstr "Abgemeldet."
@@ -1665,6 +1677,9 @@ msgstr "Anzeigen"
 msgid "Завершаем сеанс…"
 msgstr "Sitzung wird beendet…"
 
+msgid "Отменяем вход…"
+msgstr "Anmeldung wird abgebrochen…"
+
 msgid "Нет доступных зашифрованных комнат"
 msgstr "Keine verschlüsselten Räume verfügbar"
 
@@ -1676,6 +1691,10 @@ msgstr "Gespeicherte Sitzung wird geöffnet…"
 
 msgid "Подключаемся к Matrix…"
 msgstr "Verbindung mit Matrix…"
+
+#, python-brace-format
+msgid "Время ожидания · {0}"
+msgstr "Wartezeit · {0}"
 
 msgid "Вход в TMTX"
 msgstr "Bei TMTX anmelden"

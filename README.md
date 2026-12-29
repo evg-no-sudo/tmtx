@@ -6,11 +6,11 @@
 
 <h1 align="center">TMTX</h1>
 
-<p align="center"><strong>A Matrix desktop client for Linux</strong><br>
+<p align="center"><strong>A Matrix desktop client for Linux and Windows</strong><br>
 Encrypted chats, local search and a message queue that keeps working offline.</p>
 
 <p align="center">
-  <a href="#download"><strong>Download 0.1.0-33</strong></a> ·
+  <a href="#download"><strong>Download 0.1.0-34</strong></a> ·
   <a href="INSTALL.md">Installation</a> ·
   <a href="rust-ui/README.md">User guide</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
@@ -30,15 +30,18 @@ TMTX follows your system language. Choose English, Russian, German, Spanish or F
 
 **TMTX is in public beta.** On 0.1.0-29 or later, use **Settings → Updates** to keep your profile. On 0.1.0-28 or earlier, [install manually](INSTALL.md) and sign in again. Have a trusted device or recovery key ready.
 
-| Linux x86_64 | Package 0.1.0-33 |
+| Platform | Package 0.1.0-34 |
 | --- | --- |
+| Windows 10 and 11 x64 · testing | [Installer][setup] · [Portable ZIP][zip] |
 | Linux Mint 22.x, including 22.3 | [DEB · Ubuntu 24.04][mint22] |
 | Linux Mint 27 | [DEB · Ubuntu 26.04][mint27] |
 | Debian 12 and 13 | [Debian 12][deb12] · [Debian 13][deb13] |
 | Arch Linux and CachyOS | [pkg.tar.zst][arch] |
 | Debian 10 and 11 · compatibility testing | [Debian 10][deb10] · [Debian 11][deb11] |
 
-[Verify and install](INSTALL.md) · [Release notes and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-33) · [Test report](docs/qa/QA-0.1.0-33.md)
+[Windows guide](docs/windows.md) · The installer has a detached GPG signature and no Authenticode signature. Use a test account.
+
+[Verify and install](INSTALL.md) · [Release notes and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-34) · [Test report](docs/qa/QA-0.1.0-34.md)
 
 ## Get started
 
@@ -67,10 +70,12 @@ TMTX follows your system language. Choose English, Russian, German, Spanish or F
 - [User guide](rust-ui/README.md) · [Roadmap and known issues](ROADMAP.md) · [Building and contributing](CONTRIBUTING.md)
 - TMTX uses eframe and the Matrix Rust SDK. [GPL-3.0-or-later](rust-ui/LICENSE) · [Third-party components](rust-ui/README.md#third-party-components)
 
-[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-33/tmtx_0.1.0-33-ubuntu24.04_amd64.deb
-[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-33/tmtx_0.1.0-33-ubuntu26.04_amd64.deb
-[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-33/tmtx_0.1.0-33-debian12_amd64.deb
-[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-33/tmtx_0.1.0-33-debian13_amd64.deb
-[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-33/tmtx_0.1.0-33-debian10_amd64.deb
-[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-33/tmtx_0.1.0-33-debian11_amd64.deb
-[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-33/tmtx-0.1.0-33-x86_64.pkg.tar.zst
+[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx_0.1.0-34-ubuntu24.04_amd64.deb
+[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx_0.1.0-34-ubuntu26.04_amd64.deb
+[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx_0.1.0-34-debian12_amd64.deb
+[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx_0.1.0-34-debian13_amd64.deb
+[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx_0.1.0-34-debian10_amd64.deb
+[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx_0.1.0-34-debian11_amd64.deb
+[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx-0.1.0-34-x86_64.pkg.tar.zst
+[setup]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx-0.1.0-34-windows-x64.exe
+[zip]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-34/tmtx-0.1.0-34-windows-x64.zip

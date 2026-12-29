@@ -3,6 +3,7 @@ mod backfill;
 pub mod create;
 mod jobs;
 mod outbox;
+mod unread;
 use crate::formatting::Body;
 use crate::profile::{Mode, Profile};
 use crate::retry::Queue;
@@ -222,6 +223,7 @@ pub enum Update {
 }
 
 pub struct Session {
+    pub started: std::time::Instant,
     pub avatars: channel::Sender<crate::avatars::Source>,
     interrupt: Option<tokio::sync::oneshot::Sender<()>>,
     logging_out: std::cell::Cell<bool>,
@@ -237,6 +239,7 @@ impl Session {
         let (_, events) = mpsc::channel();
         (
             Self {
+                started: std::time::Instant::now(),
                 avatars: channel::channel(1).0,
                 tx: Some(tx),
                 events,
@@ -267,11 +270,11 @@ impl Session {
                 Ok(rt) => {
                     // Background SDK tasks can retain SQLite handles even after
                     // dropping Client. Keep the profile lock until they have stopped.
-                    let mut logout_profile = None;
-                    let result =
-                        rt.block_on(run(login, rx, photos, stop, &post, &mut logout_profile));
+                    let mut store = SessionStore::default();
+                    let result = rt.block_on(run(login, rx, photos, stop, &post, &mut store));
                     rt.shutdown_timeout(Duration::from_secs(2));
-                    if logout_profile.is_some_and(|p| p.clear().is_none()) {
+                    if store.logout_confirmed && store.profile.is_some_and(|p| p.clear().is_none())
+                    {
                         gettext!("Сеанс закрыт, но не удалось удалить локальные данные.")
                     } else {
                         result
@@ -282,6 +285,7 @@ impl Session {
             post(Update::End(status));
         });
         Self {
+            started: std::time::Instant::now(),
             avatars,
             tx: Some(tx),
             events,
@@ -308,6 +312,9 @@ impl Session {
     pub fn finished(&self) -> bool {
         self.task.as_ref().is_none_or(|task| task.is_finished())
     }
+    pub fn stopping(&self) -> bool {
+        self.tx.is_none()
+    }
     pub fn stop(&mut self) {
         if !self.logging_out.get()
             && let Some(stop) = self.interrupt.take()
@@ -327,7 +334,42 @@ impl Drop for Session {
     }
 }
 
-async fn connect(login: Login, profile: &mut Option<Profile>) -> Option<Client> {
+fn login_failed() -> &'static str {
+    gettext!("Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа.")
+}
+
+fn login_error(kind: Option<&matrix_sdk::ruma::api::error::ErrorKind>) -> &'static str {
+    use matrix_sdk::ruma::api::error::ErrorKind;
+    match kind {
+        Some(ErrorKind::Forbidden) => {
+            gettext!("Сервер отклонил вход. Проверьте имя пользователя и пароль.")
+        }
+        Some(ErrorKind::LimitExceeded(_)) => {
+            gettext!("Слишком много попыток входа. Попробуйте позже.")
+        }
+        _ => login_failed(),
+    }
+}
+
+// Password login can include a server-directed Retry-After inside the SDK.
+// Keep the shorter deadline when reopening an existing local session.
+fn login_timeout(mode: Mode) -> Duration {
+    Duration::from_secs(if mode == Mode::Resume { 60 } else { 300 })
+}
+
+async fn wait_for_login<T>(
+    attempt: impl std::future::Future<Output = Result<T, &'static str>>,
+    stop: &mut tokio::sync::oneshot::Receiver<()>,
+    limit: Duration,
+) -> Result<T, &'static str> {
+    tokio::select! {
+        biased;
+        _ = stop => Err(""),
+        result = timeout(limit, attempt) => result.unwrap_or_else(|_| Err(gettext!("Время ожидания входа истекло. Попробуйте ещё раз."))),
+    }
+}
+
+async fn connect(login: Login, profile: &mut Option<Profile>) -> Result<Client, &'static str> {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -336,7 +378,7 @@ async fn connect(login: Login, profile: &mut Option<Profile>) -> Option<Client> 
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .ok()?;
+        .map_err(|_| login_failed())?;
     connect_using(login, profile, http).await
 }
 
@@ -344,14 +386,15 @@ async fn connect_using(
     login: Login,
     profile: &mut Option<Profile>,
     http: reqwest::Client,
-) -> Option<Client> {
+) -> Result<Client, &'static str> {
     let saved = profile.as_mut().and_then(|p| p.saved.take());
     let url = server(
         saved
             .as_ref()
             .map(|s| s.0.as_str())
             .unwrap_or(&login.server),
-    )?;
+    )
+    .ok_or_else(login_failed)?;
     let builder = Client::builder()
         .homeserver_url(&url)
         .http_client(http)
@@ -367,7 +410,7 @@ async fn connect_using(
     } else {
         builder
     };
-    let client = builder.build().await.ok()?;
+    let client = builder.build().await.map_err(|_| login_failed())?;
     let policy = matrix_sdk::media::MediaRetentionPolicy::new()
         .with_max_cache_size(Some(128 * 1024 * 1024))
         .with_max_file_size(Some(25 * 1024 * 1024));
@@ -375,15 +418,15 @@ async fn connect_using(
         .media()
         .set_media_retention_policy(policy)
         .await
-        .ok()?;
-    client.media().clean().await.ok()?;
+        .map_err(|_| login_failed())?;
+    client.media().clean().await.map_err(|_| login_failed())?;
     if let Some((_, session)) = saved {
         client
             .matrix_auth()
             .restore_session(session, Default::default())
             .await
-            .ok()?;
-        return Some(client);
+            .map_err(|_| login_failed())?;
+        return Ok(client);
     }
     client
         .matrix_auth()
@@ -391,14 +434,19 @@ async fn connect_using(
         .initial_device_display_name("TMTX")
         .send()
         .await
-        .ok()?;
+        .map_err(|err| login_error(err.client_api_error_kind()))?;
     if let Some(p) = profile {
-        if p.store(&url, &client.matrix_auth().session()?).is_none() {
+        if p.store(
+            &url,
+            &client.matrix_auth().session().ok_or_else(login_failed)?,
+        )
+        .is_none()
+        {
             let _ = client.logout().await;
-            return None;
+            return Err(gettext!("Не удалось сохранить сеанс на этом устройстве."));
         }
     }
-    Some(client)
+    Ok(client)
 }
 
 // A verified peer can upload keys after the initial per-room download.
@@ -967,15 +1015,53 @@ async fn interruptible<T>(
     }
 }
 
+// Even an unsuccessful login can leave SQLite handles open until runtime
+// shutdown. On Windows those handles prevent cleanup of a new, unsaved store.
+#[derive(Default)]
+struct SessionStore {
+    profile: Option<Profile>,
+    logout_confirmed: bool,
+}
+
+// Prefer server-relative age: the local wall clock can be hours off on
+// dual-boot machines or VMs. Older homeservers may omit unsigned.age.
+fn arrived_in_session(
+    age_ms: Option<i64>,
+    elapsed: Duration,
+    origin_ms: u64,
+    start_ms: u64,
+) -> bool {
+    match age_ms {
+        Some(age) => age.max(0) as u128 <= elapsed.as_millis(),
+        None => origin_ms >= start_ms,
+    }
+}
+
+#[test]
+fn notification_age_handles_clock_skew_and_history() {
+    let elapsed = Duration::from_secs(30);
+    assert!(arrived_in_session(Some(201), elapsed, 1_000, 39_601_000));
+    assert!(!arrived_in_session(
+        Some(40_000),
+        elapsed,
+        39_601_000,
+        1_000
+    ));
+    assert!(arrived_in_session(Some(-50), elapsed, 0, 100));
+    assert!(!arrived_in_session(None, elapsed, 99, 100));
+    assert!(arrived_in_session(None, elapsed, 100, 100));
+}
+
 async fn run(
     login: Login,
     mut rx: channel::Receiver<Command>,
     photos: channel::Receiver<crate::avatars::Source>,
     mut stop: tokio::sync::oneshot::Receiver<()>,
     post: &impl Fn(Update),
-    logout_profile: &mut Option<Profile>,
+    store: &mut SessionStore,
 ) -> &'static str {
-    let mut profile = if login.mode == Mode::Temporary {
+    let profile = &mut store.profile;
+    *profile = if login.mode == Mode::Temporary {
         None
     } else {
         let p = match Profile::open(login.mode, || {
@@ -990,13 +1076,18 @@ async fn run(
         Some(p)
     };
     let resuming = login.mode == Mode::Resume;
-    let connected = tokio::select! {
-        _=&mut stop, if resuming=>return gettext!("Сеанс сохранён."),
-        result=timeout(Duration::from_secs(60),connect(login,&mut profile))=>result,
+    let limit = login_timeout(login.mode);
+    let client = match wait_for_login(connect(login, profile), &mut stop, limit).await {
+        Ok(client) => client,
+        Err(reason) => return reason,
     };
-    let Ok(Some(client)) = connected else {
-        return gettext!("Не удалось войти. Проверьте адрес HTTPS, сеть и данные входа.");
-    };
+    // Report committed credentials before the next await, even if Cancel
+    // arrives at the same time as a successful response.
+    let me = client.user_id().unwrap().to_string();
+    post(Update::Identity(
+        me.clone(),
+        client.device_id().unwrap().to_string(),
+    ));
     // Drop in-flight sync, pagination and backfill before waiting for backup.
     // A close must not queue behind a slow network call. Keep explicit logout distinct.
     let drive = async {
@@ -1014,11 +1105,6 @@ async fn run(
             index.observe(&u);
             post(u);
         };
-        let me = client.user_id().unwrap().to_string();
-        post(Update::Identity(
-            me.clone(),
-            client.device_id().unwrap().to_string(),
-        ));
         // The UI starts empty even when the SDK has a persisted sync cursor.
         // Request a snapshot once so quiet rooms and recent messages reappear.
         let mut settings = SyncSettings::default()
@@ -1059,6 +1145,7 @@ async fn run(
             let (verification_tx, requests) = verification::listen(&client);
             let verification = verification::serve(&client, requests, post);
             tokio::pin!(verification);
+            let session_start = std::time::Instant::now();
             let started = chrono::Utc::now().timestamp_millis().max(0) as u64;
             let mut snapshot = true;
             let mut auto = index.enabled().await;
@@ -1073,6 +1160,7 @@ async fn run(
             };
             let mut scan = None;
             let mut calls = crate::calls::Manager::default();
+            let mut badges = std::collections::HashMap::<Id, unread::Unread>::new();
             let mut changes = futures_util::stream::FuturesUnordered::new();
             let mut receipts = futures_util::stream::FuturesUnordered::new();
             let mut unlocking = None;
@@ -1199,7 +1287,7 @@ async fn run(
                                     }
                                 }
                                 Some(Command::Call(action))=>{
-                                    if let Some(status)=calls.command(&client,action){post(Update::Call(status));}
+                                    if let Some(status)=calls.command(&client,action).await{post(Update::Call(status));}
                                     continue;
                                 }
                                 Some(Command::MentionMembers(id)) => {
@@ -1336,6 +1424,7 @@ async fn run(
                 delay = 0;
                 settings = SyncSettings::default().token(batch.next_batch);
                 for id in batch.rooms.left.into_keys() {
+                    badges.remove(&id);
                     queue.borrow_mut().forget(&id, None);
                     if let Some(status) = calls.clear(&id) {
                         post(Update::Call(status));
@@ -1384,6 +1473,7 @@ async fn run(
                         continue;
                     }
                     if !room.encryption_state().is_encrypted() {
+                        badges.remove(&id);
                         queue.borrow_mut().forget(&id, None);
                         if let Some(status) = calls.clear(&id) {
                             post(Update::Call(status));
@@ -1447,18 +1537,40 @@ async fn run(
                         jobs::rights(&room).await,
                         jobs::status(&room),
                     ));
+                    let mut read_markers = std::collections::BTreeSet::new();
                     for item in update.ephemeral {
                         if let Ok(event) = item.deserialize() {
-                            ephemeral(&id, event, post);
+                            read_markers.extend(ephemeral(&id, event, &me, post));
                         }
                     }
                     let mut alert = false;
+                    let mut envelopes = Vec::new();
+                    let mut recount = update.timeline.limited;
                     if snapshot
                         && let Some(token) = update.timeline.prev_batch.filter(|t| !t.is_empty())
                     {
                         post(Update::PreviousBatch(id.clone(), token));
                     }
                     for ev in update.timeline.events {
+                        // A fresh snapshot can also contain already-read messages.
+                        // Use the last matching main-timeline receipt in event order.
+                        let through_here = !read_markers.is_empty()
+                            && ev.event_id().is_some_and(|id| read_markers.contains(id));
+                        if through_here {
+                            envelopes.clear();
+                            recount = true;
+                        } else if (ev.encryption_info().is_some() || ev.kind.is_utd())
+                            && ev.sender().is_some_and(|sender| sender.as_str() != me)
+                        {
+                            let signal = ev.encryption_info().is_some()
+                                && ev
+                                    .raw()
+                                    .get_field::<String>("type")
+                                    .ok()
+                                    .flatten()
+                                    .is_some_and(|ty| unread::call_signal(&ty));
+                            envelopes.push(signal);
+                        }
                         if ev.kind.is_utd() {
                             if let Some(u) = queue.borrow_mut().remember(&id, &ev, true) {
                                 post(u);
@@ -1477,7 +1589,7 @@ async fn run(
                             && raw.json().get().len() <= 65536
                             && let Ok(data) =
                                 matrix_sdk::ruma::exports::serde_json::from_str(raw.json().get())
-                            && let Some(status) = calls.event(&room, &ty, data)
+                            && let Some(status) = calls.event(&room, &ty, data).await
                         {
                             post(Update::Call(status));
                         }
@@ -1499,7 +1611,12 @@ async fn run(
                                     ));
                                 }
                                 let incoming = msg.sender.as_str() != me
-                                    && u64::from(msg.origin_server_ts.get()) >= started
+                                    && arrived_in_session(
+                                        msg.unsigned.age.map(i64::from),
+                                        session_start.elapsed(),
+                                        u64::from(msg.origin_server_ts.get()),
+                                        started,
+                                    )
                                     && !matches!(
                                         msg.content.relates_to,
                                         Some(Relation::Replacement(_))
@@ -1520,7 +1637,11 @@ async fn run(
                     post(Update::Flags(
                         id.clone(),
                         room.direct_targets_length() > 0,
-                        room.unread_notification_counts().notification_count,
+                        badges.entry(id.clone()).or_default().update(
+                            room.unread_notification_counts().notification_count,
+                            &envelopes,
+                            recount,
+                        ),
                     ));
                     if alert {
                         post(Update::Alert);
@@ -1576,7 +1697,7 @@ async fn run(
     finish_backup(&client).await;
     match timeout(Duration::from_secs(12), client.logout()).await {
         Ok(Ok(())) => {
-            *logout_profile = profile;
+            store.logout_confirmed = true;
             gettext!("Сеанс завершён.")
         }
         _ => gettext!("Сервер не подтвердил выход. Завершите сеанс TMTX на другом устройстве."),
@@ -1602,14 +1723,32 @@ fn https_only() {
 fn ephemeral(
     id: &Id,
     item: matrix_sdk::ruma::events::AnySyncEphemeralRoomEvent,
+    me: &str,
     post: &impl Fn(Update),
-) {
+) -> Vec<matrix_sdk::ruma::OwnedEventId> {
     use matrix_sdk::ruma::events::{
         AnySyncEphemeralRoomEvent,
         receipt::{ReceiptThread, ReceiptType},
     };
+    let mut markers = Vec::new();
     if let AnySyncEphemeralRoomEvent::Receipt(ev) = item {
         for (event, receipts) in ev.content {
+            if [ReceiptType::Read, ReceiptType::ReadPrivate]
+                .iter()
+                .any(|kind| {
+                    receipts.get(kind).is_some_and(|users| {
+                        users.iter().any(|(user, receipt)| {
+                            user.as_str() == me
+                                && matches!(
+                                    receipt.thread,
+                                    ReceiptThread::Main | ReceiptThread::Unthreaded
+                                )
+                        })
+                    })
+                })
+            {
+                markers.push(event.clone());
+            }
             if let Some(users) = receipts.get(&ReceiptType::Read) {
                 for (user, receipt) in users {
                     if matches!(
@@ -1626,6 +1765,7 @@ fn ephemeral(
             }
         }
     }
+    markers
 }
 
 fn attachment(
@@ -1939,12 +2079,37 @@ mod tests {
             "m.read.private":{"@private:example.org":{"ts":2}}
         }}}"#;
         let users = RefCell::new(Vec::new());
-        ephemeral(&room, from_str(data).unwrap(), &|event| {
-            if let Update::Reader(_, user, _) = event {
-                users.borrow_mut().push(user);
-            }
-        });
+        let markers = ephemeral(
+            &room,
+            from_str(data).unwrap(),
+            "@private:example.org",
+            &|event| {
+                if let Update::Reader(_, user, _) = event {
+                    users.borrow_mut().push(user);
+                }
+            },
+        );
         assert_eq!(users.into_inner(), ["@public:example.org"]);
+        assert_eq!(markers[0].as_str(), "$test");
+        assert!(
+            ephemeral(
+                &room,
+                from_str(data).unwrap(),
+                "@thread:example.org",
+                &|_| {}
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            ephemeral(
+                &room,
+                from_str(data).unwrap(),
+                "@public:example.org",
+                &|_| {}
+            )
+            .len(),
+            1
+        );
     }
 
     #[test]
@@ -2040,3 +2205,97 @@ fn attributed_forward_round_trip_and_privacy() {
 
 #[cfg(all(test, windows))]
 mod windows_test;
+
+#[tokio::test]
+async fn login_stop_interrupts_wait_and_timeout_is_distinct() {
+    let pending = std::future::pending::<Result<(), &'static str>>;
+    for mode in [Mode::Temporary, Mode::Save, Mode::Resume] {
+        let (tx, mut stop) = tokio::sync::oneshot::channel();
+        let cancel = async {
+            tokio::task::yield_now().await;
+            tx.send(()).unwrap();
+        };
+        let (result, _) = timeout(Duration::from_secs(1), async {
+            tokio::join!(
+                wait_for_login(pending(), &mut stop, login_timeout(mode)),
+                cancel
+            )
+        })
+        .await
+        .unwrap();
+        assert_eq!(result, Err(""));
+    }
+    let (_tx, mut stop) = tokio::sync::oneshot::channel();
+    assert_eq!(
+        wait_for_login(pending(), &mut stop, Duration::ZERO).await,
+        Err("Время ожидания входа истекло. Попробуйте ещё раз.")
+    );
+}
+
+#[tokio::test]
+async fn login_respects_server_retry_and_reports_rejection() {
+    use axum::{Router, http::StatusCode, routing::post};
+    use matrix_sdk::ruma::api::MatrixVersion;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    assert!(login_timeout(Mode::Save) > Duration::from_secs(150));
+    let retry_ms = if std::env::var_os("TMTX_TEST_SLOW_LOGIN").is_some() {
+        150_000
+    } else {
+        1_000
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let attempts = calls.clone();
+    let routes = Router::new().route(
+        "/_matrix/client/v3/login",
+        post(move || {
+            let n = attempts.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if n == 0 {
+                    (
+                        StatusCode::TOO_MANY_REQUESTS,
+                        format!(r#"{{"errcode":"M_LIMIT_EXCEEDED","error":"wait","retry_after_ms":{retry_ms}}}"#),
+                    )
+                } else {
+                    (
+                        StatusCode::FORBIDDEN,
+                        r#"{"errcode":"M_FORBIDDEN","error":"invalid login"}"#.to_owned(),
+                    )
+                }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = Client::builder()
+        .homeserver_url(&url)
+        .server_versions([MatrixVersion::V1_11])
+        .build()
+        .await
+        .unwrap();
+    let (_tx, mut stop) = tokio::sync::oneshot::channel();
+    let attempt = async {
+        client
+            .matrix_auth()
+            .login_username("tester", "dummy")
+            .send()
+            .await
+            .map(|_| ())
+            .map_err(|e| login_error(e.client_api_error_kind()))
+    };
+    let start = std::time::Instant::now();
+    let result = wait_for_login(attempt, &mut stop, login_timeout(Mode::Save)).await;
+    assert_eq!(
+        result,
+        Err("Сервер отклонил вход. Проверьте имя пользователя и пароль.")
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert!(start.elapsed() >= Duration::from_millis(retry_ms - 50));
+    server.abort();
+}

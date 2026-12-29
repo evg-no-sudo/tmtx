@@ -89,14 +89,14 @@ impl Preview {
                         ring: Some((key, expires)),
                         ..Default::default()
                     };
-                    crate::desktop::alert();
+                    crate::desktop::call_alert();
                 }
             }
             Status::Incoming(id, key, video) => {
                 self.calls.ring = None;
                 self.calls.incoming = Some((key, video));
                 self.calls.menu = Some(id);
-                crate::desktop::alert();
+                crate::desktop::call_alert();
             }
             Status::Active(id) => {
                 self.calls = Panel {

@@ -524,7 +524,11 @@ impl Paste {
         if self.sending {
             return;
         }
-        let modal = crate::dialogs::sheet(ctx, "upload", c).show(ctx, |ui| {
+        let sheet = crate::dialogs::sheet(ctx, "upload", c);
+        // Only a previously visible confirmation may accept Enter. Never let
+        // the keystroke that closed a file picker also submit the files.
+        let was_open = ctx.memory(|m| m.top_modal_layer()) == Some(sheet.area.layer());
+        let modal = sheet.show(ctx, |ui| {
             ui.set_width(420.);
             crate::dialogs::header(ui, 14, gettext!("Отправить вложения?"), c);
             ui.add(egui::Label::new(gettext!("Чат «{0}»", title)).truncate())
@@ -550,19 +554,27 @@ impl Paste {
                         ui.small(gettext!("{0} байт", it.file.data.len()));
                     }
                 });
-            if crate::dialogs::actions(ui, gettext!("Отправить вложения"), can_queue, c)
-            {
-                self.sending = session.request(Command::Upload(
-                    id.clone(),
-                    items.iter().map(|it| it.file.clone()).collect(),
-                ));
-                if !self.sending {
-                    notice.error(gettext!("Очередь занята. Повторите попытку."));
-                }
-            }
+            crate::dialogs::actions(ui, gettext!("Отправить вложения"), can_queue, c)
         });
-        if modal.should_close() && !self.sending {
+        if modal.should_close() {
             self.pending = None;
+            return;
+        }
+        let enter = was_open && modal.is_top_modal && !modal.any_popup_open
+            && ctx.input_mut(|input| {
+                let plain = input.events.iter().any(|event| matches!(event,
+                    egui::Event::Key { key: egui::Key::Enter, pressed: true, repeat: false, modifiers, .. } if modifiers.is_none()
+                ));
+                plain && input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+            });
+        if can_queue && (modal.inner || enter) {
+            self.sending = session.request(Command::Upload(
+                id.clone(),
+                items.iter().map(|it| it.file.clone()).collect(),
+            ));
+            if !self.sending {
+                notice.error(gettext!("Очередь занята. Повторите попытку."));
+            }
         }
     }
 }

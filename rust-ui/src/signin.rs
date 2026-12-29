@@ -133,12 +133,16 @@ impl Preview {
             .frame(Frame::new().fill(c.wall))
             .show(ctx, |ui| {
                 appearance::backdrop(ui, self.appearance);
-                if !self.stopping {
+                let cancelling = self.session.as_ref().is_some_and(Session::stopping);
+                let connecting = !self.synced && !self.online && self.me.is_empty();
+                if !self.stopping && !cancelling {
                     self.settings_button(ui);
                 }
                 // Room events can arrive over many frames before the first sync completes.
                 let (message, loading) = if self.stopping {
                     (gettext!("Завершаем сеанс…"), true)
+                } else if cancelling {
+                    (gettext!("Отменяем вход…"), true)
                 } else if self.online {
                     (gettext!("Нет доступных зашифрованных комнат"), false)
                 } else if !self.status.is_empty() {
@@ -175,7 +179,7 @@ impl Preview {
                 );
 
                 // An indeterminate indicator, since Matrix gives no total for initial sync.
-                if self.online && !self.stopping {
+                if self.online && !self.stopping && !cancelling {
                     let r = egui::Rect::from_center_size(center + vec2(0., 105.), vec2(166., 40.));
                     if ui
                         .put(
@@ -202,6 +206,43 @@ impl Preview {
                     painter.rect_filled(bar, 2., c.accent);
                     if !minimized && !self.settings {
                         ctx.request_repaint_after(std::time::Duration::from_millis(40));
+                    }
+                }
+                if connecting
+                    && !self.stopping
+                    && !cancelling
+                    && let Some(session) = self.session.as_mut()
+                {
+                    let seconds = session.started.elapsed().as_secs();
+                    if seconds >= 8 {
+                        ui.painter().text(
+                            center + vec2(0., 108.),
+                            egui::Align2::CENTER_CENTER,
+                            gettext!(
+                                "Время ожидания · {0}",
+                                format!("{}:{:02}", seconds / 60, seconds % 60)
+                            ),
+                            egui::FontId::proportional(13.),
+                            c.dim,
+                        );
+                    }
+                    let rect =
+                        egui::Rect::from_center_size(center + vec2(0., 146.), vec2(152., 38.));
+                    let cancel = ui.put(
+                        rect,
+                        egui::Button::new(RichText::new(gettext!("Отмена")).color(c.ink))
+                            .fill(c.soft)
+                            .corner_radius(19),
+                    );
+                    let escape = !self.settings
+                        && !self.updater.prompt_pending()
+                        && ctx.memory(|m| m.top_modal_layer().is_none())
+                        && !egui::Popup::is_any_open(ctx)
+                        && ctx
+                            .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+                    if cancel.clicked() || escape {
+                        // Keep pumping events until End. Dropping Session here would join the worker on the UI thread.
+                        session.stop();
                     }
                 }
             });

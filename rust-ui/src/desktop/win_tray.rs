@@ -19,6 +19,7 @@ use windows_sys::{
 const CALLBACK: u32 = WM_APP + 10;
 const REFRESH: u32 = WM_APP + 11;
 const ALERT: u32 = WM_APP + 12;
+const CALL_ALERT: u32 = WM_APP + 13;
 const RETRY: usize = 1;
 static WINDOW: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(null_mut());
 static CREATED: AtomicU32 = AtomicU32::new(0);
@@ -41,8 +42,8 @@ pub(super) fn unread(count: u64) {
 pub(super) fn refresh() {
     post(REFRESH);
 }
-pub(super) fn alert() {
-    post(ALERT);
+pub(super) fn alert(call: bool) {
+    post(if call { CALL_ALERT } else { ALERT });
 }
 
 fn wide(text: &str, dst: &mut [u16]) {
@@ -112,7 +113,7 @@ fn register(hwnd: HWND, add: bool) {
     }
 }
 
-fn notify(hwnd: HWND) {
+fn notify(hwnd: HWND, call: bool) {
     static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
     if !NOTIFY.load(SeqCst) {
         return;
@@ -120,7 +121,7 @@ fn notify(hwnd: HWND) {
     let Ok(mut last) = LAST.try_lock() else {
         return;
     };
-    if last.is_some_and(|t| t.elapsed().as_secs() < 2) {
+    if !call && last.is_some_and(|t| t.elapsed().as_secs() < 2) {
         return;
     }
     *last = Some(std::time::Instant::now());
@@ -129,7 +130,14 @@ fn notify(hwnd: HWND) {
     info.uFlags = NIF_INFO | NIF_REALTIME;
     info.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
     wide("TMTX", &mut info.szInfoTitle);
-    wide(gettext!("Новое сообщение"), &mut info.szInfo);
+    wide(
+        if call {
+            gettext!("Входящий звонок")
+        } else {
+            gettext!("Новое сообщение")
+        },
+        &mut info.szInfo,
+    );
     // SAFETY: both inline strings are terminated, no chat content is exposed.
     FAILED.store(unsafe { Shell_NotifyIconW(NIM_MODIFY, &info) } == 0, SeqCst);
 }
@@ -181,7 +189,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             _ => {}
         },
         REFRESH => register(hwnd, !tray_available()),
-        ALERT => notify(hwnd),
+        ALERT | CALL_ALERT => notify(hwnd, msg == CALL_ALERT),
         WM_TIMER if wp == RETRY => register(hwnd, true),
         m if m != 0 && m == CREATED.load(SeqCst) => register(hwnd, true),
         WM_CLOSE => action(QUIT),

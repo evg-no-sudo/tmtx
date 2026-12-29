@@ -10,6 +10,7 @@
 
 | Release | Result | Scope |
 | --- | --- | --- |
+| [0.1.0-34](docs/qa/QA-0.1.0-34.md) | Display names, scrolling after a reaction and Enter to send attachments. | Tested receipt and reaction menus, draft retention and scroll position in short and long chats. |
 | [0.1.0-33](docs/qa/QA-0.1.0-33.md) | Track update progress and choose when to restart. Saved sessions skip repeated full key recovery. | Checked restart with a signed package and compared key requests on a local Synapse server. |
 | [0.1.0-32](docs/qa/QA-0.1.0-32.md) | Mention room members with `@` and search by name or Matrix ID. | Mouse and keyboard selection, multiple mentions and delivery between TMTX clients in an encrypted room. |
 | [0.1.0-31](docs/qa/QA-0.1.0-31.md) | The jump button counts new messages while you browse history. | Checked encrypted chat, muted notifications, redactions and returning from the archive. |
@@ -58,6 +59,6 @@
 
 **Stickers and custom emoji.** Test interoperability across clients and homeservers before defining server requirements and pack management.
 
-**Windows.** The [x64 test build](docs/windows.md) includes a per-user installer, tray notifications, voice recording, inline playback, local transcription and signed update verification. Before release, test real calls with Element, physical audio devices and an upgrade from a published package.
+**Windows.** The [x64 test build](docs/windows.md) includes a per-user installer, tray notifications, voice recording, inline playback, local transcription and signed update verification. Next, test physical audio devices and an upgrade from a published package.
 
 Priorities may change. The stable Linux release does not depend on stickers or Windows.
