@@ -2,9 +2,17 @@
 use super::*;
 use std::{
     io::{Read, Write},
-    os::fd::AsRawFd,
     process::{Command, Stdio},
 };
+
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
+#[cfg(windows)]
+mod win;
+#[cfg(all(test, windows))]
+use win::decode_with;
+#[cfg(windows)]
+pub(super) use win::record;
 
 const INPUT: &str = gettext_noop!("Не удалось записать звук. Проверьте микрофон и доступ к нему.");
 const ENCODE: &str = gettext_noop!("Не удалось подготовить голосовое сообщение.");
@@ -22,6 +30,7 @@ const SECOND: usize = RATE * 2;
 const MAX_SECONDS: usize = 900;
 
 // Pipe both directions concurrently. No unencrypted voice files in /tmp.
+#[cfg(unix)]
 fn convert(tool: &str, args: &[&str], data: Vec<u8>, limit: usize) -> Option<Vec<u8>> {
     let mut child = Command::new("/usr/bin/timeout")
         .args(["-k", "2", "90", tool])
@@ -46,10 +55,12 @@ fn convert(tool: &str, args: &[&str], data: Vec<u8>, limit: usize) -> Option<Vec
     (status.success() && !bytes.is_empty() && bytes.len() <= limit).then_some(bytes)
 }
 
+#[cfg(unix)]
 pub(crate) fn decode(bytes: Vec<u8>) -> Result<Vec<f32>, &'static str> {
     decode_with("/usr/bin/ffmpeg", bytes)
 }
 
+#[cfg(unix)]
 fn decode_with(ffmpeg: &str, bytes: Vec<u8>) -> Result<Vec<f32>, &'static str> {
     use crate::media::input::{container, memory_file};
     let format = container(&bytes)
@@ -130,6 +141,11 @@ fn decode_with(ffmpeg: &str, bytes: Vec<u8>) -> Result<Vec<f32>, &'static str> {
         .collect())
 }
 
+#[cfg(windows)]
+pub(crate) fn decode(bytes: Vec<u8>) -> Result<Vec<f32>, &'static str> {
+    win::decode_with(&win::ffmpeg()?, bytes)
+}
+
 fn peak(bytes: &[u8]) -> f32 {
     bytes
         .chunks_exact(2)
@@ -146,6 +162,9 @@ fn encode(pcm: Vec<u8>) -> Result<Upload, &'static str> {
     let duration = Duration::from_secs_f64(pcm.len() as f64 / SECOND as f64);
     let step = (pcm.len() / 2).div_ceil(100) * 2;
     let waveform = pcm.chunks(step).map(|part| peak(part).sqrt()).collect();
+    #[cfg(windows)]
+    let data = win::encode_opus(pcm);
+    #[cfg(unix)]
     let data = convert(
         "/usr/bin/opusenc",
         &[
@@ -163,9 +182,10 @@ fn encode(pcm: Vec<u8>) -> Result<Upload, &'static str> {
         ],
         pcm,
         24 * 1024 * 1024,
-    )
-    .filter(|data| data.starts_with(b"OggS"))
-    .ok_or_else(|| crate::i18n::gettext(ENCODE))?;
+    );
+    let data = data
+        .filter(|data| data.starts_with(b"OggS"))
+        .ok_or_else(|| crate::i18n::gettext(ENCODE))?;
     Ok(Upload {
         name: "voice.ogg".into(),
         data: Arc::new(data),
@@ -175,6 +195,7 @@ fn encode(pcm: Vec<u8>) -> Result<Upload, &'static str> {
     })
 }
 
+#[cfg(unix)]
 pub(super) fn record(shared: &Shared) -> Result<Upload, &'static str> {
     let err = crate::i18n::gettext(INPUT);
     let mut child = Command::new("/usr/bin/parec")
@@ -203,6 +224,7 @@ pub(super) fn record(shared: &Shared) -> Result<Upload, &'static str> {
     encode(pcm)
 }
 
+#[cfg(unix)]
 fn capture(
     mut output: std::process::ChildStdout,
     shared: &Shared,
@@ -254,13 +276,16 @@ fn unknown_formats_and_missing_decoder_are_not_duration_errors() {
         Err(UNSUPPORTED)
     );
     assert_eq!(
-        decode_with("/nonexistent/ffmpeg", b"OggS".to_vec()),
+        decode_with("/nonexistent/ffmpeg".as_ref(), b"OggS".to_vec()),
         Err(MISSING)
     );
 }
 
 #[test]
 fn voice_containers_and_duration_limit() {
+    #[cfg(windows)]
+    let binary = win::ffmpeg().unwrap();
+    #[cfg(unix)]
     let binary = std::env::var("TMTX_TEST_FFMPEG").unwrap_or_else(|_| "/usr/bin/ffmpeg".into());
     if !std::path::Path::new(&binary).is_file() {
         eprintln!("Skipping codec integration test because FFmpeg is unavailable");
@@ -297,4 +322,9 @@ fn voice_containers_and_duration_limit() {
         decode_with(&binary, generate("flac", "901")),
         Err(TOO_LONG)
     ));
+}
+
+#[cfg(all(windows, test))]
+pub(crate) fn test_clip() -> Upload {
+    encode(vec![0; SECOND]).unwrap()
 }

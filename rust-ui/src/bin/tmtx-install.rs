@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#[cfg(unix)]
 #[path = "../release.rs"]
 mod release;
+#[cfg(unix)]
 use release::*;
+#[cfg(unix)]
 use std::{
     fs,
     io::{self, Read, Write},
@@ -9,6 +12,7 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[cfg(unix)]
 fn run(program: &str, args: &[&str], input: Option<&str>) -> Option<String> {
     let mut child = Command::new(program)
         .args(args)
@@ -34,6 +38,7 @@ fn run(program: &str, args: &[&str], input: Option<&str>) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+#[cfg(unix)]
 fn deb_version(target: &str, v: &str) -> String {
     if let Some(release) = target.strip_prefix("debian") {
         format!("{v}+deb{release}")
@@ -43,6 +48,7 @@ fn deb_version(target: &str, v: &str) -> String {
 }
 
 #[test]
+#[cfg(unix)]
 fn deb_versions() {
     assert_eq!(deb_version("24.04", "0.1.0-25"), "0.1.0-25+ubuntu24.04");
     for release in ["10", "11", "12", "13"] {
@@ -53,6 +59,7 @@ fn deb_versions() {
     }
 }
 
+#[cfg(unix)]
 fn install(v: &str) -> Option<()> {
     let lock = fs::File::open(DIR).ok()?;
     lock.try_lock().ok()?;
@@ -186,8 +193,14 @@ fn install(v: &str) -> Option<()> {
     }
     Some(())
 }
+#[cfg(unix)]
 fn main() {
     if !Path::new(DIR).is_dir() || std::env::args().nth(1).and_then(|v| install(&v)).is_none() {
         std::process::exit(1)
     }
+}
+
+#[cfg(windows)]
+fn main() {
+    std::process::exit(1)
 }

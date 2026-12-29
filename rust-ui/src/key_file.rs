@@ -227,8 +227,8 @@ impl Dialog {
         self.picker = Some(recv);
         std::thread::spawn(move || {
             #[cfg(windows)]
-            let result = crate::windows::choose(export, false)
-                .and_then(|p| p.into_os_string().into_string().ok());
+            let result =
+                crate::windows::choose(export).and_then(|p| p.into_os_string().into_string().ok());
             #[cfg(unix)]
             let mut result = None;
             #[cfg(unix)]

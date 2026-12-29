@@ -337,6 +337,14 @@ async fn connect(login: Login, profile: &mut Option<Profile>) -> Option<Client> 
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .ok()?;
+    connect_using(login, profile, http).await
+}
+
+async fn connect_using(
+    login: Login,
+    profile: &mut Option<Profile>,
+    http: reqwest::Client,
+) -> Option<Client> {
     let saved = profile.as_mut().and_then(|p| p.saved.take());
     let url = server(
         saved
@@ -2029,3 +2037,6 @@ fn attributed_forward_round_trip_and_privacy() {
     assert_eq!(&*m.forward(false), "Смета\n2026");
     assert_eq!(forwarded("Анна: привет").0, None);
 }
+
+#[cfg(all(test, windows))]
+mod windows_test;

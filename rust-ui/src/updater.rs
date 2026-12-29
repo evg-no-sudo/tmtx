@@ -5,12 +5,11 @@ use matrix_sdk::{
     reqwest,
     ruma::exports::serde_json::{self, Value},
 };
-use std::{
-    io::{Seek, Write},
-    process::Command,
-    sync::mpsc,
-    time::Duration,
-};
+#[cfg(windows)]
+mod windows;
+#[cfg(unix)]
+use std::io::{Seek, Write};
+use std::{process::Command, sync::mpsc, time::Duration};
 
 const REPO: &str = "evg-no-sudo/tmtx";
 type Candidate = (String, u64);
@@ -143,19 +142,33 @@ async fn execute(candidate: Option<Candidate>, report: impl Fn(State)) -> Result
         return Err(());
     }
     report(State::Verifying);
+    #[cfg(windows)]
+    return windows::install(v, &data, &sig, report);
+    #[cfg(unix)]
+    install(target, v, &data, &sig, report)
+}
+
+#[cfg(unix)]
+fn install(
+    target: String,
+    v: String,
+    data: &[u8],
+    sig: &[u8],
+    report: impl Fn(State),
+) -> Result<State, ()> {
     let tmp = tempfile::tempdir().map_err(|_| ())?;
     let signature = tmp.path().join("signature");
     let package = tmp.path().join("package");
-    std::fs::write(&signature, &sig).map_err(|_| ())?;
-    std::fs::write(&package, &data).map_err(|_| ())?;
+    std::fs::write(&signature, sig).map_err(|_| ())?;
+    std::fs::write(&package, data).map_err(|_| ())?;
     if !verify(&signature, &package) {
         return Ok(State::Invalid);
     }
     let mut bundle = tempfile::tempfile().map_err(|_| ())?;
     bundle
         .write_all(&(sig.len() as u32).to_be_bytes())
-        .and_then(|_| bundle.write_all(&sig))
-        .and_then(|_| bundle.write_all(&data))
+        .and_then(|_| bundle.write_all(sig))
+        .and_then(|_| bundle.write_all(data))
         .and_then(|_| bundle.rewind())
         .map_err(|_| ())?;
     report(State::Installing);
@@ -283,6 +296,14 @@ impl Updater {
         self.restart
     }
 
+    #[cfg(windows)]
+    pub fn restart_path(&self) -> Option<std::path::PathBuf> {
+        match &self.state {
+            State::Updated(v) if self.restart => windows_exe(v),
+            _ => None,
+        }
+    }
+
     pub fn restart_failed(&mut self) {
         self.info = Some(installed());
         self.state = State::RestartFailed;
@@ -393,7 +414,7 @@ impl Updater {
                 }
             }
             State::Available((v, size)) => {
-                if target != "arch" {
+                if target != "arch" && target != "windows-x64" {
                     ui.small(gettext!("APT автоматически установит необходимые зависимости из системных репозиториев."));
                 }
                 if ui
@@ -484,10 +505,12 @@ mod tests {
             release("0.1.0-7", "debian12"),
             release("0.1.0-8", "debian13"),
             release("0.1.0-5", "debian10"),
-            release("0.1.0-6", "debian11")
+            release("0.1.0-6", "debian11"),
+            release("0.1.0-12", "windows-x64")
         ]);
         for (t, v) in [
             ("arch", "0.1.0-10"),
+            ("windows-x64", "0.1.0-12"),
             ("24.04", "0.1.0-2"),
             ("26.04", "0.1.0-4"),
             ("debian10", "0.1.0-5"),

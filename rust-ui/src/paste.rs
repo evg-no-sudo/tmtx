@@ -168,8 +168,8 @@ const MEDIA_FILTER: &str =
 
 #[cfg(windows)]
 fn pick(media: bool) -> Result<Contents> {
-    match crate::windows::choose(false, media) {
-        Some(file) => files(vec![file]).map(Contents::Items),
+    match crate::windows::attachments(media) {
+        Some(paths) => files(paths).map(Contents::Items),
         None => Ok(Contents::Cancelled),
     }
 }
@@ -349,11 +349,9 @@ pub struct Paste {
     sending: bool,
 }
 impl Paste {
-    #[cfg(unix)]
     pub fn confirming(&self) -> bool {
         self.pending.is_some()
     }
-    #[cfg(unix)]
     pub fn queue_voice(&mut self, session: &Session, id: Id, clip: Upload) -> bool {
         if self.busy()
             || self.pending.is_some()

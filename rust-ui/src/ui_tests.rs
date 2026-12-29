@@ -2310,7 +2310,7 @@ fn media_players_keep_captions_and_do_not_duplicate_names() {
                         .any(|(t, r)| r.left() > 425. && t.ends_with(" · clip"))
                 );
                 if w > 1000. {
-                    let time = if cfg!(windows) { "1:17" } else { "0:00 / 1:17" };
+                    let time = "0:00 / 1:17";
                     assert!(s.find(time).top() > title.bottom());
                 }
                 s.app.rooms[0].messages[2].body = "Описание".into();

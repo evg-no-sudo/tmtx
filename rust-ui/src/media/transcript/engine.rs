@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use sha2::{Digest, Sha256};
+#[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt;
 use std::{
     fs,
@@ -29,21 +30,31 @@ pub(super) enum Model {
     Small,
 }
 fn directory() -> Option<PathBuf> {
+    #[cfg(windows)]
+    return std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join("TMTX/models"));
+    #[cfg(unix)]
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|s| PathBuf::from(s).join(".local/share")))
         .map(|p| p.join("tmtx/models"))
 }
+fn model_dir() -> fs::DirBuilder {
+    let mut b = fs::DirBuilder::new();
+    #[cfg(unix)]
+    b.mode(0o700);
+    b.recursive(true);
+    b
+}
 pub(super) fn preference(key: &str) -> Option<String> {
     fs::read_to_string(directory()?.join(key)).ok()
 }
 pub(super) fn save(key: &str, value: &str) -> std::io::Result<()> {
     let d = directory().ok_or(std::io::ErrorKind::NotFound)?;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&d)?;
+    model_dir().create(&d)?;
     let mut f = tempfile::NamedTempFile::new_in(&d)?;
     f.write_all(value.as_bytes())?;
     f.persist(d.join(key))?;
@@ -98,11 +109,7 @@ impl Model {
         let failure = FETCH;
         let path = self.file().ok_or(storage)?;
         let dir = path.parent().ok_or(storage)?;
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-            .map_err(|_| storage)?;
+        model_dir().create(dir).map_err(|_| storage)?;
         let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(|_| storage)?;
         let url = format!(
             "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{}.bin",
@@ -209,4 +216,16 @@ fn invalid_audio_fails_before_download() {
     let progress = AtomicUsize::new(0);
     assert!(Model::Base.run(vec![0; 64], "ru", true, &progress).is_err());
     assert_eq!(progress.load(Ordering::Relaxed), 0);
+}
+
+#[cfg(all(test, windows))]
+#[test]
+#[ignore = "requires an offline Base model and Russian speech fixture"]
+fn windows_offline_speech() {
+    let dir = PathBuf::from(std::env::var_os("TMTX_MATRIX_FIXTURES").unwrap());
+    let bytes = fs::read(dir.join("sample.ogg")).unwrap();
+    let text = Model::Base
+        .run(bytes, "ru", false, &AtomicUsize::new(0))
+        .unwrap();
+    assert!(text.chars().filter(|c| ('а'..='я').contains(c)).count() > 6);
 }

@@ -12,6 +12,7 @@ mpv1 = []
 debian10 = ["mpv1", "glutin-winit/prefer-egl"]
 
 [dependencies]
+whisper-rs = { version = "0.16", default-features = false }
 gettext = "0.4"
 sha2 = "0.11"
 glutin-winit = { version = "0.5", default-features = false, optional = true }
@@ -41,7 +42,6 @@ unicode-segmentation = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 eframe = { version = "0.32", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
-whisper-rs = { version = "0.16", default-features = false }
 ksni = "0.4"
 zbus = {version="6.9",default-features=false,features=["tokio"]}
 
@@ -87,6 +87,6 @@ debug-assertions = false
 opt-level = 3
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security_Credentials", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security_Credentials", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_Media_Audio"] }
 eframe = { version = "0.32", default-features = false, features = ["default_fonts", "wgpu"] }
 wgpu = { version = "25", default-features = false, features = ["dx12", "wgsl"] }

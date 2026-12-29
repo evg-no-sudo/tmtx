@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use std::ffi::CStr;
+#[cfg(unix)]
 use std::{
-    ffi::CStr,
     fs::File,
     io::{self, Seek, Write},
     os::fd::FromRawFd,
@@ -24,6 +25,7 @@ pub(crate) fn container(data: &[u8]) -> Option<&'static CStr> {
 
 // A seekable input is important for M4A files with a trailing moov atom.
 // Neither playback nor transcription writes decrypted audio to a disk path.
+#[cfg(unix)]
 pub(crate) fn memory_file(data: &[u8]) -> io::Result<File> {
     // SAFETY: memfd_create returns a new owned fd or -1.
     let fd = unsafe { libc::memfd_create(c"tmtx-media".as_ptr(), libc::MFD_CLOEXEC) };

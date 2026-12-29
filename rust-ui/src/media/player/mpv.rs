@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Narrow binding to system libmpv. The handle, software renderer and anonymous
-//! file live on a single playback thread. No callbacks into Rust or the UI.
-use crate::media::input::{container, memory_file};
+//! Narrow binding to libmpv. The decoder owns the input until mpv shuts down.
+use crate::media::input::container;
+#[cfg(unix)]
+use {
+    crate::media::input::memory_file,
+    std::{fs::File, os::fd::AsRawFd},
+};
+#[cfg(windows)]
+mod stream;
 use std::{
     ffi::{CStr, CString, c_char, c_void},
-    fs::File,
-    os::fd::AsRawFd,
     sync::OnceLock,
 };
 
@@ -13,7 +17,7 @@ use std::{
 mod legacy;
 #[cfg(feature = "mpv1")]
 const LIBRARY: &str = "libmpv.so.1";
-#[cfg(not(feature = "mpv1"))]
+#[cfg(all(unix, not(feature = "mpv1")))]
 const LIBRARY: &str = "libmpv.so.2";
 
 type Ptr = *mut c_void;
@@ -33,7 +37,13 @@ macro_rules! api {
                 // SAFETY: signatures from libmpv client.h and render.h.
                 // Keep the library loaded for the lifetime of every function pointer.
                 unsafe {
+                    #[cfg(unix)]
                     let library = libloading::Library::new(LIBRARY).ok()?;
+                    #[cfg(windows)]
+                    let library:libloading::Library = libloading::os::windows::Library::load_with_flags(
+                        std::env::current_exe().ok()?.with_file_name("libmpv-2.dll"),
+                        0x100 | 0x800, // Search only the DLL directory and System32.
+                    ).ok()?.into();
                     Some(Self {
                         #[cfg(feature = "mpv1")]
                         legacy: legacy::Api::load(&library)?,
@@ -46,6 +56,8 @@ macro_rules! api {
     };
 }
 api! {
+    #[cfg(windows)]
+    mpv_stream_cb_add_ro: unsafe extern "C" fn(Ptr,Str,Ptr,stream::Open) -> i32,
     mpv_create: unsafe extern "C" fn() -> Ptr,
     mpv_set_option_string: unsafe extern "C" fn(Ptr, Str, Str) -> i32,
     mpv_initialize: unsafe extern "C" fn(Ptr) -> i32,
@@ -73,7 +85,10 @@ pub(super) struct Decoder {
     video: bool,
     #[cfg(feature = "mpv1")]
     last: Option<std::time::Instant>,
+    #[cfg(unix)]
     _input: File,
+    #[cfg(windows)]
+    _input: Box<stream::Input>,
 }
 
 const ERROR: &str =
@@ -94,7 +109,13 @@ impl Decoder {
         let api = API.get_or_init(Api::load).as_ref().ok_or(gettext!(
             "Не удалось загрузить системную библиотеку libmpv."
         ))?;
+        #[cfg(unix)]
         let input = memory_file(data).map_err(|_| crate::i18n::gettext(ERROR))?;
+        #[cfg(windows)]
+        let input = Box::new(stream::Input::from(data));
+        #[cfg(windows)]
+        let path = c"tmtx://media";
+        #[cfg(unix)]
         let path = CString::new(format!("/proc/self/fd/{}", input.as_raw_fd())).unwrap();
         // SAFETY: all options and the command are synchronous. Buffers and
         // NUL-terminated strings stay valid until each call returns.
@@ -142,6 +163,13 @@ impl Decoder {
                 ))?;
             }
             check((api.mpv_initialize)(handle))?;
+            #[cfg(windows)]
+            check((api.mpv_stream_cb_add_ro)(
+                handle,
+                c"tmtx".as_ptr(),
+                std::ptr::from_ref(&*decoder._input).cast_mut().cast(),
+                stream::open,
+            ))?;
             #[cfg(not(feature = "mpv1"))]
             let mut decoder = decoder;
             #[cfg(not(feature = "mpv1"))]
@@ -248,6 +276,37 @@ impl Drop for Decoder {
                 (self.api.mpv_render_context_free)(self.renderer);
             }
             (self.api.mpv_terminate_destroy)(self.handle);
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+#[ignore = "requires bundled libmpv, Ogg audio and MP4 video fixtures"]
+fn windows_playback() {
+    let dir = std::path::PathBuf::from(std::env::var_os("TMTX_MATRIX_FIXTURES").unwrap());
+    for (name, video) in [("sample.ogg", false), ("video.mp4", true)] {
+        let data = std::fs::read(dir.join(name)).unwrap();
+        let mut d = Decoder::open(&data, video).unwrap();
+        drop(data);
+        let mut ready = false;
+        let mut frame = false;
+        let start = std::time::Instant::now();
+        loop {
+            d.loaded(&mut ready).unwrap();
+            if ready {
+                if video && let Some(im) = d.frame().unwrap() {
+                    frame |= im.pixels.windows(2).any(|p| p[0] != p[1]);
+                }
+                if (!video || frame) && d.number(c"time-pos").unwrap_or(0.) > 0.1 {
+                    break;
+                }
+            }
+            assert!(
+                start.elapsed().as_secs() < 15,
+                "playback stalled for {name}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
 }

@@ -30,7 +30,6 @@ mod search;
 mod settings;
 mod signin;
 mod verification;
-#[cfg(unix)]
 mod voice;
 use network::{Command, Page, ReadMode};
 use profile::Mode;
@@ -203,7 +202,6 @@ struct Preview {
     working: bool,
     progress: (usize, usize),
     paste: paste::Paste,
-    #[cfg(unix)]
     voice: Option<voice::Draft>,
     appearance: appearance::Appearance,
     config: Option<std::path::PathBuf>,
@@ -1418,13 +1416,11 @@ impl Preview {
         let before = self.appearance;
         before.apply(ctx);
         self.updater.poll();
-        #[cfg(unix)]
         let active = self
             .current
             .and_then(|i| self.rooms.get(i))
             .and_then(|r| r.id.as_ref())
             .filter(|_| !self.stopping);
-        #[cfg(unix)]
         self.media.poll_player(ctx, active, &mut self.notice);
         let mut tail_visible = false;
         self.content(ctx, &mut tail_visible);
@@ -1490,10 +1486,7 @@ impl Preview {
                 ctx,
                 c,
                 {
-                    #[cfg(unix)]
                     let recording = self.voice.is_some();
-                    #[cfg(windows)]
-                    let recording = false;
                     recording || self.rooms.iter().any(|r| !r.draft.is_empty())
                 },
                 self.temporary && self.session.is_some(),
@@ -1687,11 +1680,7 @@ impl Preview {
         if live {
             let waiting = self.stopping || (!self.synced && !self.online) || self.rooms.is_empty();
             if waiting {
-                #[cfg(unix)]
-                {
-                    self.voice = None;
-                }
-                #[cfg(unix)]
+                self.voice = None;
                 self.media.stop_preview();
                 self.session_screen(ctx);
                 return;
@@ -1699,7 +1688,6 @@ impl Preview {
         }
         let accent = c.accent;
         self.sidebar(ctx);
-        #[cfg(unix)]
         self.check_voice();
         let Some(current) = self.current else {
             // Sync order is not a user selection. Continue recovery without
@@ -1728,7 +1716,6 @@ impl Preview {
         egui::TopBottomPanel::bottom("composer")
             .frame(Frame::new().fill(c.base).inner_margin(14))
             .show(ctx, |ui| {
-                #[cfg(unix)]
                 if self.voice_bar(ui, c) {
                     return;
                 }
@@ -1832,7 +1819,6 @@ impl Preview {
                             }
                         });
                     }
-                    #[cfg(unix)]
                     if let Some((id, _)) = attachment_button
                         && room.draft.is_empty()
                         && room.reply.is_none()
@@ -2855,9 +2841,6 @@ fn main() -> eframe::Result {
     desktop::start(event_loop.create_proxy());
     #[cfg(windows)]
     let _tray = desktop::TrayWindow::new();
-    #[cfg(windows)]
-    let restart_failed = false;
-    #[cfg(unix)]
     let mut restart_failed = false;
     let mut previous: Option<std::rc::Rc<std::cell::RefCell<Preview>>> = None;
     loop {
@@ -2935,6 +2918,16 @@ fn main() -> eframe::Result {
         let Some(app) = output.take() else {
             return Ok(());
         };
+        #[cfg(windows)]
+        if app.borrow().updater.restart_requested() {
+            let path = app.borrow().updater.restart_path();
+            drop(app);
+            if path.is_some_and(|p| std::process::Command::new(p).spawn().is_ok()) {
+                return Ok(());
+            }
+            restart_failed = true;
+            continue;
+        }
         #[cfg(unix)]
         if app.borrow().updater.restart_requested() {
             // Window::update has stopped the session and flushed its index. The old

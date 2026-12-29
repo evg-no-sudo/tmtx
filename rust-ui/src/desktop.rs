@@ -432,10 +432,7 @@ impl eframe::App for Window {
         }
         let a = window_action(a, close, CLOSE_TO_TRAY.load(SeqCst), tray_available());
         if self.quitting || a == QUIT || app.updater.restart_requested() {
-            #[cfg(unix)]
-            {
-                app.voice = None;
-            }
+            app.voice = None;
             self.quitting = true;
             HIDDEN.store(false, SeqCst);
             if let Some(session) = app.session.as_mut() {
@@ -464,10 +461,7 @@ impl eframe::App for Window {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         if a == HIDE {
-            #[cfg(unix)]
-            {
-                app.voice = None;
-            }
+            app.voice = None;
             HIDDEN.store(true, SeqCst);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -485,10 +479,7 @@ impl eframe::App for Window {
 }
 impl Preview {
     pub(super) fn release_graphics(&mut self) {
-        #[cfg(unix)]
-        {
-            self.voice = None;
-        }
+        self.voice = None;
         self.avatars.release_graphics();
         self.media.release_graphics();
         self.paste.release_graphics();

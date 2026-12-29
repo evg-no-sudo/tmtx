@@ -58,6 +58,6 @@
 
 **Stickers and custom emoji.** Test interoperability across clients and homeservers before defining server requirements and pack management.
 
-**Windows.** Prepare a trial build and evaluate session storage, notifications, playback, signing and updates.
+**Windows.** The [x64 test build](docs/windows.md) includes a per-user installer, tray notifications, voice recording, inline playback, local transcription and signed update verification. Before release, test real calls with Element, physical audio devices and an upgrade from a published package.
 
 Priorities may change. The stable Linux release does not depend on stickers or Windows.

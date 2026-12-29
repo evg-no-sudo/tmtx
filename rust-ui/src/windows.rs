@@ -88,7 +88,13 @@ pub fn credentials(
     Ok(Some(Zeroizing::new(String::new())))
 }
 
-pub fn choose(save: bool, media: bool) -> Option<PathBuf> {
+pub fn choose(save: bool) -> Option<PathBuf> {
+    select(save, false, false)?.into_iter().next()
+}
+pub fn attachments(media: bool) -> Option<Vec<PathBuf>> {
+    select(false, media, true)
+}
+fn select(save: bool, media: bool, multiple: bool) -> Option<Vec<PathBuf>> {
     let mut file = vec![0u16; 32768];
     if save {
         for (dst, src) in file.iter_mut().zip("TMTX-keys.txt".encode_utf16()) {
@@ -112,6 +118,7 @@ pub fn choose(save: bool, media: bool) -> Option<PathBuf> {
         lpstrFilter: filter.as_ptr(),
         Flags: OFN_EXPLORER
             | OFN_NOCHANGEDIR
+            | if multiple { OFN_ALLOWMULTISELECT } else { 0 }
             | OFN_PATHMUSTEXIST
             | OFN_DONTADDTORECENT
             | if save {
@@ -132,8 +139,34 @@ pub fn choose(save: bool, media: bool) -> Option<PathBuf> {
     if ok == 0 {
         return None;
     }
-    let path = PathBuf::from(OsString::from_wide(
-        &file[..file.iter().position(|&n| n == 0)?],
-    ));
-    Some(path)
+    selection(&file, multiple)
+}
+
+fn selection(file: &[u16], multiple: bool) -> Option<Vec<PathBuf>> {
+    let mut parts = file
+        .split(|&v| v == 0)
+        .take_while(|s| !s.is_empty())
+        .map(OsString::from_wide);
+    let first = PathBuf::from(parts.next()?);
+    if multiple {
+        let files: Vec<_> = parts.map(|name| first.join(name)).collect();
+        if !files.is_empty() {
+            return Some(files);
+        }
+    }
+    Some(vec![first])
+}
+
+#[test]
+fn single_and_multiple_files() {
+    let wide = |s: &str| s.encode_utf16().collect::<Vec<_>>();
+    let a = PathBuf::from("C:/tmp/файл 1.png");
+    assert_eq!(
+        selection(&wide("C:/tmp/файл 1.png\0\0"), true),
+        Some(vec![a.clone()])
+    );
+    assert_eq!(
+        selection(&wide("C:/tmp\0файл 1.png\0b.txt\0\0"), true),
+        Some(vec![a, "C:/tmp/b.txt".into()])
+    );
 }
