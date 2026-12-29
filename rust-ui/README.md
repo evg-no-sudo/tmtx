@@ -116,6 +116,8 @@ Saved sessions preload avatars from the media cache using an encrypted list of u
 
 After signing in, use a trusted session or choose **Restore** to enter a recovery key or previously configured passphrase. Preserve all spaces. To verify, choose **Verify device** and open another trusted session for the same account. Accept only requests you initiated. Compare all seven emoji in order on both screens. Confirm on both only if they match. Otherwise reject. Verification times out after five minutes. QR codes and verifying other users are not supported.
 
+When reopening a saved session, TMTX requests missing keys for affected rooms. Loading recent messages in quiet rooms is part of normal sync.
+
 A backup key may arrive after verification. Once available, TMTX processes the open room first, then pinned rooms and the rest. Incoming keys trigger decryption retries. If gaps remain, check the same dates on a trusted device and allow its backup to finish. Try **History** again. **Do not reset the backup to fix missing messages.** Verification cannot restore keys absent from the backup and all your devices.
 
 ## Import keys from Element Desktop
@@ -138,13 +140,13 @@ The local page at `127.0.0.1` must connect within 45 seconds. Do not share its o
 
 ## Updates
 
-TMTX checks GitHub releases once at startup outside demo mode. For a manual check, open **Settings → Updates → Check for updates**. The updater matches `tmtx-v` releases to your package target and verifies the signature before requesting authorization and before installation. Quit from the tray and relaunch after updating.
+TMTX checks GitHub releases once at startup outside demo mode. For a manual check, open **Settings → Updates → Check for updates**. The updater matches `tmtx-v` releases to your package target and verifies the signature before requesting authorization and before installation. During download, the progress bar shows the percentage and data transferred. Once installation succeeds, choose **Restart** or **Later**. If you defer, you can restart from **Settings → Updates**. Save drafts before restarting. A temporary session requires another sign-in.
 
 Starting with 0.1.0-29 the package is `tmtx`. Install it manually once when switching from an earlier version. It starts with a new profile and does not migrate old sessions. Have a trusted device or recovery key available and review your privacy settings after signing in. When moving between Debian releases, manually install the matching DEB. APT can fetch required dependencies from configured repositories.
 
 ## Debian packages for amd64
 
-For Debian 13, choose `tmtx_0.1.0-32-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 32 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
+For Debian 13, choose `tmtx_0.1.0-33-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 33 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
 
 ## Third-party components
 

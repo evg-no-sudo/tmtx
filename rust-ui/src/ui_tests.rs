@@ -3017,3 +3017,61 @@ fn mention_mouse_multiple_and_escape() {
     assert_eq!(msg.mentions, ["@ilya:example.org", "@ivan:example.org"]);
     assert_eq!(&*msg.body, "mail@ivan @Харитонов Иван @Харитонов Илья @хар");
 }
+
+#[test]
+fn resumed_backup_fetches_only_missing_keys_and_still_indexes() {
+    let (session, mut rx) = Session::fixture();
+    let mut p = Preview {
+        session: Some(session),
+        online: true,
+        ..Default::default()
+    };
+    p.apply(Update::BackupResumed);
+    for n in 0..38 {
+        let id = Id::try_from(format!("!r{n}:example.org")).unwrap();
+        p.apply(Update::Room(id, format!("room {n}")));
+    }
+    p.request_visible_history();
+    assert!(matches!(rx.try_recv(), Ok(Command::RefreshIndex)));
+    assert!(rx.try_recv().is_err());
+    let quiet = p.rooms[4].id.clone().unwrap();
+    p.apply(Update::Quiet(quiet.clone()));
+    p.request_visible_history();
+    assert!(matches!(rx.try_recv(),Ok(Command::History(id,Page::Resume)) if id==quiet));
+    let missing = p.rooms[7].id.clone().unwrap();
+    p.apply(Update::Undecrypted(missing.clone(), "$missing".into()));
+    p.request_visible_history();
+    assert!(matches!(rx.try_recv(),Ok(Command::RoomKeys(id,_,_,true)) if id==missing));
+    assert!(rx.try_recv().is_err());
+    p.apply(Update::Recovered(Some(true)));
+    assert!(p.rooms.iter().all(|r| r.sweep));
+}
+
+#[test]
+fn updater_shows_download_progress_and_offers_restart_even_outside_settings() {
+    let mut s = Screen::new(900., 620.);
+    let (update, finish) = updater::Updater::fixture();
+    s.app.updater = update;
+    s.app.preferences_page = settings::Page::Updates;
+    s.app.settings = true;
+    s.settle();
+    s.find("62%");
+    s.find("5.0 из 8.0 МБ");
+    s.left("Готово");
+    assert!(!s.app.settings);
+    s.app.rooms[0].draft = "черновик".into();
+    finish();
+    s.settle();
+    s.find("Обновление установлено");
+    s.find("Несохранённые черновики будут потеряны.");
+    assert!(!s.app.updater.restart_requested());
+    s.left("Позже");
+    assert!(!s.app.updater.restart_requested());
+    assert_eq!(s.app.rooms[0].draft, "черновик");
+    assert!(!s.text.iter().any(|(t, _)| t == "Обновление установлено"));
+    s.app.settings = true;
+    s.settle();
+    s.left("Перезапустить TMTX");
+    s.left("Перезапустить");
+    assert!(s.app.updater.restart_requested());
+}

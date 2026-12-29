@@ -164,6 +164,7 @@ pub enum Update {
     People(u64, create::Results),
     Started(create::Started),
     KeyFile(crate::key_file::Outcome),
+    BackupResumed,
     BackupReady(bool),
     RetryKeys {
         changed: bool,
@@ -1010,9 +1011,29 @@ async fn run(
         // Verification and delivery of the backup secret are independent events.
         // Subscribe before checking existing state to cover restored sessions too.
         let backups = client.encryption().backups();
-        let mut states = backups.state_stream();
+        let states = backups.state_stream();
         let mut ready = backups.are_enabled().await;
-        post(Update::BackupReady(ready));
+        // The SDK can finish opening the saved backup *after* restore_session.
+        // Observe its initial state separately, without delaying sync or the UI.
+        let opening = resuming && !ready;
+        let states = futures_util::stream::once(async {
+            if opening {
+                client
+                    .encryption()
+                    .wait_for_e2ee_initialization_tasks()
+                    .await;
+            }
+            opening
+        })
+        .chain(states.map(|_| false));
+        tokio::pin!(states);
+        // A saved backup secret is not a new verification. The local crypto store
+        // is already open and missing sessions will surface during sync.
+        post(if resuming && ready {
+            Update::BackupResumed
+        } else {
+            Update::BackupReady(ready)
+        });
         if !resuming && !ready {
             post(Update::OfferRecovery);
         }
@@ -1117,13 +1138,13 @@ async fn run(
                         Some(())=changes.next(),if !changes.is_empty()=>{},
                         Some(())=receipts.next(),if !receipts.is_empty()=>{},
                         ()=async {if let Some(task)=unlocking.as_mut(){task.await}},if unlocking.is_some()=>{unlocking=None;},
-                        Some(_) = states.next() => {
+                        Some(initial) = states.next() => {
                             let enabled=backups.are_enabled().await;
                             if enabled!=ready {
                                 ready=enabled;
                                 queue.borrow_mut().reset_backup();
                                 if ready {scan=None;}
-                                post(Update::BackupReady(ready));
+                                post(if initial && ready { Update::BackupResumed } else { Update::BackupReady(ready) });
                             }
                         }
                         Some(h)=found.recv()=>{if matches!(h,Update::IndexFailed){scan=None;auto=false;}post(h)},

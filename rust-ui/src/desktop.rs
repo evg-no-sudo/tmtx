@@ -397,7 +397,7 @@ impl eframe::App for Window {
             return;
         }
         let a = window_action(a, close, CLOSE_TO_TRAY.load(SeqCst), tray_available());
-        if self.quitting || a == QUIT {
+        if self.quitting || a == QUIT || app.updater.restart_requested() {
             app.voice = None;
             self.quitting = true;
             HIDDEN.store(false, SeqCst);

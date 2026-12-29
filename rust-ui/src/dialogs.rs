@@ -185,7 +185,8 @@ impl Preview {
         let pending = self
             .rooms
             .iter()
-            .filter(|r| r.needs_restore(true) || r.hydrating)
+            // Fetching recent messages for a quiet room is ordinary sync.
+            .filter(|r| r.needs_keys() || r.repair || (r.hydrating && r.missing_count() > 0))
             .count();
         let transfer = self.working || self.media.user_transfer();
         if self.unlocking || self.key_busy || (self.backup_ready && pending > 0) || transfer {

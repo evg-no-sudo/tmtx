@@ -1704,6 +1704,25 @@ msgstr "Temporary session"
 msgid "После закрытия приложения потребуется новый вход."
 msgstr "You’ll need to sign in again after closing the app."
 
+msgid "Обновление установлено"
+msgstr "Update installed"
+
+#, python-brace-format
+msgid "Перезапустить TMTX, чтобы перейти на версию {0}?"
+msgstr "Restart TMTX to use version {0}?"
+
+msgid "Несохранённые черновики будут потеряны."
+msgstr "Unsaved drafts will be lost."
+
+msgid "Временный сеанс завершится. Потребуется войти снова."
+msgstr "Your temporary session will end. You will need to sign in again."
+
+msgid "Перезапустить"
+msgstr "Restart"
+
+msgid "Не удалось перезапустить TMTX. Закройте приложение и запустите его снова."
+msgstr "Could not restart TMTX. Quit the app and open it again."
+
 msgid "Проверка обновлений доступна в установленном пакете TMTX."
 msgstr "Install a TMTX package to check for updates."
 
@@ -1714,11 +1733,28 @@ msgstr "Version {0} · {1}"
 msgid "Проверяем GitHub…"
 msgstr "Checking GitHub…"
 
-msgid "Загрузка и проверка подписи. Подтвердите установку в системном окне."
-msgstr "Downloading and verifying the signature. Confirm installation in the system dialog."
+msgid "Загрузка обновления"
+msgstr "Downloading update"
 
-msgid "Установлено. Перезапустите TMTX."
-msgstr "Installed. Restart TMTX."
+#, python-brace-format
+msgid "{0} из {1} МБ"
+msgstr "{0} of {1} MB"
+
+msgid "Проверяем подпись пакета…"
+msgstr "Verifying package signature…"
+
+msgid "Устанавливаем обновление…"
+msgstr "Installing update…"
+
+msgid "Если появится системное окно, подтвердите установку."
+msgstr "If prompted by your system, confirm the installation."
+
+#, python-brace-format
+msgid "Установлена версия {0}"
+msgstr "Version {0} installed"
+
+msgid "Перезапустить TMTX"
+msgstr "Restart TMTX"
 
 msgid "APT автоматически установит необходимые зависимости из системных репозиториев."
 msgstr "APT will install required dependencies from system repositories."

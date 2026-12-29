@@ -12,7 +12,7 @@ Check for updates in **Settings → Updates**. The package name remains `tmtx` a
 
 ## Switching from 0.1.0-28 or earlier
 
-Install 0.1.0-32 manually once. The previous updater does not offer the new package name. Wait for pending messages to send and check that you have a recovery key or trusted device. Quit from the tray without signing out or deleting your old profile.
+Install 0.1.0-33 manually once. The previous updater does not offer the new package name. Wait for pending messages to send and check that you have a recovery key or trusted device. Quit from the tray without signing out or deleting your old profile.
 
 The package manager will propose removing the old `tmtx-rust-preview` package if installed. Review the transaction before confirming.
 
@@ -20,7 +20,7 @@ TMTX uses `~/.local/share/tmtx`, `~/.config/tmtx` (or `$XDG_CONFIG_HOME/tmtx`) a
 
 ## 1. Download your package
 
-Get the package and matching `.sig` file from [release 0.1.0-32](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-32). Check `cat /etc/os-release` if unsure of your distribution version.
+Get the package and matching `.sig` file from [release 0.1.0-33](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-33). Check `cat /etc/os-release` if unsure of your distribution version.
 
 - **Mint 22.x** uses `ubuntu24.04`. **Mint 27** uses `ubuntu26.04`.
 - **Debian** uses a separate build per major version. For example, choose `debian12` for Debian 12. Install the matching DEB manually after a distribution upgrade. Debian 10 and 11 packages are for compatibility testing. Use X11 on Plasma 5.14.
@@ -28,14 +28,14 @@ Get the package and matching `.sig` file from [release 0.1.0-32](https://github.
 
 ## 2. Verify the signature
 
-Save the [project public key](https://raw.githubusercontent.com/evg-no-sudo/tmtx/tmtx-v0.1.0-32/packaging/arch/tmtx.asc) as `tmtx.asc` in your download directory. Open a terminal there. Replace the filename below with the one you downloaded. The example uses Mint 22.3.
+Save the [project public key](https://raw.githubusercontent.com/evg-no-sudo/tmtx/tmtx-v0.1.0-33/packaging/arch/tmtx.asc) as `tmtx.asc` in your download directory. Open a terminal there. Replace the filename below with the one you downloaded. The example uses Mint 22.3.
 
 ```bash
-pkg=tmtx_0.1.0-32-ubuntu24.04_amd64.deb
+pkg=tmtx_0.1.0-33-ubuntu24.04_amd64.deb
 gpg --show-keys --fingerprint tmtx.asc
 ```
 
-Confirm the fingerprint independently. For 0.1.0-32 it is `B008 7791 464A F8BD 10BB  8F57 1BD4 9CAA D782 28ED`. Stop on a mismatch. In the same terminal, verify the signature with a temporary keyring.
+Confirm the fingerprint independently. For 0.1.0-33 it is `B008 7791 464A F8BD 10BB  8F57 1BD4 9CAA D782 28ED`. Stop on a mismatch. In the same terminal, verify the signature with a temporary keyring.
 
 ```bash
 (
@@ -47,7 +47,7 @@ Confirm the fingerprint independently. For 0.1.0-32 it is `B008 7791 464A F8BD 1
 )
 ```
 
-Continue only if verification succeeds. [SHA-256 checksums](https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-32/SHA256SUMS-0.1.0-32) are also available.
+Continue only if verification succeeds. [SHA-256 checksums](https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-33/SHA256SUMS-0.1.0-33) are also available.
 
 ## 3. Install and launch
 
@@ -77,4 +77,4 @@ Keep a trusted device available. [Verify the session or use your recovery key](r
 
 ## Future updates
 
-At startup, TMTX checks GitHub for releases. The updater selects the installed package variant and verifies its signature. Closing the window normally hides it in the tray. Use **Quit** to exit completely.
+At startup, TMTX checks GitHub for releases. The updater selects the installed package variant and verifies its signature. After installation, choose **Restart** or **Later**. If your version does not offer a restart, choose **Quit** from the tray and open TMTX again.

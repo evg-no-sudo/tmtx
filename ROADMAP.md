@@ -10,6 +10,7 @@
 
 | Release | Result | Scope |
 | --- | --- | --- |
+| [0.1.0-33](docs/qa/QA-0.1.0-33.md) | Track update progress and choose when to restart. Saved sessions skip repeated full key recovery. | Checked restart with a signed package and compared key requests on a local Synapse server. |
 | [0.1.0-32](docs/qa/QA-0.1.0-32.md) | Mention room members with `@` and search by name or Matrix ID. | Mouse and keyboard selection, multiple mentions and delivery between TMTX clients in an encrypted room. |
 | [0.1.0-31](docs/qa/QA-0.1.0-31.md) | The jump button counts new messages while you browse history. | Checked encrypted chat, muted notifications, redactions and returning from the archive. |
 | [0.1.0-30](docs/qa/QA-0.1.0-30.md) | Jump to the latest message, record voice messages, transcribe locally and choose from five interface languages. | Checked scrolling, draft retention, voice exchange with Element Desktop and Whisper Base transcription. |

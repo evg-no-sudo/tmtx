@@ -1704,6 +1704,25 @@ msgstr "Sesión temporal"
 msgid "После закрытия приложения потребуется новый вход."
 msgstr "Al cerrar la aplicación tendrás que volver a iniciar sesión."
 
+msgid "Обновление установлено"
+msgstr "Actualización instalada"
+
+#, python-brace-format
+msgid "Перезапустить TMTX, чтобы перейти на версию {0}?"
+msgstr "¿Reiniciar TMTX para usar la versión {0}?"
+
+msgid "Несохранённые черновики будут потеряны."
+msgstr "Se perderán los borradores sin guardar."
+
+msgid "Временный сеанс завершится. Потребуется войти снова."
+msgstr "La sesión temporal finalizará. Tendrás que volver a iniciar sesión."
+
+msgid "Перезапустить"
+msgstr "Reiniciar"
+
+msgid "Не удалось перезапустить TMTX. Закройте приложение и запустите его снова."
+msgstr "No se pudo reiniciar TMTX. Cierra la aplicación y vuelve a abrirla."
+
 msgid "Проверка обновлений доступна в установленном пакете TMTX."
 msgstr "Instala el paquete TMTX para buscar actualizaciones."
 
@@ -1714,11 +1733,28 @@ msgstr "Versión {0} · {1}"
 msgid "Проверяем GitHub…"
 msgstr "Consultando GitHub…"
 
-msgid "Загрузка и проверка подписи. Подтвердите установку в системном окне."
-msgstr "Descargando y verificando la firma. Confirma la instalación en el diálogo del sistema."
+msgid "Загрузка обновления"
+msgstr "Descargando actualización"
 
-msgid "Установлено. Перезапустите TMTX."
-msgstr "Instalado. Reinicia TMTX."
+#, python-brace-format
+msgid "{0} из {1} МБ"
+msgstr "{0} de {1} MB"
+
+msgid "Проверяем подпись пакета…"
+msgstr "Verificando la firma del paquete…"
+
+msgid "Устанавливаем обновление…"
+msgstr "Instalando actualización…"
+
+msgid "Если появится системное окно, подтвердите установку."
+msgstr "Confirma la instalación si el sistema lo solicita."
+
+#, python-brace-format
+msgid "Установлена версия {0}"
+msgstr "Versión {0} instalada"
+
+msgid "Перезапустить TMTX"
+msgstr "Reiniciar TMTX"
 
 msgid "APT автоматически установит необходимые зависимости из системных репозиториев."
 msgstr "APT instalará las dependencias desde los repositorios del sistema."

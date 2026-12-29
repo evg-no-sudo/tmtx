@@ -50,9 +50,9 @@ The script runs tests and builds the client and installer in the `dev` profile u
 
 | Target | Example | Requirements |
 | --- | --- | --- |
-| Mint 22.x and 27 | `bash scripts/rust/package-rust-mint.sh 32` | dpkg-deb, desktop-file-validate and a compatible glibc baseline |
-| Arch Linux and CachyOS | `bash scripts/rust/package-rust-arch.sh 32` | makepkg, pacman, bsdtar |
-| Debian 12 | `bash scripts/rust/package-rust-debian.sh 32 12` | dpkg-deb, desktop-file-validate, matching Debian or `DEBIAN_SYSROOT` |
+| Mint 22.x and 27 | `bash scripts/rust/package-rust-mint.sh 33` | dpkg-deb, desktop-file-validate and a compatible glibc baseline |
+| Arch Linux and CachyOS | `bash scripts/rust/package-rust-arch.sh 33` | makepkg, pacman, bsdtar |
+| Debian 12 | `bash scripts/rust/package-rust-debian.sh 33 12` | dpkg-deb, desktop-file-validate, matching Debian or `DEBIAN_SYSROOT` |
 
 Prefer building on each target distribution. When using `DEBIAN_SYSROOT`, configure CMake separately to compile Whisper with compatible C and C++ headers. Use a separate build directory per target. Check glibc and libstdc++ symbol versions with the target loader.
 

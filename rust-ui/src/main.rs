@@ -192,6 +192,7 @@ struct Preview {
     search: search::Search,
     auto_index: bool,
     backup_ready: bool,
+    sweep_new_rooms: bool,
     index_status: String,
     prompt: Option<(Id, actions::Prompt)>,
     media: media::Gallery,
@@ -352,11 +353,14 @@ impl Room {
             && self.messages.len() < 40
             && self.keys_checked == Some(true)
     }
+    fn needs_keys(&self) -> bool {
+        self.keys_checked.is_none() && (self.sweep || self.missing_count() > 0)
+    }
     fn needs_restore(&self, ready: bool) -> bool {
         self.repair
             || (ready && self.needs_tail())
             || (self.quiet && self.archive.is_none())
-            || (ready && self.keys_checked.is_none() && (self.sweep || self.missing_count() > 0))
+            || (ready && self.needs_keys())
     }
     fn missing_count(&self) -> usize {
         self.archive
@@ -895,6 +899,7 @@ impl Preview {
                 match status {
                     Some(true) => {
                         self.apply(Update::BackupReady(true));
+                        self.sweep_new_rooms = true;
                         self.refresh_after_restore = true;
                         for room in &mut self.rooms {
                             room.keys_checked = None;
@@ -910,12 +915,20 @@ impl Preview {
                     )),
                 }
             }
+            Update::BackupResumed => {
+                self.offer_recovery = false;
+                self.backup_ready = true;
+                self.sweep_new_rooms = false;
+                // The worker still expects the UI to start indexing after the snapshot.
+                self.refresh_after_restore = true;
+            }
             Update::BackupReady(ready) => {
                 if ready {
                     self.offer_recovery = false;
                 }
                 if self.backup_ready != ready {
                     self.backup_ready = ready;
+                    self.sweep_new_rooms = ready;
                     self.refresh_after_restore = ready;
                     for room in &mut self.rooms {
                         room.keys_checked = None;
@@ -1253,7 +1266,7 @@ impl Preview {
                     self.rooms.push(Room {
                         id: Some(id),
                         prefill: true,
-                        sweep: self.backup_ready,
+                        sweep: self.sweep_new_rooms,
                         title,
                         ..Default::default()
                     });
@@ -1399,7 +1412,7 @@ impl Preview {
     fn show(&mut self, ctx: &egui::Context) {
         let before = self.appearance;
         before.apply(ctx);
-        self.updater.poll(ctx);
+        self.updater.poll();
         let active = self
             .current
             .and_then(|i| self.rooms.get(i))
@@ -1464,6 +1477,14 @@ impl Preview {
         }
         if let Some(dialog) = &mut self.verification {
             dialog.window(ctx, c);
+        }
+        if self.updater.prompt_pending() && !self.stopping && !self.key_busy {
+            self.updater.restart_dialog(
+                ctx,
+                c,
+                self.voice.is_some() || self.rooms.iter().any(|r| !r.draft.is_empty()),
+                self.temporary && self.session.is_some(),
+            );
         }
         self.mark_visible_read(ctx, tail_visible);
         if self.session.is_some() {
@@ -1546,9 +1567,7 @@ impl Preview {
         };
         let room = &mut self.rooms[i];
         if let Some(id) = room.id.clone() {
-            let backup = self.backup_ready
-                && room.keys_checked.is_none()
-                && (room.sweep || room.missing_count() > 0);
+            let backup = self.backup_ready && room.needs_keys();
             let cmd = if backup || room.repair {
                 let gaps = room.archive.as_ref().map_or(&room.missing, |a| &a.missing);
                 let missing = gaps
@@ -2813,6 +2832,7 @@ fn main() -> eframe::Result {
         winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event().build()?;
     i18n::initialize();
     desktop::start(event_loop.create_proxy());
+    let mut restart_failed = false;
     let mut previous: Option<std::rc::Rc<std::cell::RefCell<Preview>>> = None;
     loop {
         let slot = std::rc::Rc::new(std::cell::RefCell::new(previous.take()));
@@ -2862,6 +2882,11 @@ fn main() -> eframe::Result {
                 if app.rooms.is_empty() && app.session.is_none() && profile::has_store() {
                     app.resume(&cc.egui_ctx);
                 }
+                if restart_failed {
+                    app.updater.restart_failed();
+                    app.settings = true;
+                    app.preferences_page = settings::Page::Updates;
+                }
                 app.config = appearance::Appearance::path();
                 app.appearance = app
                     .config
@@ -2884,6 +2909,16 @@ fn main() -> eframe::Result {
         let Some(app) = output.take() else {
             return Ok(());
         };
+        if app.borrow().updater.restart_requested() {
+            // Window::update has stopped the session and flushed its index. The old
+            // executable can already be unlinked, so use the installed package path.
+            use std::os::unix::process::CommandExt;
+            drop(app);
+            let error = std::process::Command::new("/usr/bin/tmtx").exec();
+            eprintln!("TMTX restart: {error}");
+            restart_failed = true;
+            continue;
+        }
         if !desktop::background(&mut app.borrow_mut(), &mut event_loop)? {
             return Ok(());
         }

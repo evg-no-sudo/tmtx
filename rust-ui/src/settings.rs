@@ -165,7 +165,7 @@ impl Preview {
                                 });
                             });
                             ui.separator();
-                            self.updater.settings(ui);
+                            self.updater.settings(ui, c);
                         }
                         Page::Account => self.account_settings(ui, c),
                         Page::Search => self.search_settings(ui, c),

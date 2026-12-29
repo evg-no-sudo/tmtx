@@ -2257,6 +2257,31 @@ msgid "После закрытия приложения потребуется �
 msgstr ""
 
 #: updater.rs
+msgid "Обновление установлено"
+msgstr ""
+
+#: updater.rs
+#, python-brace-format
+msgid "Перезапустить TMTX, чтобы перейти на версию {0}?"
+msgstr ""
+
+#: updater.rs
+msgid "Несохранённые черновики будут потеряны."
+msgstr ""
+
+#: updater.rs
+msgid "Временный сеанс завершится. Потребуется войти снова."
+msgstr ""
+
+#: updater.rs
+msgid "Перезапустить"
+msgstr ""
+
+#: updater.rs
+msgid "Не удалось перезапустить TMTX. Закройте приложение и запустите его снова."
+msgstr ""
+
+#: updater.rs
 msgid "Проверка обновлений доступна в установленном пакете TMTX."
 msgstr ""
 
@@ -2270,11 +2295,33 @@ msgid "Проверяем GitHub…"
 msgstr ""
 
 #: updater.rs
-msgid "Загрузка и проверка подписи. Подтвердите установку в системном окне."
+msgid "Загрузка обновления"
 msgstr ""
 
 #: updater.rs
-msgid "Установлено. Перезапустите TMTX."
+#, python-brace-format
+msgid "{0} из {1} МБ"
+msgstr ""
+
+#: updater.rs
+msgid "Проверяем подпись пакета…"
+msgstr ""
+
+#: updater.rs
+msgid "Устанавливаем обновление…"
+msgstr ""
+
+#: updater.rs
+msgid "Если появится системное окно, подтвердите установку."
+msgstr ""
+
+#: updater.rs
+#, python-brace-format
+msgid "Установлена версия {0}"
+msgstr ""
+
+#: updater.rs
+msgid "Перезапустить TMTX"
 msgstr ""
 
 #: updater.rs

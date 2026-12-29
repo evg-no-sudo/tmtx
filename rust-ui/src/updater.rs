@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use crate::release::*;
+use crate::{appearance::Colors, dialogs, release::*};
 use eframe::egui;
 use matrix_sdk::{
     reqwest,
@@ -68,7 +68,12 @@ fn allowed(url: &url::Url) -> bool {
             )
         )
 }
-async fn fetch(client: &reqwest::Client, url: String, limit: u64) -> Result<Vec<u8>, ()> {
+async fn fetch(
+    client: &reqwest::Client,
+    url: String,
+    limit: u64,
+    mut progress: impl FnMut(u64),
+) -> Result<Vec<u8>, ()> {
     let mut response = client.get(url).send().await.map_err(|_| ())?;
     if !response.status().is_success() {
         return Err(());
@@ -79,11 +84,12 @@ async fn fetch(client: &reqwest::Client, url: String, limit: u64) -> Result<Vec<
             return Err(());
         }
         data.extend_from_slice(&bytes);
+        progress(data.len() as u64);
     }
     Ok(data)
 }
 
-async fn execute(candidate: Option<Candidate>) -> Result<State, ()> {
+async fn execute(candidate: Option<Candidate>, report: impl Fn(State)) -> Result<State, ()> {
     let (target, current) = installed().ok_or(())?;
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         #[allow(deprecated)]
@@ -107,6 +113,7 @@ async fn execute(candidate: Option<Candidate>) -> Result<State, ()> {
             &client,
             format!("https://api.github.com/repos/{REPO}/releases?per_page=50"),
             2 * 1024 * 1024,
+            |_| {},
         )
         .await?;
         let releases: Value = serde_json::from_slice(&data).map_err(|_| ())?;
@@ -115,18 +122,27 @@ async fn execute(candidate: Option<Candidate>) -> Result<State, ()> {
             None => State::Current,
         });
     };
-    if version(&v).ok_or(())? <= version(&current).ok_or(())? || size > LIMIT {
+    if version(&v).ok_or(())? <= version(&current).ok_or(())? || !(1..=LIMIT).contains(&size) {
         return Err(());
     }
     let url = format!(
         "https://github.com/{REPO}/releases/download/tmtx-v{v}/{}",
         filename(&target, &v)
     );
-    let sig = fetch(&client, format!("{url}.sig"), 8192).await?;
-    let data = fetch(&client, url, size).await?;
+    let sig = fetch(&client, format!("{url}.sig"), 8192, |_| {}).await?;
+    // Avoid queuing a repaint for every network chunk on fast connections.
+    let mut last = 0;
+    let data = fetch(&client, url, size, |received| {
+        if received == size || received - last >= (size / 200).max(1) {
+            last = received;
+            report(State::Downloading(received, size));
+        }
+    })
+    .await?;
     if data.len() as u64 != size || sig.is_empty() {
         return Err(());
     }
+    report(State::Verifying);
     let tmp = tempfile::tempdir().map_err(|_| ())?;
     let signature = tmp.path().join("signature");
     let package = tmp.path().join("package");
@@ -142,17 +158,22 @@ async fn execute(candidate: Option<Candidate>) -> Result<State, ()> {
         .and_then(|_| bundle.write_all(&data))
         .and_then(|_| bundle.rewind())
         .map_err(|_| ())?;
+    report(State::Installing);
     let result = Command::new("/usr/bin/pkexec")
         .arg(format!("{DIR}/install"))
-        .arg(v)
+        .arg(&v)
         .stdin(bundle)
         .status()
         .map_err(|_| ())?;
-    Ok(if result.success() {
-        State::Updated
-    } else {
-        State::Cancelled
-    })
+    Ok(
+        if result.success()
+            && installed().is_some_and(|(platform, version)| platform == target && version == v)
+        {
+            State::Updated(v)
+        } else {
+            State::Cancelled
+        },
+    )
 }
 
 #[derive(Default)]
@@ -162,8 +183,11 @@ enum State {
     Checking,
     Current,
     Available(Candidate),
+    Downloading(u64, u64),
+    Verifying,
     Installing,
-    Updated,
+    Updated(String),
+    RestartFailed,
     Invalid,
     Cancelled,
     Error,
@@ -171,56 +195,161 @@ enum State {
 #[derive(Default)]
 pub struct Updater {
     state: State,
+    prompt: bool,
+    restart: bool,
     task: Option<mpsc::Receiver<State>>,
     info: Option<Option<(String, String)>>,
 }
 impl Updater {
-    fn start(&mut self, ctx: egui::Context, candidate: Option<Candidate>) {
-        self.state = if candidate.is_some() {
-            State::Installing
+    #[cfg(test)]
+    pub(super) fn fixture() -> (Self, impl FnOnce()) {
+        let (tx, rx) = mpsc::channel();
+        tx.send(State::Downloading(5 * 1048576, 8 * 1048576))
+            .unwrap();
+        let updater = Self {
+            task: Some(rx),
+            info: Some(Some(("26.04".into(), "0.1.0-31".into()))),
+            ..Default::default()
+        };
+        (updater, move || {
+            tx.send(State::Verifying).unwrap();
+            tx.send(State::Installing).unwrap();
+            tx.send(State::Updated("0.1.0-32".into())).unwrap();
+        })
+    }
+
+    fn start(&mut self, candidate: Option<Candidate>) {
+        self.state = if let Some((_, size)) = &candidate {
+            State::Downloading(0, *size)
         } else {
             State::Checking
         };
         let (tx, rx) = mpsc::channel();
         self.task = Some(rx);
         std::thread::spawn(move || {
+            let report = |event| {
+                if tx.send(event).is_ok() {
+                    // The native window may have been recreated from the tray.
+                    crate::desktop::wake();
+                }
+            };
             let state = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .ok()
-                .and_then(|rt| rt.block_on(execute(candidate)).ok())
+                .and_then(|rt| rt.block_on(execute(candidate, &report)).ok())
                 .unwrap_or(State::Error);
-            let _ = tx.send(state);
-            ctx.request_repaint();
+            report(state);
         });
     }
-    pub fn poll(&mut self, ctx: &egui::Context) {
+    pub fn poll(&mut self) {
         if self.info.is_none() {
             self.info = Some(installed());
             if self.info.as_ref().is_some_and(Option::is_some)
                 && !std::env::args().any(|a| a == "--demo")
             {
-                self.start(ctx.clone(), None);
+                self.start(None);
             }
         }
-        if let Some(rx) = &self.task {
+        // Drain intermediate progress when the window returns from the tray.
+        while let Some(rx) = &self.task {
             match rx.try_recv() {
                 Ok(state) => {
+                    self.prompt = matches!(state, State::Updated(_));
+                    if !matches!(
+                        state,
+                        State::Downloading(..) | State::Verifying | State::Installing
+                    ) {
+                        self.task = None;
+                    }
                     self.state = state;
-                    self.task = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.state = State::Error;
                     self.task = None;
                 }
-                _ => {}
+                Err(mpsc::TryRecvError::Empty) => break,
             }
         }
     }
     pub fn available(&self) -> bool {
-        matches!(self.state, State::Available(_))
+        matches!(self.state, State::Available(_) | State::Updated(_))
     }
-    pub fn settings(&mut self, ui: &mut egui::Ui) {
+    pub fn prompt_pending(&self) -> bool {
+        self.prompt
+    }
+
+    pub fn restart_requested(&self) -> bool {
+        self.restart
+    }
+
+    pub fn restart_failed(&mut self) {
+        self.info = Some(installed());
+        self.state = State::RestartFailed;
+    }
+
+    pub fn restart_dialog(
+        &mut self,
+        ctx: &egui::Context,
+        c: Colors,
+        unsaved: bool,
+        temporary: bool,
+    ) {
+        let State::Updated(version) = &self.state else {
+            return;
+        };
+        let modal = dialogs::sheet(ctx, "restart-update", c).show(ctx, |ui| {
+            ui.set_width(386.);
+            dialogs::header(ui, 14, gettext!("Обновление установлено"), c);
+            ui.label(gettext!(
+                "Перезапустить TMTX, чтобы перейти на версию {0}?",
+                version
+            ));
+            if unsaved {
+                ui.colored_label(
+                    c.warning,
+                    gettext!("Несохранённые черновики будут потеряны."),
+                );
+            }
+            if temporary {
+                ui.colored_label(
+                    c.warning,
+                    gettext!("Временный сеанс завершится. Потребуется войти снова."),
+                );
+            }
+            ui.add_space(6.);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if dialogs::primary(ui, gettext!("Перезапустить"), true, c) {
+                    self.restart = true;
+                    ctx.request_repaint();
+                }
+                if ui
+                    .add(
+                        egui::Button::new(gettext!("Позже"))
+                            .frame(false)
+                            .min_size(egui::vec2(80., 36.)),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                }
+            });
+        });
+        if modal.should_close() || self.restart {
+            self.prompt = false;
+        }
+    }
+
+    pub fn settings(&mut self, ui: &mut egui::Ui, c: Colors) {
+        if matches!(self.state, State::RestartFailed) {
+            ui.colored_label(
+                c.warning,
+                gettext!(
+                    "Не удалось перезапустить TMTX. Закройте приложение и запустите его снова."
+                ),
+            );
+            return;
+        }
         let Some((target, current)) = self.info.as_ref().and_then(Option::as_ref) else {
             ui.label(gettext!(
                 "Проверка обновлений доступна в установленном пакете TMTX."
@@ -229,22 +358,48 @@ impl Updater {
         };
         ui.label(gettext!("Версия {0} · {1}", current, target));
         let mut action = None;
-        ui.vertical(|ui| match &self.state {
-            State::Checking => {
-                ui.label(gettext!("Проверяем GitHub…"));
+        match &self.state {
+            State::Checking => busy(ui, c, gettext!("Проверяем GitHub…")),
+            State::Downloading(received, total) => {
+                let fraction = *received as f32 / *total as f32;
+                ui.horizontal(|ui| {
+                    ui.strong(gettext!("Загрузка обновления"));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.colored_label(c.accent, format!("{}%", received * 100 / total));
+                    });
+                });
+                ui.add(
+                    egui::ProgressBar::new(fraction)
+                        .desired_height(7.)
+                        .fill(c.accent),
+                );
+                ui.weak(gettext!(
+                    "{0} из {1} МБ",
+                    format_args!("{:.1}", *received as f64 / 1048576.),
+                    format_args!("{:.1}", *total as f64 / 1048576.)
+                ));
             }
+            State::Verifying => busy(ui, c, gettext!("Проверяем подпись пакета…")),
             State::Installing => {
-                ui.label(gettext!("Загрузка и проверка подписи. Подтвердите установку в системном окне."));
+                busy(ui, c, gettext!("Устанавливаем обновление…"));
+                ui.weak(gettext!(
+                    "Если появится системное окно, подтвердите установку."
+                ));
             }
-            State::Updated => {
-                ui.label(gettext!("Установлено. Перезапустите TMTX."));
+            State::Updated(v) => {
+                ui.strong(gettext!("Установлена версия {0}", v));
+                if dialogs::primary(ui, gettext!("Перезапустить TMTX"), true, c) {
+                    self.prompt = true;
+                }
             }
             State::Available((v, size)) => {
                 if target != "arch" {
                     ui.small(gettext!("APT автоматически установит необходимые зависимости из системных репозиториев."));
                 }
                 if ui
-                    .button(gettext!("Скачать и установить {0} ({1} МБ)", v,
+                    .button(gettext!(
+                        "Скачать и установить {0} ({1} МБ)",
+                        v,
                         format_args!("{:.1}", *size as f64 / 1048576.)
                     ))
                     .clicked()
@@ -263,21 +418,59 @@ impl Updater {
                     State::Current => gettext!("Новых выпусков нет"),
                     State::Invalid => gettext!("Подпись недействительна. Установка заблокирована."),
                     State::Cancelled => gettext!("Установка отменена или завершилась ошибкой."),
-                    State::Error => gettext!("Ошибка загрузки. Проверьте сеть и повторите попытку."),
+                    State::Error => {
+                        gettext!("Ошибка загрузки. Проверьте сеть и повторите попытку.")
+                    }
                     _ => "",
                 });
             }
-        });
-        if let Some(c) = action {
-            self.start(ui.ctx().clone(), c);
+        }
+        if let Some(candidate) = action {
+            self.start(candidate);
         }
     }
+}
+
+fn busy(ui: &mut egui::Ui, c: Colors, text: &str) {
+    ui.horizontal_wrapped(|ui| {
+        ui.add(egui::Spinner::new().size(16.).color(c.accent));
+        ui.label(text);
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn updater_does_not_prompt_after_cancel_error_or_disconnection() {
+        for outcome in [
+            Some(State::Cancelled),
+            Some(State::Invalid),
+            Some(State::Error),
+            None,
+        ] {
+            let (tx, rx) = mpsc::channel();
+            let mut u = Updater {
+                info: Some(None),
+                task: Some(rx),
+                ..Default::default()
+            };
+            tx.send(State::Verifying).unwrap();
+            u.poll();
+            assert!(matches!(u.state, State::Verifying) && u.task.is_some());
+            if let Some(state) = outcome {
+                tx.send(state).unwrap();
+            }
+            drop(tx);
+            u.poll();
+            assert!(matches!(
+                u.state,
+                State::Error | State::Invalid | State::Cancelled
+            ));
+            assert!(u.task.is_none() && !u.prompt && !u.restart_requested());
+        }
+    }
     #[test]
     fn only_matching_packages() {
         let release = |v: &str, t: &str| {
