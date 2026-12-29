@@ -137,7 +137,8 @@ impl Preview {
                             ui.add_space(10.);
                             self.language_picker(ui,false);
                             ui.separator();
-                            self.media.speech_settings(ui,&mut self.notice);
+                            #[cfg(unix)]
+self.media.speech_settings(ui,&mut self.notice);
                         }
                         Page::Look => self.look(ui, c),
                         Page::Alerts => {

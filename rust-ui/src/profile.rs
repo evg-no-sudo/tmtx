@@ -1,14 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#[cfg(windows)]
+use crate::windows::credentials as secrets;
 use matrix_sdk::{authentication::matrix::MatrixSession, ruma::exports::serde_json};
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 use std::{
     fs::{self, File},
-    io::{Read, Write},
-    os::unix::fs::{DirBuilderExt, MetadataExt},
+    io::Read,
     path::PathBuf,
+};
+#[cfg(unix)]
+use std::{
+    io::Write,
     process::{Command, Stdio},
 };
 use zeroize::Zeroizing;
+fn profile_dir() -> Option<PathBuf> {
+    #[cfg(unix)]
+    let dir = PathBuf::from(std::env::var_os("HOME")?).join(".local/share/tmtx");
+    #[cfg(windows)]
+    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("TMTX");
+    dir.is_absolute().then_some(dir)
+}
+fn directory() -> fs::DirBuilder {
+    #[cfg(windows)]
+    return fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        let mut builder = fs::DirBuilder::new();
+        builder.mode(0o700);
+        builder
+    }
+}
 
 #[derive(Default, Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -26,12 +51,14 @@ pub struct Profile {
     root: PathBuf,
 }
 
+#[cfg(unix)]
 const UNAVAILABLE: &str =
     gettext_noop!("Связка ключей недоступна. Проверьте Secret Service и secret-tool.");
 const NOT_FOUND: &str = gettext_noop!("Сохранённый сеанс не найден.");
 const EXISTS: &str =
     gettext_noop!("Профиль уже существует. Выберите «Продолжить сохранённый сеанс».");
 const DAMAGED: &str = gettext_noop!("Не удалось открыть сохранённый профиль.");
+#[cfg(unix)]
 fn secrets(
     action: &str,
     input: Option<&str>,
@@ -103,40 +130,36 @@ fn secrets(
 }
 fn random_key() -> Option<Zeroizing<String>> {
     let mut bytes = Zeroizing::new([0u8; 32]);
-    File::open("/dev/urandom")
-        .ok()?
-        .read_exact(bytes.as_mut())
-        .ok()?;
+    getrandom::fill(bytes.as_mut()).ok()?;
     Some(Zeroizing::new(
         bytes.iter().map(|b| format!("{b:02x}")).collect(),
     ))
 }
 pub fn has_store() -> bool {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .is_some_and(|home| {
-            home.is_absolute()
-                && home
-                    .join(".local/share/tmtx/store")
-                    .symlink_metadata()
-                    .is_ok_and(|m| m.is_dir())
-        })
+    profile_dir().is_some_and(|home| {
+        home.join("store")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_dir())
+    })
 }
 impl Profile {
     pub fn open(mode: Mode, cancelled: impl FnMut() -> bool) -> Result<Self, &'static str> {
-        let root = PathBuf::from(std::env::var_os("HOME").ok_or(crate::i18n::gettext(DAMAGED))?)
-            .join(".local/share/tmtx");
-        if !root.is_absolute() {
-            return Err(crate::i18n::gettext(DAMAGED));
-        }
-        fs::DirBuilder::new()
+        let root = profile_dir().ok_or(crate::i18n::gettext(DAMAGED))?;
+        directory()
             .recursive(true)
-            .mode(0o700)
             .create(&root)
             .map_err(|_| crate::i18n::gettext(DAMAGED))?;
         let meta = root
             .symlink_metadata()
             .map_err(|_| crate::i18n::gettext(DAMAGED))?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if !meta.is_dir() || meta.file_attributes() & 0x400 != 0 {
+                return Err(crate::i18n::gettext(DAMAGED));
+            }
+        }
+        #[cfg(unix)]
         if !meta.is_dir()
             || meta.mode() & 0o077 != 0
             || meta.uid()
@@ -146,6 +169,15 @@ impl Profile {
         {
             return Err(crate::i18n::gettext(DAMAGED));
         }
+        #[cfg(windows)]
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(root.join("profile.lock"))
+            .map_err(|_| crate::i18n::gettext(DAMAGED))?;
+        #[cfg(unix)]
         let lock = File::open(&root).map_err(|_| crate::i18n::gettext(DAMAGED))?;
         lock.try_lock()
             .map_err(|_| gettext!("Профиль используется другим процессом TMTX."))?;
@@ -172,8 +204,7 @@ impl Profile {
                 return Err(crate::i18n::gettext(EXISTS));
             }
             let key = random_key().ok_or(crate::i18n::gettext(DAMAGED))?;
-            fs::DirBuilder::new()
-                .mode(0o700)
+            directory()
                 .create(&db)
                 .map_err(|_| crate::i18n::gettext(DAMAGED))?;
             (key, None)

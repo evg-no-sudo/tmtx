@@ -51,6 +51,9 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 impl Appearance {
     pub fn path() -> Option<PathBuf> {
+        #[cfg(windows)]
+        let dir = PathBuf::from(std::env::var_os("APPDATA")?);
+        #[cfg(unix)]
         let dir = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())

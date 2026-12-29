@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#[cfg(unix)]
 pub(crate) mod input;
+#[cfg(unix)]
 mod player;
+#[cfg(unix)]
 mod transcript;
 mod viewer;
 use super::*;
@@ -18,7 +21,9 @@ pub enum Goal {
     View,
     Save,
     Copy,
+    #[cfg(unix)]
     Play(bool),
+    #[cfg(unix)]
     Transcribe,
     Discard,
 }
@@ -104,7 +109,9 @@ struct Prepared {
 type Decoded = (Load, Vec<u8>, Option<Prepared>);
 #[derive(Default)]
 pub struct Gallery {
+    #[cfg(unix)]
     transcript: transcript::Transcript,
+    #[cfg(unix)]
     player: Option<player::Player>,
     loaded: BTreeMap<Key, Picture>,
     skipped: BTreeSet<Key>,
@@ -168,7 +175,7 @@ fn save_to(path: &Path, data: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 fn save_path(name: &str) -> String {
-    let home = std::env::var_os("HOME")
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(std::path::PathBuf::from)
         .unwrap_or_default();
     let dir = ["Загрузки", "Downloads"]
@@ -210,9 +217,11 @@ fn wayland_copy(pixels: &image::RgbaImage) -> std::io::Result<()> {
 }
 
 impl Gallery {
+    #[cfg(unix)]
     pub fn speech_settings(&mut self, ui: &mut egui::Ui, notice: &mut dialogs::Notices) {
         self.transcript.settings(ui, notice);
     }
+    #[cfg(unix)]
     pub fn stop_playback(&mut self) {
         self.player = None;
         if let Some(load) = &mut self.request
@@ -222,6 +231,7 @@ impl Gallery {
         }
     }
     pub fn release_graphics(&mut self) {
+        #[cfg(unix)]
         self.stop_playback();
         self.loaded.clear();
         self.skipped.clear();
@@ -242,9 +252,11 @@ impl Gallery {
     }
     pub fn clear(&mut self, room: &Id, event: Option<&str>) {
         let matches = |k: &Key| &k.0 == room && event.is_none_or(|e| e == k.1);
+        #[cfg(unix)]
         if self.player.as_ref().is_some_and(|p| matches(&p.key)) {
             self.player = None;
         }
+        #[cfg(unix)]
         self.transcript.clear(matches);
         self.loaded.retain(|k, _| !matches(k));
         self.skipped.retain(|k| !matches(k));
@@ -269,6 +281,7 @@ impl Gallery {
             return;
         }
         let key = (id.clone(), msg.id.clone());
+        #[cfg(unix)]
         if goal == Goal::Transcribe && self.transcript.toggle(&key) {
             return;
         }
@@ -284,6 +297,7 @@ impl Gallery {
             id.clone(),
             Job::Download(msg.id.clone(), file),
         )) {
+            #[cfg(unix)]
             if matches!(goal, Goal::Play(_)) {
                 self.player = None;
             }
@@ -310,6 +324,7 @@ impl Gallery {
     ) {
         let Some(media) = &msg.media else { return };
         let key = (id.clone(), msg.id.clone());
+        #[cfg(unix)]
         if media.kind.playable() {
             self.playback_controls(ui, &key, media, chosen, colors);
             if media.kind == MediaKind::Voice {
@@ -393,6 +408,7 @@ impl Gallery {
         let Some(load) = self.request.take_if(|l| l.key.0 == id && l.key.1 == event) else {
             return;
         };
+        #[cfg(unix)]
         if load.goal == Goal::Transcribe {
             self.transcript.receive(load.key, bytes);
             return;
@@ -400,6 +416,7 @@ impl Gallery {
         if load.goal == Goal::Discard {
             return;
         }
+        #[cfg(unix)]
         if let Goal::Play(video) = load.goal {
             self.player = Some(player::Player::start(load.key, bytes, video));
             return;
@@ -480,6 +497,7 @@ impl Gallery {
         session: Option<&Session>,
         c: appearance::Colors,
     ) {
+        #[cfg(unix)]
         self.transcript.poll(ctx, notice, c);
         self.texture_limit = ctx.input(|i| i.max_texture_side) as u32;
         if let Some(rx) = &self.copying {
@@ -575,6 +593,7 @@ impl Gallery {
     }
 }
 #[test]
+#[cfg(unix)]
 fn save_never_overwrites_or_follows_link() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("test");

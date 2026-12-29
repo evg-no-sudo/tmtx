@@ -77,7 +77,13 @@ pub(crate) const LANGUAGES: [(&str, &str); 5] = [
     ("fr", "Français"),
 ];
 const AUTO: usize = LANGUAGES.len();
-static SYSTEM: LazyLock<usize> = LazyLock::new(|| detect(|name| env::var(name).ok()));
+static SYSTEM: LazyLock<usize> = LazyLock::new(|| {
+    #[cfg(windows)]
+    if let Some(locale) = crate::windows::locale() {
+        return parse(&locale).unwrap_or(1);
+    }
+    detect(|name| env::var(name).ok())
+});
 #[cfg(not(test))]
 static CHOICE: AtomicUsize = AtomicUsize::new(AUTO);
 #[cfg(test)]

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #![recursion_limit = "256"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
 #[macro_use]
 mod i18n;
 mod actions;
@@ -9,6 +10,8 @@ mod calls;
 mod create;
 mod delivery;
 mod desktop;
+#[cfg(windows)]
+mod windows;
 use delivery::Delivery;
 mod dialogs;
 mod emoji;
@@ -27,6 +30,7 @@ mod search;
 mod settings;
 mod signin;
 mod verification;
+#[cfg(unix)]
 mod voice;
 use network::{Command, Page, ReadMode};
 use profile::Mode;
@@ -199,6 +203,7 @@ struct Preview {
     working: bool,
     progress: (usize, usize),
     paste: paste::Paste,
+    #[cfg(unix)]
     voice: Option<voice::Draft>,
     appearance: appearance::Appearance,
     config: Option<std::path::PathBuf>,
@@ -1413,11 +1418,13 @@ impl Preview {
         let before = self.appearance;
         before.apply(ctx);
         self.updater.poll();
+        #[cfg(unix)]
         let active = self
             .current
             .and_then(|i| self.rooms.get(i))
             .and_then(|r| r.id.as_ref())
             .filter(|_| !self.stopping);
+        #[cfg(unix)]
         self.media.poll_player(ctx, active, &mut self.notice);
         let mut tail_visible = false;
         self.content(ctx, &mut tail_visible);
@@ -1482,7 +1489,13 @@ impl Preview {
             self.updater.restart_dialog(
                 ctx,
                 c,
-                self.voice.is_some() || self.rooms.iter().any(|r| !r.draft.is_empty()),
+                {
+                    #[cfg(unix)]
+                    let recording = self.voice.is_some();
+                    #[cfg(windows)]
+                    let recording = false;
+                    recording || self.rooms.iter().any(|r| !r.draft.is_empty())
+                },
                 self.temporary && self.session.is_some(),
             );
         }
@@ -1674,7 +1687,11 @@ impl Preview {
         if live {
             let waiting = self.stopping || (!self.synced && !self.online) || self.rooms.is_empty();
             if waiting {
-                self.voice = None;
+                #[cfg(unix)]
+                {
+                    self.voice = None;
+                }
+                #[cfg(unix)]
                 self.media.stop_preview();
                 self.session_screen(ctx);
                 return;
@@ -1682,6 +1699,7 @@ impl Preview {
         }
         let accent = c.accent;
         self.sidebar(ctx);
+        #[cfg(unix)]
         self.check_voice();
         let Some(current) = self.current else {
             // Sync order is not a user selection. Continue recovery without
@@ -1710,6 +1728,7 @@ impl Preview {
         egui::TopBottomPanel::bottom("composer")
             .frame(Frame::new().fill(c.base).inner_margin(14))
             .show(ctx, |ui| {
+                #[cfg(unix)]
                 if self.voice_bar(ui, c) {
                     return;
                 }
@@ -1813,6 +1832,7 @@ impl Preview {
                             }
                         });
                     }
+                    #[cfg(unix)]
                     if let Some((id, _)) = attachment_button
                         && room.draft.is_empty()
                         && room.reply.is_none()
@@ -2832,6 +2852,9 @@ fn main() -> eframe::Result {
         winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event().build()?;
     i18n::initialize();
     desktop::start(event_loop.create_proxy());
+    #[cfg(windows)]
+    let restart_failed = false;
+    #[cfg(unix)]
     let mut restart_failed = false;
     let mut previous: Option<std::rc::Rc<std::cell::RefCell<Preview>>> = None;
     loop {
@@ -2909,6 +2932,7 @@ fn main() -> eframe::Result {
         let Some(app) = output.take() else {
             return Ok(());
         };
+        #[cfg(unix)]
         if app.borrow().updater.restart_requested() {
             // Window::update has stopped the session and flushed its index. The old
             // executable can already be unlinked, so use the installed package path.

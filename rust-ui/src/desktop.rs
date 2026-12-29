@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+#[cfg(unix)]
 use ksni::TrayMethods;
+#[cfg(unix)]
+use std::thread;
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -8,7 +11,6 @@ use std::{
         Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU8, Ordering::SeqCst},
     },
-    thread,
 };
 
 const SHOW: u8 = 1;
@@ -30,6 +32,7 @@ static HIDDEN: AtomicBool = AtomicBool::new(false);
 static MAIN: OnceLock<winit::event_loop::EventLoopProxy<eframe::UserEvent>> = OnceLock::new();
 static CONTEXT: Mutex<Option<egui::Context>> = Mutex::new(None);
 static ALERTS: OnceLock<tokio::sync::mpsc::Sender<()>> = OnceLock::new();
+#[cfg(unix)]
 static FAILED: AtomicBool = AtomicBool::new(false);
 
 pub fn wake() {
@@ -44,6 +47,7 @@ pub fn wake() {
         });
     }
 }
+#[cfg(unix)]
 fn action(a: u8) {
     ACTION.store(a, SeqCst);
     wake()
@@ -63,7 +67,9 @@ pub fn unread(count: u64) {
         });
     }
 }
+#[cfg(unix)]
 struct Tray(u64);
+#[cfg(unix)]
 fn draw_badge(data: &mut image::RgbaImage, n: u64) {
     if n == 0 {
         return;
@@ -112,6 +118,7 @@ fn draw_badge(data: &mut image::RgbaImage, n: u64) {
     }
 }
 #[test]
+#[cfg(unix)]
 fn badge_counts_and_caps() {
     use ksni::Tray as _;
     let pixels = |n| Tray(n).icon_pixmap().remove(0).data;
@@ -119,6 +126,7 @@ fn badge_counts_and_caps() {
     assert!(pixels(100) == pixels(u64::MAX));
     assert!(Tray(123).title().contains("123"));
 }
+#[cfg(unix)]
 impl ksni::Tray for Tray {
     fn id(&self) -> String {
         "tmtx".into()
@@ -190,6 +198,7 @@ pub fn alert() {
         }
     }
 }
+#[cfg(unix)]
 async fn notify() -> zbus::Result<()> {
     let bus = zbus::Connection::session().await?;
     let proxy = zbus::Proxy::new(
@@ -217,9 +226,22 @@ async fn notify() -> zbus::Result<()> {
         .await?;
     Ok(())
 }
+#[cfg(windows)]
+pub fn start(proxy: winit::event_loop::EventLoopProxy<eframe::UserEvent>) {
+    MAIN.set(proxy).ok();
+    TRAY_STATE.store(UNAVAILABLE, SeqCst);
+    CLOSE_TO_TRAY.store(false, SeqCst);
+}
+#[cfg(windows)]
+pub fn settings(ui: &mut egui::Ui, _: appearance::Colors) {
+    ui.weak(gettext!("Трей недоступен. Крестик закроет приложение."));
+}
+
+#[cfg(unix)]
 fn path() -> Option<std::path::PathBuf> {
     appearance::Appearance::path().map(|p| p.with_file_name("desktop"))
 }
+#[cfg(unix)]
 pub fn settings(ui: &mut egui::Ui, colors: appearance::Colors) {
     let mut n = NOTIFY.load(SeqCst);
     let mut c = CLOSE_TO_TRAY.load(SeqCst);
@@ -263,6 +285,7 @@ pub fn settings(ui: &mut egui::Ui, colors: appearance::Colors) {
         }
     }
 }
+#[cfg(unix)]
 pub fn start(proxy: winit::event_loop::EventLoopProxy<eframe::UserEvent>) {
     MAIN.set(proxy).ok();
     if let Some(p) = path() {
@@ -398,7 +421,10 @@ impl eframe::App for Window {
         }
         let a = window_action(a, close, CLOSE_TO_TRAY.load(SeqCst), tray_available());
         if self.quitting || a == QUIT || app.updater.restart_requested() {
-            app.voice = None;
+            #[cfg(unix)]
+            {
+                app.voice = None;
+            }
             self.quitting = true;
             HIDDEN.store(false, SeqCst);
             if let Some(session) = app.session.as_mut() {
@@ -425,7 +451,10 @@ impl eframe::App for Window {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         if a == HIDE {
-            app.voice = None;
+            #[cfg(unix)]
+            {
+                app.voice = None;
+            }
             HIDDEN.store(true, SeqCst);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -443,7 +472,10 @@ impl eframe::App for Window {
 }
 impl Preview {
     pub(super) fn release_graphics(&mut self) {
-        self.voice = None;
+        #[cfg(unix)]
+        {
+            self.voice = None;
+        }
         self.avatars.release_graphics();
         self.media.release_graphics();
         self.paste.release_graphics();
@@ -469,7 +501,7 @@ pub fn background(
     app.recovery_open = false;
     app.key_dialog = None;
     app.recovery = Default::default();
-    #[cfg(target_env = "gnu")]
+    #[cfg(all(unix, target_env = "gnu"))]
     // SAFETY: glibc's thread-safe trim only releases unused heap pages.
     unsafe {
         libc::malloc_trim(0);

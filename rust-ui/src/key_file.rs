@@ -2,10 +2,13 @@
 //! Password-protected Megolm room key transfers. Only the Matrix SDK handles key material.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt;
 use std::{
     fs::OpenOptions,
     io::{Read, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
@@ -31,10 +34,30 @@ pub type Outcome = Result<Done, &'static str>;
 
 // Validate resource bounds before calling the SDK. It accepts a file path and reopens it,
 // so make a private snapshot of the encrypted input rather than validating a mutable path.
+fn private_dir() -> tempfile::Builder<'static, 'static> {
+    #[cfg(windows)]
+    return tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        let mut builder = tempfile::Builder::new();
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+        builder
+    }
+}
 fn snapshot(path: &Path) -> Result<(tempfile::TempDir, PathBuf), &'static str> {
     let file = OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .custom_flags({
+            #[cfg(unix)]
+            {
+                libc::O_NOFOLLOW | libc::O_NONBLOCK
+            }
+            #[cfg(windows)]
+            {
+                0x00200000
+            } // FILE_FLAG_OPEN_REPARSE_POINT
+        })
         .open(path)
         .map_err(|_| gettext!("Не удалось открыть файл ключей."))?;
     let meta = file.metadata().map_err(|_| crate::i18n::gettext(INVALID))?;
@@ -70,15 +93,15 @@ fn snapshot(path: &Path) -> Result<(tempfile::TempDir, PathBuf), &'static str> {
     if !(1..=5_000_000).contains(&rounds) {
         return Err(gettext!("Неподдерживаемые параметры файла ключей."));
     }
-    let dir = tempfile::Builder::new()
-        .permissions(std::fs::Permissions::from_mode(0o700))
+    let dir = private_dir()
         .tempdir()
         .map_err(|_| crate::i18n::gettext(INVALID))?;
     let tmp = dir.path().join("keys");
-    OpenOptions::new()
-        .write(true)
+    let mut out = OpenOptions::new();
+    #[cfg(unix)]
+    out.mode(0o600);
+    out.write(true)
         .create_new(true)
-        .mode(0o600)
         .open(&tmp)
         .and_then(|mut f| f.write_all(data.trim().as_bytes()))
         .map_err(|_| crate::i18n::gettext(INVALID))?;
@@ -120,8 +143,7 @@ pub async fn run(client: &matrix_sdk::Client, job: Job) -> Outcome {
                 if path.symlink_metadata().is_ok() {
                     return Err(gettext!("Файл уже существует. Выберите другое имя."));
                 }
-                let dir = tempfile::Builder::new()
-                    .permissions(std::fs::Permissions::from_mode(0o700))
+                let dir = private_dir()
                     .tempdir_in(parent)
                     .map_err(|_| crate::i18n::gettext(WRITE))?;
                 let tmp =
@@ -204,7 +226,12 @@ impl Dialog {
         let (send, recv) = std::sync::mpsc::channel();
         self.picker = Some(recv);
         std::thread::spawn(move || {
+            #[cfg(windows)]
+            let result = crate::windows::choose(export, false)
+                .and_then(|p| p.into_os_string().into_string().ok());
+            #[cfg(unix)]
             let mut result = None;
+            #[cfg(unix)]
             for (bin, args) in [
                 (
                     "/usr/bin/kdialog",
@@ -305,10 +332,13 @@ impl Dialog {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::symlink};
+    use std::{
+        fs,
+        os::unix::fs::{PermissionsExt, symlink},
+    };
     #[test]
     fn file_snapshot_is_private_and_does_not_follow_links() {
         let dir = tempfile::tempdir().unwrap();

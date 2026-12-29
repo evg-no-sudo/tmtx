@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::network::{Command, Id, Session, Upload};
 use eframe::egui;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt;
 use std::{
     io::{Cursor, Read},
-    os::unix::fs::OpenOptionsExt,
     path::PathBuf,
     sync::mpsc,
 };
@@ -118,7 +121,16 @@ fn files(paths: Vec<PathBuf>) -> Result<Vec<Item>> {
         }
         let f = std::fs::OpenOptions::new()
             .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .custom_flags({
+                #[cfg(unix)]
+                {
+                    libc::O_NOFOLLOW | libc::O_NONBLOCK
+                }
+                #[cfg(windows)]
+                {
+                    0x00200000
+                } // FILE_FLAG_OPEN_REPARSE_POINT
+            })
             .open(&path)
             .map_err(|_| crate::i18n::gettext(INVALID))?;
         let meta = f.metadata().map_err(|_| crate::i18n::gettext(INVALID))?;
@@ -147,11 +159,21 @@ pub enum Source {
     File,
 }
 
+#[cfg(unix)]
 const PICKER_ERROR: &str =
     gettext_noop!("Не удалось открыть окно выбора файлов. Перетащите файлы в чат.");
+#[cfg(unix)]
 const MEDIA_FILTER: &str =
     "*.png *.PNG *.jpg *.JPG *.jpeg *.JPEG *.mp4 *.MP4 *.m4v *.M4V *.webm *.WEBM *.mov *.MOV";
 
+#[cfg(windows)]
+fn pick(media: bool) -> Result<Contents> {
+    match crate::windows::choose(false, media) {
+        Some(file) => files(vec![file]).map(Contents::Items),
+        None => Ok(Contents::Cancelled),
+    }
+}
+#[cfg(unix)]
 fn pick(media: bool) -> Result<Contents> {
     let title = if media {
         gettext!("Фото или видео")
@@ -181,6 +203,7 @@ fn pick(media: bool) -> Result<Contents> {
     }
 }
 
+#[cfg(unix)]
 fn selected_files(output: &[u8]) -> Result<Contents> {
     let s = std::str::from_utf8(output).map_err(|_| crate::i18n::gettext(INVALID))?;
     // Two slashes cannot occur inside a local filename. Leave spaces and
@@ -326,9 +349,11 @@ pub struct Paste {
     sending: bool,
 }
 impl Paste {
+    #[cfg(unix)]
     pub fn confirming(&self) -> bool {
         self.pending.is_some()
     }
+    #[cfg(unix)]
     pub fn queue_voice(&mut self, session: &Session, id: Id, clip: Upload) -> bool {
         if self.busy()
             || self.pending.is_some()
@@ -568,6 +593,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn picker_keeps_spaces_pipes_and_non_ascii_names_in_multiple_files() {
         let dir = tempfile::tempdir().unwrap();
         let first = dir.path().join("отчёт | 1.txt");
@@ -601,6 +627,7 @@ mod tests {
         let path = d.path().join("file");
         let link = d.path().join("link");
         std::fs::write(&path, b"ok").unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink(&path, &link).unwrap();
         let spoof = d.path().join("file\u{202e}gpj");
         std::fs::write(&spoof, b"ok").unwrap();

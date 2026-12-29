@@ -24,6 +24,11 @@ pub fn version(text: &str) -> Option<[u32; 4]> {
     (parsed[3] > 0).then_some(parsed)
 }
 
+#[cfg(windows)]
+pub fn installed() -> Option<(String, String)> {
+    None
+}
+#[cfg(unix)]
 pub fn installed() -> Option<(String, String)> {
     let data = std::fs::read_to_string(format!("{DIR}/target")).ok()?;
     let (target, current) = data.trim().split_once(' ')?;
