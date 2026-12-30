@@ -10,6 +10,7 @@
 
 | Release | Result | Scope |
 | --- | --- | --- |
+| [0.1.0-37](docs/qa/QA-0.1.0-37.md) | TinyASR for local Russian transcription, alongside Whisper. | Compared [word errors, time and memory](docs/qa/speech-ru.md) on Linux and Windows 10 and 11. |
 | [0.1.0-36](docs/qa/QA-0.1.0-36.md) | Floating message field with attachment and emoji controls inside. | Checked multiline paste, button alignment and sending in narrow and wide windows. |
 | [0.1.0-35](docs/qa/QA-0.1.0-35.md) | Stable scrolling as images load and automatic GPU or CPU selection for local transcription. | Checked text position in 35- and 500-message chats, Intel Arc A380 acceleration and CPU fallback on Linux. |
 | [0.1.0-34](docs/qa/QA-0.1.0-34.md) | Display names, scrolling after a reaction and Enter to send attachments. | Tested receipt and reaction menus, draft retention and scroll position in short and long chats. |
@@ -25,7 +26,7 @@
 
 ## Next update · windows, input and notifications
 
-- [ ] Check built-in microphones, Bluetooth headsets, input switching and denied microphone access. Compare Whisper Base and Small on speech in all five interface languages.
+- [ ] Check built-in microphones, Bluetooth headsets, input switching and denied microphone access. Extend the [Russian speech comparison](docs/qa/speech-ru.md) to noisy conversations. Compare Whisper Base and Small in the other four interface languages.
 - [ ] Fix the 29-pixel downward shift when restoring a window from the tray on Plasma 5.14 and 5.27 under X11. Plasma 5.14 also shifted it right by four pixels.
 - [ ] Check typing immediately after Enter, layout switching, multiline paste and search in Cinnamon and Plasma on X11 and Wayland.
 - [ ] Test panel restarts, missing tray support, notification counts at the end of a conversation and when browsing older history.

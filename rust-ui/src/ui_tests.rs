@@ -2807,6 +2807,20 @@ fn language_picker_on_login_and_in_settings() {
     assert_eq!(s.app.user, "sample");
     s.left("Settings");
     s.left("Language");
+    let models = [
+        "TinyASR · 37.4 MiB",
+        "Whisper Base · 142 MiB",
+        "Whisper Small · 466 MiB",
+    ];
+    let current = models
+        .into_iter()
+        .find(|label| s.text.iter().any(|(t, _)| t == label))
+        .unwrap();
+    s.left(current);
+    for model in models {
+        assert!(s.bounds.contains_rect(s.find(model)));
+    }
+    s.left("Speech recognition");
     for (name, title, code) in [
         ("Deutsch", "Sprache", "de"),
         ("Español", "Idioma", "es"),

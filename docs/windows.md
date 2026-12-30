@@ -1,6 +1,6 @@
 # TMTX on Windows x64
 
-This test build shares the Linux 0.1.0-36 client, UI and Matrix SDK. The installer and app do not have Authenticode signatures. Use a disposable account for testing.
+This test build shares the Linux 0.1.0-37 client, UI and Matrix SDK. The installer and app do not have Authenticode signatures. Use a disposable account for testing.
 
 ## Install and run
 
@@ -10,7 +10,7 @@ The setup program installs for the current user under `%LOCALAPPDATA%\Programs\T
 - The close button hides the app in the notification area by default. Click the tray icon to restore the chat or use **Quit** in its context menu. If Explorer cannot register the icon, the close button exits. Change this in **Settings → Notifications**.
 - The tray icon counts unread notifications up to 99+. Background notifications omit message content. Windows notification settings can suppress them.
 - Use the microphone next to the empty composer to record a voice message. Enable microphone access for desktop apps in Windows. The app uses WinMM and bundled FFmpeg to produce Ogg/Opus.
-- The player uses bundled libmpv. Transcription runs locally. Keep tmtx-speech-gpu.exe beside tmtx.exe for automatic Vulkan acceleration. If it is unavailable, TMTX uses the CPU. The first request downloads the selected Whisper model under `%LOCALAPPDATA%\TMTX\models`. Calls use the default browser.
+- The player uses bundled libmpv. Transcription runs locally. TinyASR runs on the CPU. For Whisper, keep tmtx-speech-gpu.exe beside tmtx.exe for automatic Vulkan acceleration with CPU fallback. On first use, approve the selected model download under `%LOCALAPPDATA%\TMTX\models`. Calls use the default browser.
 - Preferences are in `%APPDATA%\tmtx`, the local profile in `%LOCALAPPDATA%\TMTX`, and the session and database key in Windows Credential Manager under `TMTX/Matrix/v1`. The uninstaller preserves the profile. Sign out first to remove the saved session.
 
 ## Cross-build on Linux
@@ -20,7 +20,7 @@ Use Rust 1.96 with the x86_64-pc-windows-gnu standard library, MinGW-w64 POSIX G
 ```bash
 export CARGO_PROFILE_DEV_DEBUG=0
 bash scripts/rust/build-windows.sh
-bash scripts/rust/package-windows.sh 0.1.0-36 /path/to/runtime
+bash scripts/rust/package-windows.sh 0.1.0-37 /path/to/runtime
 ```
 
 With older MinGW headers missing the thread power throttling definitions, set the following compatibility flags before building.

@@ -1048,11 +1048,20 @@ msgstr "No se pudo transcribir el mensaje."
 msgid "Не удалось разобрать речь."
 msgstr "No se detectó voz clara."
 
-msgid "Base · 142 МиБ"
-msgstr "Base · 142 MiB"
+msgid "TinyASR · 37,4 МиБ"
+msgstr "TinyASR · 37,4 MiB"
 
-msgid "Small · 466 МиБ"
-msgstr "Small · 466 MiB"
+msgid "Whisper Base · 142 МиБ"
+msgstr "Whisper Base · 142 MiB"
+
+msgid "Whisper Small · 466 МиБ"
+msgstr "Whisper Small · 466 MiB"
+
+msgid "Язык интерфейса"
+msgstr "Idioma de la interfaz"
+
+msgid "Автоопределение"
+msgstr "Detectar automáticamente"
 
 msgid "Распознавание речи"
 msgstr "Reconocimiento de voz"
@@ -1060,11 +1069,8 @@ msgstr "Reconocimiento de voz"
 msgid "Не удалось сохранить выбор модели."
 msgstr "No se pudo guardar la selección del modelo."
 
-msgid "Язык интерфейса"
-msgstr "Idioma de la interfaz"
-
-msgid "Автоопределение"
-msgstr "Detectar automáticamente"
+msgid "TinyASR · Русский, английский, украинский"
+msgstr "TinyASR · ruso, inglés y ucraniano"
 
 msgid "Язык речи"
 msgstr "Idioma hablado"
@@ -1075,8 +1081,8 @@ msgstr "El modelo se descarga la primera vez. La transcripción se realiza en es
 msgid "Расшифровка голосовых"
 msgstr "Transcripción de voz"
 
-msgid "Загрузить модель Whisper с Hugging Face? Аудио и текст останутся на этом устройстве."
-msgstr "¿Descargar el modelo Whisper de Hugging Face? El audio y el texto se quedan en este dispositivo."
+msgid "Загрузить модель с Hugging Face? Аудио и текст останутся на этом устройстве."
+msgstr "¿Descargar el modelo de Hugging Face? El audio y el texto se quedan en este dispositivo."
 
 msgid "Загрузить"
 msgstr "Descargar"

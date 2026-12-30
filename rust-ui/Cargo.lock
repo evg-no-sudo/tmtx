@@ -5198,6 +5198,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinyasr"
+version = "0.1.0"
+
+[[package]]
 name = "tinystr"
 version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5224,6 +5228,7 @@ dependencies = [
  "chacha20poly1305",
  "chrono",
  "eframe",
+ "flate2",
  "futures-util",
  "getrandom 0.4.4",
  "gettext",
@@ -5241,6 +5246,7 @@ dependencies = [
  "serde",
  "sha2 0.11.3",
  "tempfile",
+ "tinyasr",
  "tokio",
  "tokio-tungstenite",
  "unicode-segmentation",

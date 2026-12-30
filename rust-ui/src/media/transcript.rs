@@ -31,11 +31,39 @@ struct Note {
 #[derive(Default)]
 pub(super) struct Transcript {
     model: Option<Model>,
+    locale: Option<&'static str>,
     damaged: Option<Model>,
     language: Option<&'static str>,
     prompt: Option<(Key, Vec<u8>)>,
     job: Option<Job>,
     notes: VecDeque<Note>,
+}
+
+fn supported_languages(
+    model: Model,
+    ui: &'static str,
+) -> impl Iterator<Item = (&'static str, &'static str)> + Clone {
+    [
+        ("ui", gettext!("Язык интерфейса")),
+        ("auto", gettext!("Автоопределение")),
+    ]
+    .into_iter()
+    .filter(move |(code, _)| *code != "ui" || resolve_language(model, "ui", ui) != "auto")
+    .chain(
+        crate::i18n::LANGUAGES
+            .into_iter()
+            .filter(move |(code, _)| model != Model::Tiny || matches!(*code, "en" | "ru")),
+    )
+    .chain((model == Model::Tiny).then_some(("uk", "Українська")))
+}
+
+fn resolve_language(model: Model, pref: &'static str, ui: &'static str) -> &'static str {
+    let code = if pref == "ui" { ui } else { pref };
+    if model == Model::Tiny && !matches!(code, "en" | "ru" | "uk") {
+        "auto"
+    } else {
+        code
+    }
 }
 
 impl Transcript {
@@ -45,50 +73,72 @@ impl Transcript {
         self.job.take_if(|job| matches(&job.key));
     }
 
+    fn model(&mut self) -> Model {
+        let ui = crate::i18n::code();
+        if self.locale != Some(ui) {
+            self.locale = Some(ui);
+            self.model = None;
+            self.language = None;
+            self.notes.clear();
+        }
+        *self.model.get_or_insert_with(Model::selected)
+    }
+
     fn language(&mut self) -> &'static str {
+        let model = self.model();
         *self.language.get_or_insert_with(|| {
-            let pref = engine::preference("language");
-            match pref.as_deref() {
-                Some("auto") => "auto",
-                other => crate::i18n::LANGUAGES
-                    .iter()
-                    .find(|(code, _)| Some(*code) == other)
-                    .map_or("ui", |&(code, _)| code),
-            }
+            let pref = engine::preference(model.language_key()).or_else(|| {
+                // Inherit an existing Russian speech choice even with a non-Russian UI.
+                if model == Model::Tiny {
+                    engine::preference("language").filter(|lang| lang == "ru")
+                } else {
+                    None
+                }
+            });
+            supported_languages(model, crate::i18n::code())
+                .find(|(code, _)| Some(*code) == pref.as_deref())
+                .map_or("ui", |(code, _)| code)
         })
     }
 
     fn spoken_language(&mut self) -> &'static str {
-        match self.language() {
-            "ui" => crate::i18n::code(),
-            code => code,
-        }
+        let pref = self.language();
+        resolve_language(self.model.unwrap(), pref, crate::i18n::code())
     }
 
     pub fn settings(&mut self, ui: &mut egui::Ui, notice: &mut Notices) {
-        let selected = self.model.get_or_insert_with(Model::selected);
+        let mut selected = self.model();
         ui.label(egui::RichText::new(gettext!("Распознавание речи")).strong());
-        ui.horizontal_wrapped(|ui| {
-            for m in [Model::Base, Model::Small] {
-                if ui.selectable_label(*selected == m, m.label()).clicked() {
-                    if m.select().is_ok() {
-                        if *selected != m {
-                            self.notes.clear();
+        egui::ComboBox::from_id_salt("speech-model-choice")
+            .width(ui.available_width())
+            .selected_text(selected.label())
+            .show_ui(ui, |ui| {
+                for m in [Model::Tiny, Model::Base, Model::Small] {
+                    if ui.selectable_label(selected == m, m.label()).clicked() {
+                        if m.select().is_ok() {
+                            if selected != m {
+                                self.notes.clear();
+                                self.language = None;
+                            }
+                            selected = m;
+                            self.model = Some(m);
+                        } else {
+                            notice.error(gettext!("Не удалось сохранить выбор модели."));
                         }
-                        *selected = m;
-                    } else {
-                        notice.error(gettext!("Не удалось сохранить выбор модели."));
                     }
                 }
-            }
-        });
+            });
+        let model = selected;
         let current = self.language();
-        let languages = [
-            ("ui", gettext!("Язык интерфейса")),
-            ("auto", gettext!("Автоопределение")),
-        ]
-        .into_iter()
-        .chain(crate::i18n::LANGUAGES);
+        let languages = supported_languages(model, crate::i18n::code());
+        let current = if current == "ui" && self.spoken_language() == "auto" {
+            "auto"
+        } else {
+            current
+        };
+        if model == Model::Tiny {
+            ui.small(gettext!("TinyASR · Русский, английский, украинский"));
+        }
         let label = languages
             .clone()
             .find(|(code, _)| *code == current)
@@ -101,11 +151,14 @@ impl Transcript {
                 .show_ui(ui, |ui| {
                     for (code, name) in languages {
                         if ui.selectable_label(current == code, name).clicked() {
-                            if engine::save("language", code).is_ok() {
+                            if engine::save(model.language_key(), code).is_ok() {
                                 if current != code {
                                     self.notes.clear();
                                 }
-                                self.language = Some(code);
+                                // An unpinned model can change when Russian is selected.
+                                // Resolve it now so the prompt and the next launch agree.
+                                self.model = Some(Model::selected());
+                                self.language = None;
                             } else {
                                 notice.error(gettext!("Не удалось сохранить язык."));
                             }
@@ -123,7 +176,7 @@ impl Transcript {
         self.job.is_some() || self.prompt.is_some()
     }
     pub fn receive(&mut self, key: Key, bytes: Vec<u8>) {
-        let model = *self.model.get_or_insert_with(Model::selected);
+        let model = self.model();
         if self.damaged != Some(model) && model.installed() {
             self.start(key, bytes, false);
         } else {
@@ -132,7 +185,7 @@ impl Transcript {
     }
 
     fn start(&mut self, key: Key, bytes: Vec<u8>, download: bool) {
-        let model = *self.model.get_or_insert_with(Model::selected);
+        let model = self.model();
         let progress = Arc::new(AtomicUsize::new(if download { 0 } else { 100 }));
         let meter = progress.clone();
         let language = self.spoken_language();
@@ -148,17 +201,19 @@ impl Transcript {
     pub fn poll(&mut self, ctx: &egui::Context, notice: &mut Notices, c: Colors) {
         if self.prompt.is_some() {
             let mut ok = false;
-            let modal=dialogs::sheet(ctx,"speech-model",c).show(ctx,|ui|{
+            let modal = dialogs::sheet(ctx, "speech-model", c).show(ctx, |ui| {
                 ui.set_width(390.);
-                dialogs::header(ui,8,gettext!("Расшифровка голосовых"),c);
-                self.settings(ui,notice);
-                let model=self.model.unwrap();
-                if self.damaged!=Some(model) && model.installed(){
-                    ok=dialogs::actions(ui,gettext!("Продолжить"),true,c);
+                dialogs::header(ui, 8, gettext!("Расшифровка голосовых"), c);
+                self.settings(ui, notice);
+                let model = self.model.unwrap();
+                if self.damaged != Some(model) && model.installed() {
+                    ok = dialogs::actions(ui, gettext!("Продолжить"), true, c);
                     return;
                 }
-                ui.label(gettext!("Загрузить модель Whisper с Hugging Face? Аудио и текст останутся на этом устройстве."));
-                ok=dialogs::actions(ui,gettext!("Загрузить"),true,c);
+                ui.label(gettext!(
+                    "Загрузить модель с Hugging Face? Аудио и текст останутся на этом устройстве."
+                ));
+                ok = dialogs::actions(ui, gettext!("Загрузить"), true, c);
             });
             if ok {
                 let (key, bytes) = self.prompt.take().unwrap();
@@ -183,7 +238,7 @@ impl Transcript {
                 if self.damaged == Some(job.model) {
                     self.damaged = None;
                 }
-                if self.model != Some(job.model) || self.spoken_language() != job.language {
+                if self.model() != job.model || self.spoken_language() != job.language {
                     return;
                 }
                 self.notes.push_back(Note {
@@ -314,4 +369,21 @@ fn transcripts_are_bound_to_the_room_and_cleared_on_redaction() {
     t.prompt = Some((a.clone(), vec![1, 2]));
     t.clear(|key| key == &a);
     assert!(t.prompt.is_none());
+}
+
+#[test]
+fn language_selection_respects_the_installed_pack() {
+    let codes = |model| {
+        supported_languages(model, "ru")
+            .map(|p| p.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(codes(Model::Tiny), ["ui", "auto", "ru", "en", "uk"]);
+    assert!(!supported_languages(Model::Tiny, "de").any(|(code, _)| code == "ui" || code == "de"));
+    assert_eq!(codes(Model::Base), codes(Model::Small));
+    assert_ne!(Model::Base.language_key(), Model::Tiny.language_key());
+    assert_eq!(resolve_language(Model::Tiny, "ui", "ru"), "ru");
+    assert_eq!(resolve_language(Model::Tiny, "ui", "fr"), "auto");
+    assert_eq!(resolve_language(Model::Tiny, "uk", "de"), "uk");
+    assert_eq!(resolve_language(Model::Small, "ui", "de"), "de");
 }

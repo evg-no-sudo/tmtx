@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#[cfg(test)]
+mod benchmark;
 mod gpu;
+mod tiny;
 use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt;
@@ -24,11 +27,11 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Model {
-    #[default]
     Base,
     Small,
+    Tiny,
 }
 fn directory() -> Option<PathBuf> {
     #[cfg(windows)]
@@ -63,10 +66,30 @@ pub(super) fn save(key: &str, value: &str) -> std::io::Result<()> {
 }
 impl Model {
     pub fn selected() -> Self {
-        if preference("selected").as_deref() == Some("small") {
-            Self::Small
+        Self::from_pref(
+            preference("selected").as_deref(),
+            preference("language").as_deref(),
+            crate::i18n::code(),
+        )
+    }
+
+    fn from_pref(key: Option<&str>, speech: Option<&str>, ui: &str) -> Self {
+        let russian = match speech {
+            None | Some("ui") => ui == "ru",
+            Some(code) => code == "ru",
+        };
+        match key {
+            Some("tinyasr") => Self::Tiny,
+            Some("small") => Self::Small,
+            None if russian => Self::Tiny,
+            _ => Self::Base,
+        }
+    }
+    pub fn language_key(self) -> &'static str {
+        if self == Self::Tiny {
+            "tinyasr-language"
         } else {
-            Self::Base
+            "language"
         }
     }
     pub fn select(self) -> std::io::Result<()> {
@@ -74,48 +97,86 @@ impl Model {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::Base => gettext!("Base · 142 МиБ"),
-            Self::Small => gettext!("Small · 466 МиБ"),
+            Self::Tiny => gettext!("TinyASR · 37,4 МиБ"),
+            Self::Base => gettext!("Whisper Base · 142 МиБ"),
+            Self::Small => gettext!("Whisper Small · 466 МиБ"),
         }
     }
     fn name(self) -> &'static str {
         match self {
             Self::Base => "base",
+            Self::Tiny => "tinyasr",
             Self::Small => "small",
         }
     }
-    fn size(self) -> u64 {
+    fn assets(self) -> &'static [Asset] {
         match self {
-            Self::Base => 147951465,
-            Self::Small => 487601967,
+            Self::Base => &[Asset {
+                name: "ggml-base.bin",
+                size: 147951465,
+                digest: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+            }],
+            Self::Small => &[Asset {
+                name: "ggml-small.bin",
+                size: 487601967,
+                digest: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+            }],
+            Self::Tiny => tiny::ASSETS,
         }
-    }
-    fn digest(self) -> &'static str {
-        match self {
-            Self::Base => "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
-            Self::Small => "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
-        }
-    }
-    fn file(self) -> Option<PathBuf> {
-        directory().map(|d| d.join(format!("ggml-{}.bin", self.name())))
     }
     pub fn installed(self) -> bool {
-        self.file().is_some_and(|p| {
-            p.metadata()
-                .is_ok_and(|m| m.is_file() && m.len() == self.size())
-        })
+        self.assets().iter().all(|asset| asset.installed())
     }
     async fn download(self, progress: &AtomicUsize) -> Result<()> {
+        let total = self.assets().iter().map(|a| a.size).sum::<u64>();
+        let mut done = 0;
+        for asset in self.assets() {
+            if !asset.installed() || asset.load().is_err() {
+                asset.download(progress, done, total).await?;
+            }
+            done += asset.size;
+        }
+        Ok(())
+    }
+}
+
+struct Asset {
+    name: &'static str,
+    size: u64,
+    digest: &'static str,
+}
+
+impl Asset {
+    fn file(&self) -> Option<PathBuf> {
+        directory().map(|d| d.join(self.name))
+    }
+    fn installed(&self) -> bool {
+        self.file().is_some_and(|p| {
+            p.metadata()
+                .is_ok_and(|m| m.is_file() && m.len() == self.size)
+        })
+    }
+    fn url(&self) -> String {
+        if self.name.ends_with(".gz") {
+            format!(
+                "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/{}",
+                self.name
+            )
+        } else {
+            format!(
+                "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{}",
+                self.name
+            )
+        }
+    }
+    async fn download(&self, progress: &AtomicUsize, offset: u64, package: u64) -> Result<()> {
         let storage = STORE;
         let failure = FETCH;
         let path = self.file().ok_or(storage)?;
         let dir = path.parent().ok_or(storage)?;
         model_dir().create(dir).map_err(|_| storage)?;
         let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(|_| storage)?;
-        let url = format!(
-            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{}.bin",
-            self.name()
-        );
+        let url = self.url();
         let client = matrix_sdk::reqwest::Client::builder()
             .https_only(true)
             .connect_timeout(Duration::from_secs(20))
@@ -132,33 +193,37 @@ impl Model {
         let mut digest = Sha256::new();
         while let Some(bytes) = response.chunk().await.map_err(|_| failure)? {
             total += bytes.len() as u64;
-            if total > self.size() {
+            if total > self.size {
                 return Err(failure);
             }
             temp.write_all(&bytes).map_err(|_| storage)?;
             digest.update(&bytes);
-            progress.store((total * 100 / self.size()) as usize, Ordering::Relaxed);
+            progress.store(
+                ((total + offset) * 100 / package) as usize,
+                Ordering::Relaxed,
+            );
         }
-        if total != self.size() || hex(&digest.finalize()) != self.digest() {
+        if total != self.size || hex(&digest.finalize()) != self.digest {
             return Err(BAD);
         }
         temp.persist(path).map_err(|_| storage)?;
         Ok(())
     }
-    fn load(self) -> Result<Vec<u8>> {
+    fn load(&self) -> Result<Vec<u8>> {
         let bad = BAD;
         let path = self.file().ok_or(bad)?;
         let file = fs::File::open(&path).map_err(|_| bad)?;
-        let mut data = Vec::with_capacity(self.size() as usize + 1);
-        file.take(self.size() + 1)
+        let mut data = Vec::with_capacity(self.size as usize + 1);
+        file.take(self.size + 1)
             .read_to_end(&mut data)
             .map_err(|_| bad)?;
-        if data.len() as u64 != self.size() || hex(&Sha256::digest(&data)) != self.digest() {
+        if data.len() as u64 != self.size || hex(&Sha256::digest(&data)) != self.digest {
             return Err(bad);
         }
         Ok(data)
     }
-
+}
+impl Model {
     pub fn run(
         self,
         bytes: Vec<u8>,
@@ -179,8 +244,14 @@ impl Model {
                 .block_on(self.download(progress))?;
         }
         progress.store(100, Ordering::Relaxed);
-        let model = self.load()?;
-        Self::transcribe(model, &pcm, language)
+        self.recognize(&pcm, language)
+    }
+
+    fn recognize(self, pcm: &[f32], language: &str) -> Result<String> {
+        match self {
+            Self::Tiny => tiny::recognize(pcm, language),
+            Self::Base | Self::Small => Self::transcribe(self.assets()[0].load()?, pcm, language),
+        }
     }
 
     fn transcribe(model: Vec<u8>, pcm: &[f32], language: &str) -> Result<String> {
@@ -247,7 +318,7 @@ fn windows_offline_speech() {
 fn automatic_speech_backend() {
     let dir = PathBuf::from(std::env::var_os("TMTX_SPEECH_FIXTURES").unwrap());
     let data = fs::read(dir.join("ggml-base.bin")).unwrap();
-    assert_eq!(hex(&Sha256::digest(&data)), Model::Base.digest());
+    assert_eq!(hex(&Sha256::digest(&data)), Model::Base.assets()[0].digest);
     let pcm: Vec<_> = fs::read(dir.join("speech.f32"))
         .unwrap()
         .chunks_exact(4)
@@ -263,4 +334,88 @@ fn automatic_speech_backend() {
         _ => panic!("expected cpu or vulkan"),
     };
     assert!(text.chars().filter(|c| ('а'..='я').contains(c)).count() > 6);
+}
+
+#[test]
+fn speech_assets_and_saved_choices() {
+    for model in [Model::Tiny, Model::Base, Model::Small] {
+        assert_eq!(Model::from_pref(Some(model.name()), None, "ru"), model);
+        for asset in model.assets() {
+            assert_eq!(asset.digest.len(), 64);
+            assert!(asset.url().ends_with(asset.name));
+            assert!(asset.url().starts_with("https://huggingface.co/"));
+        }
+    }
+    assert_eq!(
+        Model::Tiny.assets().iter().map(|a| a.size).sum::<u64>(),
+        39_215_792
+    );
+    assert_eq!(Model::Base.assets()[0].name, "ggml-base.bin");
+    assert_eq!(Model::Small.assets()[0].name, "ggml-small.bin");
+}
+
+#[test]
+fn only_russian_speech_defaults_to_tinyasr() {
+    assert_eq!(Model::from_pref(None, None, "ru"), Model::Tiny);
+    assert_eq!(Model::from_pref(None, Some("ui"), "ru"), Model::Tiny);
+    assert_eq!(Model::from_pref(None, Some("ru"), "en"), Model::Tiny);
+    assert_eq!(Model::from_pref(None, Some("fr"), "ru"), Model::Base);
+    assert_eq!(Model::from_pref(None, Some("auto"), "ru"), Model::Base);
+    assert_eq!(Model::from_pref(None, None, "en"), Model::Base);
+}
+
+#[test]
+fn speech_selection_survives_restart() {
+    // Each run sees only the temporary profile. Never modify process-wide env in a test.
+    const STEP: &str = "TMTX_TEST_SPEECH_PREF_STEP";
+    if let Ok(step) = std::env::var(STEP) {
+        let dir = directory().unwrap();
+        assert!(
+            dir.parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .join("speech-test-profile")
+                .is_file()
+        );
+        match step.as_str() {
+            "write" => {
+                assert_eq!(Model::selected(), Model::Tiny);
+                Model::Base.select().unwrap();
+                assert_eq!(Model::selected(), Model::Base);
+                Model::Tiny.select().unwrap();
+                save(Model::Tiny.language_key(), "uk").unwrap();
+            }
+            "switch" => {
+                assert_eq!(Model::selected(), Model::Tiny);
+                Model::Small.select().unwrap();
+                save(Model::Small.language_key(), "fr").unwrap();
+            }
+            "read" => {
+                assert_eq!(Model::selected(), Model::Small);
+                assert_eq!(
+                    preference(Model::Tiny.language_key()).as_deref(),
+                    Some("uk")
+                );
+                assert_eq!(
+                    preference(Model::Small.language_key()).as_deref(),
+                    Some("fr")
+                );
+            }
+            _ => panic!("unexpected step"),
+        }
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("speech-test-profile"), b"").unwrap();
+    for step in ["write", "switch", "read"] {
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("speech_selection_survives_restart")
+            .env("XDG_DATA_HOME", dir.path())
+            .env("LOCALAPPDATA", dir.path())
+            .env(STEP, step)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+    }
 }

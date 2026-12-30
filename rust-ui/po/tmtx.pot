@@ -269,7 +269,7 @@ msgstr ""
 msgid "Звонок"
 msgstr ""
 
-#: calls/ui.rs
+#: calls/ui.rs desktop/win_tray.rs
 msgid "Входящий звонок"
 msgstr ""
 
@@ -1386,11 +1386,23 @@ msgid "Не удалось разобрать речь."
 msgstr ""
 
 #: media/transcript/engine.rs
-msgid "Base · 142 МиБ"
+msgid "TinyASR · 37,4 МиБ"
 msgstr ""
 
 #: media/transcript/engine.rs
-msgid "Small · 466 МиБ"
+msgid "Whisper Base · 142 МиБ"
+msgstr ""
+
+#: media/transcript/engine.rs
+msgid "Whisper Small · 466 МиБ"
+msgstr ""
+
+#: media/transcript.rs
+msgid "Язык интерфейса"
+msgstr ""
+
+#: media/transcript.rs
+msgid "Автоопределение"
 msgstr ""
 
 #: media/transcript.rs
@@ -1402,11 +1414,7 @@ msgid "Не удалось сохранить выбор модели."
 msgstr ""
 
 #: media/transcript.rs
-msgid "Язык интерфейса"
-msgstr ""
-
-#: media/transcript.rs
-msgid "Автоопределение"
+msgid "TinyASR · Русский, английский, украинский"
 msgstr ""
 
 #: media/transcript.rs
@@ -1422,7 +1430,7 @@ msgid "Расшифровка голосовых"
 msgstr ""
 
 #: media/transcript.rs
-msgid "Загрузить модель Whisper с Hugging Face? Аудио и текст останутся на этом устройстве."
+msgid "Загрузить модель с Hugging Face? Аудио и текст останутся на этом устройстве."
 msgstr ""
 
 #: media/transcript.rs

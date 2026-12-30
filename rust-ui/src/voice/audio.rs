@@ -57,6 +57,10 @@ fn convert(tool: &str, args: &[&str], data: Vec<u8>, limit: usize) -> Option<Vec
 
 #[cfg(unix)]
 pub(crate) fn decode(bytes: Vec<u8>) -> Result<Vec<f32>, &'static str> {
+    #[cfg(test)]
+    if let Ok(binary) = std::env::var("TMTX_TEST_FFMPEG") {
+        return decode_with(&binary, bytes);
+    }
     decode_with("/usr/bin/ffmpeg", bytes)
 }
 
