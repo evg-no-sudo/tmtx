@@ -13,8 +13,7 @@ MinGW-w64 libwinpthread and GCC 13 POSIX libraries (libgcc, libstdc++)
 https://www.mingw-w64.org/ and https://gcc.gnu.org/
 GCC Runtime Library Exception https://www.gnu.org/licenses/gcc-exception-3.1.html
 
-Speech recognition uses whisper.cpp (MIT) via whisper-rs.
-https://github.com/ggml-org/whisper.cpp
+Speech recognition uses TinyASR. See the notices below.
 Model files are downloaded separately on request.
 
 Vulkan Loader 1.4.370.0 (MSYS2 mingw-w64-x86_64-vulkan-loader)

@@ -14,7 +14,6 @@ debian10 = ["mpv1", "glutin-winit/prefer-egl"]
 [dependencies]
 tinyasr = { path = "vendor/tinyasr" }
 flate2 = "1"
-whisper-rs = { version = "0.16", default-features = false }
 gettext = "0.4"
 sha2 = "0.11"
 glutin-winit = { version = "0.5", default-features = false, optional = true }
@@ -82,11 +81,6 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.image]
 opt-level = 2
-
-# Avoid token-level debug output from whisper.cpp in packaged builds.
-[profile.dev.package.whisper-rs-sys]
-debug-assertions = false
-opt-level = 3
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security_Credentials", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_Media_Audio"] }

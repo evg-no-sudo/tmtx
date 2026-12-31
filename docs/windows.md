@@ -1,6 +1,6 @@
 # TMTX on Windows x64
 
-This test build shares the Linux 0.1.0-37 client, UI and Matrix SDK. The installer and app do not have Authenticode signatures. Use a disposable account for testing.
+This test build shares the Linux 0.1.0-38 client, UI and Matrix SDK. The installer and app do not have Authenticode signatures. Use a disposable account for testing.
 
 ## Install and run
 
@@ -10,17 +10,17 @@ The setup program installs for the current user under `%LOCALAPPDATA%\Programs\T
 - The close button hides the app in the notification area by default. Click the tray icon to restore the chat or use **Quit** in its context menu. If Explorer cannot register the icon, the close button exits. Change this in **Settings → Notifications**.
 - The tray icon counts unread notifications up to 99+. Background notifications omit message content. Windows notification settings can suppress them.
 - Use the microphone next to the empty composer to record a voice message. Enable microphone access for desktop apps in Windows. The app uses WinMM and bundled FFmpeg to produce Ogg/Opus.
-- The player uses bundled libmpv. Transcription runs locally. TinyASR runs on the CPU. For Whisper, keep tmtx-speech-gpu.exe beside tmtx.exe for automatic Vulkan acceleration with CPU fallback. On first use, approve the selected model download under `%LOCALAPPDATA%\TMTX\models`. Calls use the default browser.
-- Preferences are in `%APPDATA%\tmtx`, the local profile in `%LOCALAPPDATA%\TMTX`, and the session and database key in Windows Credential Manager under `TMTX/Matrix/v1`. The uninstaller preserves the profile. Sign out first to remove the saved session.
+- The player uses bundled libmpv. Transcription runs locally. TinyASR runs on the CPU. Choose Russian, English or automatic detection. On first use, approve the TinyASR download under `%LOCALAPPDATA%\TMTX\models`. Calls use the default browser.
+- Preferences are in `%APPDATA%\tmtx`. Profiles are under `%LOCALAPPDATA%\TMTX`. The original profile keeps its Windows Credential Manager entry `TMTX/Matrix/v1`. Each additional account uses a separate directory and a separate credential entry with the same opaque profile ID. The uninstaller preserves saved sessions. To remove a session, switch to that account and sign out.
 
 ## Cross-build on Linux
 
-Use Rust 1.96 with the x86_64-pc-windows-gnu standard library, MinGW-w64 POSIX GCC/G++, windres, libclang, CMake, GNU gettext, Python 3, NSIS, GnuPG and zip. Use an absolute Cargo target directory. The script runs Cargo outside the Linux configuration to regenerate whisper.cpp bindings for the Windows ABI.
+Use Rust 1.96 with the x86_64-pc-windows-gnu standard library, MinGW-w64 POSIX GCC/G++, windres, libclang, CMake, GNU gettext, Python 3, NSIS, GnuPG and zip. Use an absolute Cargo target directory.
 
 ```bash
 export CARGO_PROFILE_DEV_DEBUG=0
 bash scripts/rust/build-windows.sh
-bash scripts/rust/package-windows.sh 0.1.0-37 /path/to/runtime
+bash scripts/rust/package-windows.sh 0.1.0-38 /path/to/runtime
 ```
 
 With older MinGW headers missing the thread power throttling definitions, set the following compatibility flags before building.
@@ -37,11 +37,11 @@ The installed edition looks for a newer `tmtx-v<version>` release containing `tm
 
 ## Verification
 
-Run the test executable alongside the bundled runtime files with `--test-threads=1`. The saved-session test uses a mock server, an isolated Credential Manager entry and a temporary directory with Cyrillic characters. It checks exclusive access, device identity after reopening the encrypted database, and logout cleanup.
+Run the test executable alongside the bundled runtime files with `--test-threads=1`. The saved-session test uses a mock server, isolated Credential Manager entries and a temporary directory with Cyrillic characters. It checks exclusive access, device identity after reopening the encrypted database, and whether logging out leaves the other profile intact.
 
 Set `TMTX_TEST_SLOW_LOGIN=1` to exercise a 150-second server delay instead of one second in `login_respects_server_retry_and_reports_rejection`. The loopback server requests a delay, then rejects the dummy credentials. The test checks that the SDK waited and the client reported the rejection.
 
-Run the remaining tests separately with `--ignored --test-threads=1` on a disposable desktop with an audio input and output. Set `TMTX_MATRIX_FIXTURES` to a private fixture directory and use a temporary LOCALAPPDATA with a verified Base model. Fixtures include a Russian sample.ogg, video.mp4, image.png, report.txt, a CA certificate, a client certificate and key, and qa.json with server, password and room for two test accounts named alpha and beta. The server requires client TLS and both users must belong to the same encrypted room. The signature test uses a separate sign folder containing gpgv.exe, a test release.gpg and test.sig for the manifest of a file named tmtx-0.1.0-34-windows-x64.exe containing the seven bytes `fixture`. Keep all test credentials and models out of the installation package.
+Run the remaining tests separately with `--ignored --test-threads=1` on a disposable desktop with an audio input and output. Set `TMTX_MATRIX_FIXTURES` to a private fixture directory and use a temporary LOCALAPPDATA with verified TinyASR files. For the offline speech test set `TMTX_SPEECH_FIXTURES` to a directory with a Russian Opus clip and a ru.tsv file containing the filename and reference text separated by a tab. Fixtures include a Russian sample.ogg, video.mp4, image.png, report.txt, a CA certificate, a client certificate and key, and qa.json with server, password and room for two test accounts named alpha and beta. The server requires client TLS and both users must belong to the same encrypted room. The signature test uses a separate sign folder containing gpgv.exe, a test release.gpg and test.sig for the manifest of a file named tmtx-0.1.0-34-windows-x64.exe containing the seven bytes `fixture`. Keep all test credentials and models out of the installation package.
 
 ### Test build 0.1.0-33
 

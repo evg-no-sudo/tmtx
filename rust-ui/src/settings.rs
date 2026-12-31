@@ -182,7 +182,21 @@ impl Preview {
     }
 
     fn account_settings(&mut self, ui: &mut Ui, c: Colors) {
-        title(ui, gettext!("Профиль"));
+        ui.horizontal(|ui| {
+            title(ui, gettext!("Профиль"));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .add_enabled(
+                        self.voice.is_none(),
+                        egui::Link::new(gettext!("Учётные записи")),
+                    )
+                    .clicked()
+                {
+                    self.settings = false;
+                    self.account.open = true;
+                }
+            });
+        });
         ui.add_space(5.);
         if !self.me.is_empty() {
             ui.horizontal(|ui| {

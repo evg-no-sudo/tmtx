@@ -79,7 +79,7 @@ pub(super) fn input(
         .inner
 }
 impl Preview {
-    pub(super) fn resume(&mut self, ctx: &egui::Context) {
+    pub(super) fn resume(&mut self) {
         self.resume_pending = true;
         self.temporary = false;
         self.login_reveal = false;
@@ -91,7 +91,7 @@ impl Preview {
                 user: String::new(),
                 password: Default::default(),
             },
-            ctx.clone(),
+            self.account.slot,
         ));
         self.status.clear();
     }
@@ -109,6 +109,19 @@ impl Preview {
             ui.max_rect().right_top() + vec2(-122., 14.),
             vec2(108., 32.),
         );
+        if self.account.has_others || !self.me.is_empty() {
+            let switcher =
+                egui::Rect::from_min_size(rect.left_top() - vec2(165., 0.), vec2(156., 32.));
+            if ui
+                .put(
+                    switcher,
+                    egui::Button::new(gettext!("Учётные записи")).corner_radius(10),
+                )
+                .clicked()
+            {
+                self.account.open = true;
+            }
+        }
         let picker =
             egui::Rect::from_min_size(ui.max_rect().left_top() + vec2(14., 14.), vec2(128., 32.));
         ui.scope_builder(egui::UiBuilder::new().max_rect(picker), |ui| {
@@ -282,12 +295,12 @@ impl Preview {
                             let clicked=ui.add_enabled_ui(ready,|ui|ui.add_sized([w-56.,39.],egui::Button::new(RichText::new(if self.temporary {gettext!("Войти временно")}else{gettext!("Войти")}).strong().size(16.).color(c.button_text)).fill(c.button).corner_radius(10))).inner.clicked();
                             if ready && (clicked||(field.lost_focus()&&ui.input(|i|i.key_pressed(egui::Key::Enter)))){
                                 self.login_reveal=false;
-                                self.session=Some(Session::start(Login{mode:self.login_mode(),server:self.server.clone(),user:self.user.clone(),password:std::mem::take(&mut self.password)},ctx.clone()));
+                                self.session=Some(Session::start(Login{mode:self.login_mode(),server:self.server.clone(),user:self.user.clone(),password:std::mem::take(&mut self.password)},self.account.slot));
                                 self.status.clear();
                             }
                             if !self.status.is_empty(){ui.colored_label(c.warning,&self.status);}
                             if self.resume_pending && self.session.is_none() && ui.link(gettext!("Продолжить сохранённый сеанс")).clicked(){
-                                self.resume(ctx);
+                                self.resume();
                             }
                             let options=ui.link(gettext!("Дополнительные параметры"));
                             let at = options.rect.right_center()+vec2(12.,0.);

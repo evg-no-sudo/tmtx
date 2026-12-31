@@ -17,6 +17,7 @@ pub fn locale() -> Option<String> {
 }
 
 pub fn credentials(
+    slot: crate::profile::Slot,
     action: &str,
     input: Option<&str>,
     mut cancelled: impl FnMut() -> bool,
@@ -29,6 +30,11 @@ pub fn credentials(
     let target = "TMTX/Matrix/v1";
     #[cfg(test)]
     let target = format!("TMTX/Test/{}/v1", std::process::id());
+    let target = if slot == crate::profile::Slot::default() {
+        target.to_string()
+    } else {
+        format!("{target}/{}", slot.name())
+    };
     let mut name: Vec<_> = target.encode_utf16().chain([0]).collect();
     // SAFETY: the target name is NUL terminated. Credential Manager copies the
     // input synchronously. Read results are copied before releasing the record.

@@ -9,6 +9,26 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: accounts.rs
+msgid "Не удалось создать профиль."
+msgstr ""
+
+#: accounts.rs settings.rs signin.rs
+msgid "Учётные записи"
+msgstr ""
+
+#: accounts.rs
+msgid "Добавить учётную запись"
+msgstr ""
+
+#: accounts.rs
+msgid "Подключение…"
+msgstr ""
+
+#: accounts.rs signin.rs
+msgid "Вход в TMTX"
+msgstr ""
+
 #: actions.rs
 #, python-brace-format
 msgid "Выбрано: {0}"
@@ -1385,18 +1405,6 @@ msgstr ""
 msgid "Не удалось разобрать речь."
 msgstr ""
 
-#: media/transcript/engine.rs
-msgid "TinyASR · 37,4 МиБ"
-msgstr ""
-
-#: media/transcript/engine.rs
-msgid "Whisper Base · 142 МиБ"
-msgstr ""
-
-#: media/transcript/engine.rs
-msgid "Whisper Small · 466 МиБ"
-msgstr ""
-
 #: media/transcript.rs
 msgid "Язык интерфейса"
 msgstr ""
@@ -1410,11 +1418,11 @@ msgid "Распознавание речи"
 msgstr ""
 
 #: media/transcript.rs
-msgid "Не удалось сохранить выбор модели."
+msgid "TinyASR · 37,4 МиБ"
 msgstr ""
 
 #: media/transcript.rs
-msgid "TinyASR · Русский, английский, украинский"
+msgid "Русский и английский"
 msgstr ""
 
 #: media/transcript.rs
@@ -2251,10 +2259,6 @@ msgstr ""
 #: signin.rs
 #, python-brace-format
 msgid "Время ожидания · {0}"
-msgstr ""
-
-#: signin.rs
-msgid "Вход в TMTX"
 msgstr ""
 
 #: signin.rs

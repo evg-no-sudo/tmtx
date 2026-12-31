@@ -14,11 +14,17 @@ TMTX follows the system language and falls back to English. Choose a language on
 
 Launch **TMTX** from your desktop or run `tmtx`. Enter the full HTTPS origin of your homeserver, without a path, your username and your password. Check the address before entering your password. Redirects are disabled.
 
-By default, TMTX saves one session. For a temporary session, open **Advanced options** and select **Temporary session**. The saved profile uses Secret Service via `secret-tool` for session credentials and a random database key. The account password is not stored. Matrix SDK databases are under `~/.local/share/tmtx/store`. Only one process can open this profile at a time.
+TMTX saves sessions by default. For a temporary session, open **Advanced options** and select **Temporary session**. Each session and its database key are stored separately in Secret Service via `secret-tool` on Linux or Credential Manager on Windows. TMTX does not store your password. On Linux the first database stays in `~/.local/share/tmtx/store`. Additional profiles use separate `account-*/store` directories. Only one process can open a given profile at a time.
 
 For KWallet 6, enable Secret Service and the QCA OpenSSL plugin. If the keyring is locked, unlock it and choose **Resume saved session**. Logging out removes the saved local keys after the server confirms logout. **Do not log out to update the app.**
 
 After sync, choose a chat. The app starts with the logo in the conversation area. Restoring from the tray keeps your selected chat.
+
+## Multiple accounts
+
+Click the avatar above Settings or open **Settings → Account → Accounts**. Choose **Add account**, enter the homeserver address and sign in. Verify each new session separately. To return without signing in, select **Accounts** on the sign-in screen.
+
+The switcher shows full Matrix IDs and unread counts. All sessions receive messages in the background. The tray badge shows the total. Each account keeps its open chat and drafts when you switch. On restart, TMTX reconnects saved sessions and selects the last active saved account. Signing out in Settings ends only the selected session.
 
 ## Chats and spaces
 
@@ -80,12 +86,9 @@ Choose **Full history** to load all available pages for one room. Pause stops af
 
 With the message field empty, hold the microphone to record and release to send. Slide left to discard or up to lock recording. You can also click once to record hands-free. Stop to preview, then send or delete. Escape cancels the recording. The maximum length is 15 minutes. TMTX sends Ogg/Opus audio with Matrix voice metadata. Source builds need `parec` from PulseAudio utilities and `opus-tools`. Local transcription uses system `ffmpeg` and accepts voice messages up to 15 minutes long in Ogg, WebM, M4A, AAC, MP3, FLAC and WAV formats.
 
-Click the small waveform and **A** next to the download arrow to transcribe a voice message. Click again to collapse the text. Transcription stays local. TinyASR uses the CPU. Whisper builds with the optional Vulkan worker automatically use a compatible GPU. If acceleration is unavailable or fails, TMTX uses the CPU with the same model. TMTX keeps up to 32 transcripts in memory and never posts them to the chat. The audio must be available to the client. Check important details against the recording.
+Click the small waveform and **A** next to the download arrow to transcribe a voice message. Click again to collapse the text. Transcription stays local. TinyASR uses the CPU. TMTX keeps up to 32 transcripts in memory and never posts them to the chat. The audio must be available to the client. Check important details against the recording.
 
-Choose a model and spoken language under **Settings → Language → Speech recognition**. TMTX remembers language choices separately for TinyASR and Whisper. A manually selected model always takes priority. Otherwise TMTX starts with TinyASR for Russian speech, including when the speech language follows a Russian interface. Other interface languages and an existing automatic language setting keep Whisper Base as the initial choice.
-
-- **TinyASR** supports Russian, English and Ukrainian. The 37.4 MiB download includes speech activity and language detection. Automatic detection picks one of the three languages per recording. If the interface uses another language, choose automatic detection or a specific language.
-- **Whisper Base** (142 MiB) and **Whisper Small** (466 MiB) support all interface languages and automatic language detection.
+In **Settings → Language → Speech recognition**, choose Russian, English or automatic detection. You can also follow the interface language when it is Russian or English. Automatic detection picks one of the two languages per recording. A previously selected unsupported language falls back to automatic detection. The TinyASR download is 37.4 MiB.
 
 On first use, approve the download from Hugging Face. TMTX checks each file against its SHA-256 digest and reuses it after restart. Models are stored in `$XDG_DATA_HOME/tmtx/models`, normally `~/.local/share/tmtx/models`, or `%LOCALAPPDATA%\TMTX\models` on Windows.
 
@@ -153,7 +156,7 @@ Starting with 0.1.0-29 the package is `tmtx`. Install it manually once when swit
 
 ## Debian packages for amd64
 
-For Debian 13, choose `tmtx_0.1.0-37-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 37 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
+For Debian 13, choose `tmtx_0.1.0-38-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 38 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
 
 ## Third-party components
 

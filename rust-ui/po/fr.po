@@ -10,6 +10,21 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+msgid "Не удалось создать профиль."
+msgstr "Impossible de créer le profil."
+
+msgid "Учётные записи"
+msgstr "Comptes"
+
+msgid "Добавить учётную запись"
+msgstr "Ajouter un compte"
+
+msgid "Подключение…"
+msgstr "Connexion…"
+
+msgid "Вход в TMTX"
+msgstr "Connexion à TMTX"
+
 #, python-brace-format
 msgid "Выбрано: {0}"
 msgstr "Sélection · {0}"
@@ -1048,15 +1063,6 @@ msgstr "Impossible de transcrire le message."
 msgid "Не удалось разобрать речь."
 msgstr "Aucune parole intelligible détectée."
 
-msgid "TinyASR · 37,4 МиБ"
-msgstr "TinyASR · 37,4 Mio"
-
-msgid "Whisper Base · 142 МиБ"
-msgstr "Whisper Base · 142 Mio"
-
-msgid "Whisper Small · 466 МиБ"
-msgstr "Whisper Small · 466 Mio"
-
 msgid "Язык интерфейса"
 msgstr "Langue de l’interface"
 
@@ -1066,11 +1072,11 @@ msgstr "Détection automatique"
 msgid "Распознавание речи"
 msgstr "Reconnaissance vocale"
 
-msgid "Не удалось сохранить выбор модели."
-msgstr "Impossible d’enregistrer le choix du modèle."
+msgid "TinyASR · 37,4 МиБ"
+msgstr "TinyASR · 37,4 Mio"
 
-msgid "TinyASR · Русский, английский, украинский"
-msgstr "TinyASR · russe, anglais, ukrainien"
+msgid "Русский и английский"
+msgstr "Russe et anglais"
 
 msgid "Язык речи"
 msgstr "Langue parlée"
@@ -1701,9 +1707,6 @@ msgstr "Connexion à Matrix…"
 #, python-brace-format
 msgid "Время ожидания · {0}"
 msgstr "Temps écoulé · {0}"
-
-msgid "Вход в TMTX"
-msgstr "Connexion à TMTX"
 
 msgid "Используйте свою учётную запись Matrix"
 msgstr "Utilisez votre compte Matrix"

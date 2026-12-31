@@ -10,14 +10,15 @@
 
 | Release | Result | Scope |
 | --- | --- | --- |
-| [0.1.0-37](docs/qa/QA-0.1.0-37.md) | TinyASR for local Russian transcription, alongside Whisper. | Compared [word errors, time and memory](docs/qa/speech-ru.md) on Linux and Windows 10 and 11. |
+| [0.1.0-38](docs/qa/QA-0.1.0-38.md) | Multiple accounts across Matrix homeservers. Local Russian and English transcription with TinyASR. | Checked encrypted messaging, background delivery, account switching and session recovery on Linux. |
+| [0.1.0-37](docs/qa/QA-0.1.0-37.md) | TinyASR for local Russian transcription. | Compared [word errors, time and memory](docs/qa/speech-ru.md) on Linux and Windows 10 and 11. |
 | [0.1.0-36](docs/qa/QA-0.1.0-36.md) | Floating message field with attachment and emoji controls inside. | Checked multiline paste, button alignment and sending in narrow and wide windows. |
 | [0.1.0-35](docs/qa/QA-0.1.0-35.md) | Stable scrolling as images load and automatic GPU or CPU selection for local transcription. | Checked text position in 35- and 500-message chats, Intel Arc A380 acceleration and CPU fallback on Linux. |
 | [0.1.0-34](docs/qa/QA-0.1.0-34.md) | Display names, scrolling after a reaction and Enter to send attachments. | Tested receipt and reaction menus, draft retention and scroll position in short and long chats. |
 | [0.1.0-33](docs/qa/QA-0.1.0-33.md) | Track update progress and choose when to restart. Saved sessions skip repeated full key recovery. | Checked restart with a signed package and compared key requests on a local Synapse server. |
 | [0.1.0-32](docs/qa/QA-0.1.0-32.md) | Mention room members with `@` and search by name or Matrix ID. | Mouse and keyboard selection, multiple mentions and delivery between TMTX clients in an encrypted room. |
 | [0.1.0-31](docs/qa/QA-0.1.0-31.md) | The jump button counts new messages while you browse history. | Checked encrypted chat, muted notifications, redactions and returning from the archive. |
-| [0.1.0-30](docs/qa/QA-0.1.0-30.md) | Jump to the latest message, record voice messages, transcribe locally and choose from five interface languages. | Checked scrolling, draft retention, voice exchange with Element Desktop and Whisper Base transcription. |
+| [0.1.0-30](docs/qa/QA-0.1.0-30.md) | Jump to the latest message, record voice messages, transcribe locally and choose from five interface languages. | Checked scrolling, draft retention, voice exchange with Element Desktop and local transcription. |
 | [0.1.0-29](docs/qa/QA-0.1.0-29.md) | Package and executable renamed to `tmtx`. The new profile leaves the previous one intact. | One-time [manual installation](INSTALL.md). Separate profiles tested, Mint packages launched on virtual X11 and Wayland displays. |
 | [0.1.0-28](docs/qa/QA-0.1.0-28.md) | The desktop app is now TMTX. An existing session kept its device ID and private read receipt preference. | Isolated X11 sessions with a local Matrix server and keyring. |
 | [0.1.0-27](docs/qa/QA-0.1.0-27.md) | Fixed Cyrillic input with IBus and scrollbar overlap on avatars. 150 tests passed. | Mint 22.3 X11, including binaries from four Debian packages. |
@@ -26,7 +27,7 @@
 
 ## Next update · windows, input and notifications
 
-- [ ] Check built-in microphones, Bluetooth headsets, input switching and denied microphone access. Extend the [Russian speech comparison](docs/qa/speech-ru.md) to noisy conversations. Compare Whisper Base and Small in the other four interface languages.
+- [ ] Check built-in microphones, Bluetooth headsets, input switching and denied microphone access. Test Russian and English detection on noisy voice messages.
 - [ ] Fix the 29-pixel downward shift when restoring a window from the tray on Plasma 5.14 and 5.27 under X11. Plasma 5.14 also shifted it right by four pixels.
 - [ ] Check typing immediately after Enter, layout switching, multiline paste and search in Cinnamon and Plasma on X11 and Wayland.
 - [ ] Test panel restarts, missing tray support, notification counts at the end of a conversation and when browsing older history.

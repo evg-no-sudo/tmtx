@@ -8,7 +8,6 @@ use crate::formatting::Body;
 use crate::profile::{Mode, Profile};
 use crate::retry::Queue;
 use crate::verification;
-use eframe::egui;
 use futures_util::StreamExt;
 pub use jobs::{Action, Job, Media, MediaKind, Rights};
 use matrix_sdk::{
@@ -251,7 +250,7 @@ impl Session {
         )
     }
 
-    pub fn start(login: Login, _ctx: egui::Context) -> Self {
+    pub fn start(login: Login, slot: crate::profile::Slot) -> Self {
         let (tx, rx) = channel::channel(8);
         let (out, events) = mpsc::channel();
         let (avatars, photos) = channel::channel(12);
@@ -271,7 +270,7 @@ impl Session {
                     // Background SDK tasks can retain SQLite handles even after
                     // dropping Client. Keep the profile lock until they have stopped.
                     let mut store = SessionStore::default();
-                    let result = rt.block_on(run(login, rx, photos, stop, &post, &mut store));
+                    let result = rt.block_on(run(login, slot, rx, photos, stop, &post, &mut store));
                     rt.shutdown_timeout(Duration::from_secs(2));
                     if store.logout_confirmed && store.profile.is_some_and(|p| p.clear().is_none())
                     {
@@ -1054,6 +1053,7 @@ fn notification_age_handles_clock_skew_and_history() {
 
 async fn run(
     login: Login,
+    slot: crate::profile::Slot,
     mut rx: channel::Receiver<Command>,
     photos: channel::Receiver<crate::avatars::Source>,
     mut stop: tokio::sync::oneshot::Receiver<()>,
@@ -1064,7 +1064,7 @@ async fn run(
     *profile = if login.mode == Mode::Temporary {
         None
     } else {
-        let p = match Profile::open(login.mode, || {
+        let p = match Profile::open(slot, login.mode, || {
             !matches!(
                 stop.try_recv(),
                 Err(tokio::sync::oneshot::error::TryRecvError::Empty)

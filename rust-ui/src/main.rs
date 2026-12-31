@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 #[macro_use]
 mod i18n;
+mod accounts;
 mod actions;
 mod appearance;
 mod avatars;
@@ -189,6 +190,7 @@ struct Room {
 
 #[derive(Default)]
 struct Preview {
+    account: accounts::Account,
     calls: calls::Panel,
     geometry: desktop::Geometry,
     avatars: avatars::Cache,
@@ -1007,7 +1009,7 @@ impl Preview {
                     room.quiet = true;
                 }
             }
-            Update::Alert => desktop::alert(),
+            Update::Alert => desktop::alert(self.account.background),
             Update::Hits(n, h) => self.search.results(n, h),
             Update::Backfill(on, status) => {
                 self.auto_index = on;
@@ -1185,6 +1187,9 @@ impl Preview {
             Update::Identity(me, device) => {
                 self.device_id = device;
                 self.me = me;
+                if !self.account.background && !self.temporary && !self.resume_pending {
+                    self.account.slot.remember();
+                }
                 self.status.clear();
             }
             Update::Online(ok) => {
@@ -1422,6 +1427,12 @@ impl Preview {
                 let before_login = self.me.is_empty() && !self.synced && !self.stopping;
                 let saved = cancelled && !self.temporary && !self.me.is_empty();
                 *self = Self {
+                    account: accounts::Account {
+                        slot: self.account.slot,
+                        background: self.account.background,
+                        ..Default::default()
+                    },
+                    geometry: self.geometry,
                     updater: std::mem::take(&mut self.updater),
                     appearance: self.appearance,
                     config: self.config.take(),
@@ -1445,11 +1456,7 @@ impl Preview {
             }
         }
         if badge {
-            desktop::unread(
-                self.rooms
-                    .iter()
-                    .fold(0u64, |sum, r| sum.saturating_add(r.unread)),
-            );
+            self.update_badge();
         }
     }
 
@@ -1531,10 +1538,10 @@ impl Preview {
                 ctx,
                 c,
                 {
-                    let recording = self.voice.is_some();
+                    let recording = self.voice.is_some() || self.account.other_drafts;
                     recording || self.rooms.iter().any(|r| !r.draft.is_empty())
                 },
-                self.temporary && self.session.is_some(),
+                self.account.other_temporary || (self.temporary && self.session.is_some()),
             );
         }
         self.mark_visible_read(ctx, tail_visible);
@@ -1651,6 +1658,7 @@ impl Preview {
             || !self.online
             || self.stopping
             || self.settings
+            || self.account.open
             || self.offer_recovery
             || self.verification.is_some()
             || self.recovery_open
@@ -2913,14 +2921,14 @@ fn main() -> eframe::Result {
     #[cfg(windows)]
     let _tray = desktop::TrayWindow::new();
     let mut restart_failed = false;
-    let mut previous: Option<std::rc::Rc<std::cell::RefCell<Preview>>> = None;
+    let mut previous: Option<std::rc::Rc<std::cell::RefCell<accounts::Accounts>>> = None;
     loop {
         let slot = std::rc::Rc::new(std::cell::RefCell::new(previous.take()));
         let output = slot.clone();
         let geometry = slot
             .borrow()
             .as_ref()
-            .map(|app| app.borrow().geometry)
+            .map(|app| app.borrow().active.geometry)
             .unwrap_or_default();
         let mut window = eframe::create_native(
             "TMTX",
@@ -2954,14 +2962,6 @@ fn main() -> eframe::Result {
                 } else {
                     Preview::demo()
                 };
-                desktop::unread(
-                    app.rooms
-                        .iter()
-                        .fold(0u64, |sum, r| sum.saturating_add(r.unread)),
-                );
-                if app.rooms.is_empty() && app.session.is_none() && profile::has_store() {
-                    app.resume(&cc.egui_ctx);
-                }
                 if restart_failed {
                     app.updater.restart_failed();
                     app.settings = true;
@@ -2973,7 +2973,9 @@ fn main() -> eframe::Result {
                     .as_deref()
                     .and_then(appearance::Appearance::load)
                     .unwrap_or_default();
-                let state = std::rc::Rc::new(std::cell::RefCell::new(app));
+                let demo = !app.rooms.is_empty();
+                let state =
+                    std::rc::Rc::new(std::cell::RefCell::new(accounts::Accounts::new(app, demo)));
                 *slot.borrow_mut() = Some(state.clone());
                 Ok(Box::new(desktop::Window {
                     app: state,
@@ -2990,8 +2992,8 @@ fn main() -> eframe::Result {
             return Ok(());
         };
         #[cfg(windows)]
-        if app.borrow().updater.restart_requested() {
-            let path = app.borrow().updater.restart_path();
+        if app.borrow().active.updater.restart_requested() {
+            let path = app.borrow().active.updater.restart_path();
             drop(app);
             if path.is_some_and(|p| std::process::Command::new(p).spawn().is_ok()) {
                 return Ok(());
@@ -3000,7 +3002,7 @@ fn main() -> eframe::Result {
             continue;
         }
         #[cfg(unix)]
-        if app.borrow().updater.restart_requested() {
+        if app.borrow().active.updater.restart_requested() {
             // Window::update has stopped the session and flushed its index. The old
             // executable can already be unlinked, so use the installed package path.
             use std::os::unix::process::CommandExt;

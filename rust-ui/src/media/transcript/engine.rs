@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #[cfg(test)]
 mod benchmark;
-mod gpu;
 mod tiny;
 use sha2::{Digest, Sha256};
 #[cfg(unix)]
@@ -13,7 +12,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
     time::Duration,
 };
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+use tiny::ASSETS;
 
 const FETCH: &str =
     gettext_noop!("Не удалось загрузить модель. Проверьте подключение и повторите попытку.");
@@ -27,12 +26,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Model {
-    Base,
-    Small,
-    Tiny,
-}
+pub(super) const LANGUAGES: &[&str] = &["ru", "en"];
 fn directory() -> Option<PathBuf> {
     #[cfg(windows)]
     return std::env::var_os("LOCALAPPDATA")
@@ -64,80 +58,19 @@ pub(super) fn save(key: &str, value: &str) -> std::io::Result<()> {
     f.persist(d.join(key))?;
     Ok(())
 }
-impl Model {
-    pub fn selected() -> Self {
-        Self::from_pref(
-            preference("selected").as_deref(),
-            preference("language").as_deref(),
-            crate::i18n::code(),
-        )
-    }
-
-    fn from_pref(key: Option<&str>, speech: Option<&str>, ui: &str) -> Self {
-        let russian = match speech {
-            None | Some("ui") => ui == "ru",
-            Some(code) => code == "ru",
-        };
-        match key {
-            Some("tinyasr") => Self::Tiny,
-            Some("small") => Self::Small,
-            None if russian => Self::Tiny,
-            _ => Self::Base,
+pub(super) fn installed() -> bool {
+    ASSETS.iter().all(Asset::installed)
+}
+async fn download(progress: &AtomicUsize) -> Result<()> {
+    let total = ASSETS.iter().map(|a| a.size).sum::<u64>();
+    let mut done = 0;
+    for asset in ASSETS {
+        if !asset.installed() || asset.load().is_err() {
+            asset.download(progress, done, total).await?;
         }
+        done += asset.size;
     }
-    pub fn language_key(self) -> &'static str {
-        if self == Self::Tiny {
-            "tinyasr-language"
-        } else {
-            "language"
-        }
-    }
-    pub fn select(self) -> std::io::Result<()> {
-        save("selected", self.name())
-    }
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Tiny => gettext!("TinyASR · 37,4 МиБ"),
-            Self::Base => gettext!("Whisper Base · 142 МиБ"),
-            Self::Small => gettext!("Whisper Small · 466 МиБ"),
-        }
-    }
-    fn name(self) -> &'static str {
-        match self {
-            Self::Base => "base",
-            Self::Tiny => "tinyasr",
-            Self::Small => "small",
-        }
-    }
-    fn assets(self) -> &'static [Asset] {
-        match self {
-            Self::Base => &[Asset {
-                name: "ggml-base.bin",
-                size: 147951465,
-                digest: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
-            }],
-            Self::Small => &[Asset {
-                name: "ggml-small.bin",
-                size: 487601967,
-                digest: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
-            }],
-            Self::Tiny => tiny::ASSETS,
-        }
-    }
-    pub fn installed(self) -> bool {
-        self.assets().iter().all(|asset| asset.installed())
-    }
-    async fn download(self, progress: &AtomicUsize) -> Result<()> {
-        let total = self.assets().iter().map(|a| a.size).sum::<u64>();
-        let mut done = 0;
-        for asset in self.assets() {
-            if !asset.installed() || asset.load().is_err() {
-                asset.download(progress, done, total).await?;
-            }
-            done += asset.size;
-        }
-        Ok(())
-    }
+    Ok(())
 }
 
 struct Asset {
@@ -157,17 +90,10 @@ impl Asset {
         })
     }
     fn url(&self) -> String {
-        if self.name.ends_with(".gz") {
-            format!(
-                "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/{}",
-                self.name
-            )
-        } else {
-            format!(
-                "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{}",
-                self.name
-            )
-        }
+        format!(
+            "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/{}",
+            self.name
+        )
     }
     async fn download(&self, progress: &AtomicUsize, offset: u64, package: u64) -> Result<()> {
         let storage = STORE;
@@ -223,147 +149,47 @@ impl Asset {
         Ok(data)
     }
 }
-impl Model {
-    pub fn run(
-        self,
-        bytes: Vec<u8>,
-        language: &str,
-        download: bool,
-        progress: &AtomicUsize,
-    ) -> Result<String> {
-        let fail = FAILED;
-        let pcm = crate::voice::audio::decode(bytes)?;
-        if !pcm.iter().any(|a| a.abs() > 0.002) {
-            return Err(NO_SPEECH);
-        }
-        if download {
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|_| fail)?
-                .block_on(self.download(progress))?;
-        }
-        progress.store(100, Ordering::Relaxed);
-        self.recognize(&pcm, language)
+pub(super) fn run(
+    bytes: Vec<u8>,
+    language: &str,
+    fetch: bool,
+    progress: &AtomicUsize,
+) -> Result<String> {
+    let fail = FAILED;
+    let pcm = crate::voice::audio::decode(bytes)?;
+    if !pcm.iter().any(|a| a.abs() > 0.002) {
+        return Err(NO_SPEECH);
     }
-
-    fn recognize(self, pcm: &[f32], language: &str) -> Result<String> {
-        match self {
-            Self::Tiny => tiny::recognize(pcm, language),
-            Self::Base | Self::Small => Self::transcribe(self.assets()[0].load()?, pcm, language),
-        }
+    if fetch {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| fail)?
+            .block_on(download(progress))?;
     }
-
-    fn transcribe(model: Vec<u8>, pcm: &[f32], language: &str) -> Result<String> {
-        if let Some(text) = gpu::transcribe(&model, pcm, language) {
-            return Ok(text);
-        }
-        let fail = FAILED;
-        whisper_rs::install_logging_hooks();
-        let mut options = WhisperContextParameters::default();
-        options.use_gpu(false);
-        let context =
-            WhisperContext::new_from_buffer_with_params(&model, options).map_err(|_| fail)?;
-        drop(model);
-        let mut state = context.create_state().map_err(|_| fail)?;
-        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        params.set_language(Some(language));
-        params.set_suppress_nst(true);
-        params.set_translate(false);
-        params.set_n_threads(
-            std::thread::available_parallelism().map_or(2, |n| n.get().min(4)) as i32,
-        );
-        params.set_print_progress(false);
-        params.set_print_realtime(false);
-        params.set_print_timestamps(false);
-        params.set_print_special(false);
-        params.set_no_context(true);
-        state.full(params, pcm).map_err(|_| fail)?;
-        let mut text = String::new();
-        for segment in state.as_iter() {
-            let part = segment.to_str_lossy().map_err(|_| fail)?;
-            if !text.is_empty() {
-                text.push(' ');
-            }
-            text.push_str(part.trim());
-        }
-        if text.trim().is_empty() {
-            return Err(NO_SPEECH);
-        }
-        Ok(text)
-    }
+    progress.store(100, Ordering::Relaxed);
+    tiny::recognize(&pcm, language)
 }
-
 #[test]
 fn invalid_audio_fails_before_download() {
     let progress = AtomicUsize::new(0);
-    assert!(Model::Base.run(vec![0; 64], "ru", true, &progress).is_err());
+    assert!(run(vec![0; 64], "ru", true, &progress).is_err());
     assert_eq!(progress.load(Ordering::Relaxed), 0);
 }
 
-#[cfg(all(test, windows))]
 #[test]
-#[ignore = "requires an offline Base model and Russian speech fixture"]
-fn windows_offline_speech() {
-    let dir = PathBuf::from(std::env::var_os("TMTX_MATRIX_FIXTURES").unwrap());
-    let bytes = fs::read(dir.join("sample.ogg")).unwrap();
-    let text = Model::Base
-        .run(bytes, "ru", false, &AtomicUsize::new(0))
-        .unwrap();
-    assert!(text.chars().filter(|c| ('а'..='я').contains(c)).count() > 6);
-}
-
-#[test]
-#[ignore = "requires an offline Base model and a 16 kHz mono Russian float32 fixture"]
-fn automatic_speech_backend() {
-    let dir = PathBuf::from(std::env::var_os("TMTX_SPEECH_FIXTURES").unwrap());
-    let data = fs::read(dir.join("ggml-base.bin")).unwrap();
-    assert_eq!(hex(&Sha256::digest(&data)), Model::Base.assets()[0].digest);
-    let pcm: Vec<_> = fs::read(dir.join("speech.f32"))
-        .unwrap()
-        .chunks_exact(4)
-        .map(|s| f32::from_le_bytes(s.try_into().unwrap()))
-        .collect();
-    let expected = std::env::var("TMTX_EXPECT_BACKEND").unwrap();
-    let text = match expected.as_str() {
-        "vulkan" => gpu::transcribe(&data, &pcm, "ru").expect("Vulkan failed"),
-        "cpu" => {
-            assert!(gpu::transcribe(&data, &pcm, "ru").is_none());
-            Model::transcribe(data, &pcm, "ru").unwrap()
-        }
-        _ => panic!("expected cpu or vulkan"),
-    };
-    assert!(text.chars().filter(|c| ('а'..='я').contains(c)).count() > 6);
-}
-
-#[test]
-fn speech_assets_and_saved_choices() {
-    for model in [Model::Tiny, Model::Base, Model::Small] {
-        assert_eq!(Model::from_pref(Some(model.name()), None, "ru"), model);
-        for asset in model.assets() {
-            assert_eq!(asset.digest.len(), 64);
-            assert!(asset.url().ends_with(asset.name));
-            assert!(asset.url().starts_with("https://huggingface.co/"));
-        }
+fn tinyasr_assets() {
+    for asset in ASSETS {
+        assert_eq!(asset.digest.len(), 64);
+        assert!(asset.url().ends_with(asset.name));
+        assert!(
+            asset
+                .url()
+                .starts_with("https://huggingface.co/TelegramMessenger/TinyASR/")
+        );
     }
-    assert_eq!(
-        Model::Tiny.assets().iter().map(|a| a.size).sum::<u64>(),
-        39_215_792
-    );
-    assert_eq!(Model::Base.assets()[0].name, "ggml-base.bin");
-    assert_eq!(Model::Small.assets()[0].name, "ggml-small.bin");
+    assert_eq!(ASSETS.iter().map(|a| a.size).sum::<u64>(), 39_215_792);
 }
-
-#[test]
-fn only_russian_speech_defaults_to_tinyasr() {
-    assert_eq!(Model::from_pref(None, None, "ru"), Model::Tiny);
-    assert_eq!(Model::from_pref(None, Some("ui"), "ru"), Model::Tiny);
-    assert_eq!(Model::from_pref(None, Some("ru"), "en"), Model::Tiny);
-    assert_eq!(Model::from_pref(None, Some("fr"), "ru"), Model::Base);
-    assert_eq!(Model::from_pref(None, Some("auto"), "ru"), Model::Base);
-    assert_eq!(Model::from_pref(None, None, "en"), Model::Base);
-}
-
 #[test]
 fn speech_selection_survives_restart() {
     // Each run sees only the temporary profile. Never modify process-wide env in a test.
@@ -380,27 +206,17 @@ fn speech_selection_survives_restart() {
         );
         match step.as_str() {
             "write" => {
-                assert_eq!(Model::selected(), Model::Tiny);
-                Model::Base.select().unwrap();
-                assert_eq!(Model::selected(), Model::Base);
-                Model::Tiny.select().unwrap();
-                save(Model::Tiny.language_key(), "uk").unwrap();
+                save("selected", "small").unwrap();
+                save("language", "en").unwrap();
+                assert_eq!(super::Transcript::default().language(), "en");
+                save("tinyasr-language", "uk").unwrap();
             }
             "switch" => {
-                assert_eq!(Model::selected(), Model::Tiny);
-                Model::Small.select().unwrap();
-                save(Model::Small.language_key(), "fr").unwrap();
+                assert_eq!(super::Transcript::default().language(), "auto");
+                save("tinyasr-language", "ru").unwrap();
             }
             "read" => {
-                assert_eq!(Model::selected(), Model::Small);
-                assert_eq!(
-                    preference(Model::Tiny.language_key()).as_deref(),
-                    Some("uk")
-                );
-                assert_eq!(
-                    preference(Model::Small.language_key()).as_deref(),
-                    Some("fr")
-                );
+                assert_eq!(super::Transcript::default().language(), "ru");
             }
             _ => panic!("unexpected step"),
         }

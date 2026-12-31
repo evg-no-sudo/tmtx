@@ -201,16 +201,16 @@ impl ksni::Tray for Tray {
         wake()
     }
 }
-pub fn alert() {
-    background_alert(false);
+pub fn alert(inactive: bool) {
+    background_alert(false, inactive);
 }
-pub fn call_alert() {
-    background_alert(true);
+pub fn call_alert(inactive: bool) {
+    background_alert(true, inactive);
 }
-fn background_alert(_call: bool) {
+fn background_alert(_call: bool, inactive: bool) {
     let context = CONTEXT.lock().unwrap().clone();
     if NOTIFY.load(SeqCst)
-        && (HIDDEN.load(SeqCst) || context.is_some_and(|c| !c.input(|i| i.focused)))
+        && (inactive || HIDDEN.load(SeqCst) || context.is_some_and(|c| !c.input(|i| i.focused)))
     {
         #[cfg(windows)]
         win_tray::alert(_call);
@@ -392,7 +392,7 @@ impl Geometry {
     }
 }
 pub struct Window {
-    pub app: Rc<RefCell<Preview>>,
+    pub app: Rc<RefCell<accounts::Accounts>>,
     pub quitting: bool,
     pub frame_dark: Option<bool>,
     pub maximize: bool,
@@ -410,7 +410,8 @@ fn window_action(action: u8, close: bool, close_to_tray: bool, available: bool) 
 impl eframe::App for Window {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let a = ACTION.swap(0, SeqCst);
-        let mut app = self.app.borrow_mut();
+        let mut host = self.app.borrow_mut();
+        let app = &mut host.active;
         let close = ctx.input(|i| i.viewport().close_requested());
         if std::mem::take(&mut self.maximize) {
             // Some window managers ignore the initial hint until the surface is mapped.
@@ -441,14 +442,7 @@ impl eframe::App for Window {
             app.voice = None;
             self.quitting = true;
             HIDDEN.store(false, SeqCst);
-            if let Some(session) = app.session.as_mut() {
-                // Pump compositor events until the worker has flushed the index.
-                session.stop();
-                if session.finished() {
-                    app.session = None;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    return;
-                }
+            if !host.stop() {
                 if close {
                     ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 }
@@ -472,7 +466,8 @@ impl eframe::App for Window {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        app.show(ctx);
+        host.show(ctx);
+        let app = &host.active;
         if self.frame_dark != Some(app.appearance.dark) {
             self.frame_dark = Some(app.appearance.dark);
             ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(if app.appearance.dark {
@@ -494,7 +489,7 @@ impl Preview {
 
 // Destroy the native window while hidden. Wayland cannot unminimize a winit window.
 pub fn background(
-    app: &mut Preview,
+    app: &mut accounts::Accounts,
     events: &mut winit::event_loop::EventLoop<eframe::UserEvent>,
 ) -> eframe::Result<bool> {
     use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
@@ -502,15 +497,7 @@ pub fn background(
     if !HIDDEN.load(SeqCst) {
         return Ok(false);
     }
-    app.read_candidate = None;
-    app.release_graphics();
-    app.settings = false;
-    app.login_reveal = false;
-    app.reveal = false;
-    app.confirm_logout = false;
-    app.recovery_open = false;
-    app.key_dialog = None;
-    app.recovery = Default::default();
+    app.hide();
     #[cfg(all(unix, target_env = "gnu"))]
     // SAFETY: glibc's thread-safe trim only releases unused heap pages.
     unsafe {
@@ -525,7 +512,7 @@ pub fn background(
     Ok(!hidden.quit)
 }
 struct Hidden<'a> {
-    app: &'a mut Preview,
+    app: &'a mut accounts::Accounts,
     quit: bool,
 }
 impl winit::application::ApplicationHandler<eframe::UserEvent> for Hidden<'_> {
@@ -539,19 +526,12 @@ impl winit::application::ApplicationHandler<eframe::UserEvent> for Hidden<'_> {
     }
     fn about_to_wait(&mut self, events: &winit::event_loop::ActiveEventLoop) {
         let app = &mut self.app;
-        let mut show = false;
-        let mut budget = EventBudget::new();
-        while let Some(u) = app.session.as_ref().and_then(|s| s.events.try_recv().ok()) {
-            show |= matches!(u, Update::End(_) | Update::Verification(_));
-            app.apply(u);
-            if budget.exhausted() {
-                wake();
-                break;
-            }
-        }
-        app.request_visible_history();
+        let show = app.hidden_events();
         let a = ACTION.swap(0, SeqCst);
         self.quit = a == QUIT;
+        if self.quit {
+            app.stop();
+        }
         if self.quit || show || a == SHOW || !tray_available() {
             events.exit();
         }

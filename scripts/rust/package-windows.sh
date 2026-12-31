@@ -15,7 +15,6 @@ while read -r hash file; do
     cp "$runtime/$file" .
 done < "$pkg/runtime.sha256"
 sha256sum --check "$pkg/runtime.sha256"
-TMTX_VULKAN_DLL="$PWD/vulkan-1.dll" bash "$root/scripts/rust/build-speech-gpu.sh" windows "$PWD"
 cp "$root/LICENSE" "$pkg/THIRD-PARTY.txt" "$out/tmtx.exe" .
 cat "$root"/rust-ui/vendor/tinyasr/{ORIGIN.md,LICENSE,SILERO-LICENSE} >>THIRD-PARTY.txt
 gpg --batch --dearmor < "$root/packaging/arch/tmtx.asc" > release.gpg

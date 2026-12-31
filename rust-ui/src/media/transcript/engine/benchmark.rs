@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Optional offline comparison. Run one model per process. Vulkan requires the optional worker.
-use super::{Model, NO_SPEECH};
+//! Optional offline TinyASR checks.
+use super::{NO_SPEECH, installed, run};
 use std::{fs, path::PathBuf, time::Instant};
 
 fn words(text: &str) -> Vec<String> {
@@ -39,25 +39,6 @@ fn word_error_counts() {
 #[ignore = "requires ru.tsv, 16 kHz mono s16le clips and locally installed models"]
 fn compare_russian_voice() {
     let dir = PathBuf::from(std::env::var_os("TMTX_SPEECH_FIXTURES").unwrap());
-    let name = std::env::var("TMTX_BENCH_MODEL").unwrap();
-    let worker = std::env::current_exe()
-        .unwrap()
-        .with_file_name(format!("tmtx-speech-gpu{}", std::env::consts::EXE_SUFFIX));
-    let model = Model::from_pref(Some(&name), Some("ru"), "ru");
-    assert_eq!(model.name(), name);
-    let backend = std::env::var("TMTX_BENCH_BACKEND").unwrap_or_else(|_| "cpu".into());
-    match backend.as_str() {
-        "cpu" => assert!(
-            !worker.is_file(),
-            "Run the CPU comparison without a GPU worker"
-        ),
-        "vulkan" => assert!(
-            worker.is_file() && model != Model::Tiny,
-            "Vulkan requires Whisper and its GPU worker"
-        ),
-        _ => panic!("expected cpu or vulkan"),
-    }
-    println!("Backend {backend}");
     let list = fs::read_to_string(dir.join("ru.tsv")).unwrap();
     let (mut count, mut samples, mut ms, mut edits, mut total) = (0, 0, 0, 0, 0);
     for line in list.lines() {
@@ -68,15 +49,10 @@ fn compare_russian_voice() {
             .map(|p| f32::from(i16::from_le_bytes([p[0], p[1]])) / 32768.)
             .collect();
         let start = Instant::now();
-        let text = if backend == "vulkan" {
-            let weights = model.assets()[0].load().unwrap();
-            super::gpu::transcribe(&weights, &pcm, "ru").expect("Vulkan failed")
-        } else {
-            match model.recognize(&pcm, "ru") {
-                Ok(text) => text,
-                Err(NO_SPEECH) => String::new(),
-                Err(e) => panic!("{e}"),
-            }
+        let text = match super::tiny::recognize(&pcm, "ru") {
+            Ok(text) => text,
+            Err(NO_SPEECH) => String::new(),
+            Err(e) => panic!("{e}"),
         };
         let elapsed = start.elapsed().as_millis();
         let reference = words(reference);
@@ -90,11 +66,11 @@ fn compare_russian_voice() {
     }
     assert!(total > 0);
     println!(
-        "RESULT {name} n={count} samples={samples} ms={ms} edits={edits}/{total} WER={:.2}%",
+        "RESULT tinyasr n={count} samples={samples} ms={ms} edits={edits}/{total} WER={:.2}%",
         100. * edits as f64 / total as f64
     );
     #[cfg(target_os = "linux")]
-    if backend == "cpu" {
+    {
         println!(
             "{}",
             fs::read_to_string("/proc/self/status")
@@ -113,14 +89,13 @@ fn tinyasr_auto_russian() {
     let list = fs::read_to_string(dir.join("ru.tsv")).unwrap();
     let (file, reference) = list.lines().next().unwrap().split_once('\t').unwrap();
     let bytes = fs::read(dir.join(file)).unwrap();
-    let text = Model::Tiny
-        .run(
-            bytes,
-            "auto",
-            false,
-            &std::sync::atomic::AtomicUsize::new(0),
-        )
-        .unwrap();
+    let text = run(
+        bytes,
+        "auto",
+        false,
+        &std::sync::atomic::AtomicUsize::new(0),
+    )
+    .unwrap();
     let reference = words(reference);
     assert!(
         errors(&reference, &words(&text)) < reference.len() / 2,
@@ -138,16 +113,11 @@ fn tinyasr_first_download_and_reuse() {
     let list = fs::read_to_string(dir.join("ru.tsv")).unwrap();
     let bytes = fs::read(dir.join(list.split_once('\t').unwrap().0)).unwrap();
     let progress = AtomicUsize::new(0);
-    assert!(!Model::Tiny.installed());
-    let text = Model::Tiny
-        .run(bytes.clone(), "ru", true, &progress)
-        .unwrap();
-    assert!(Model::Tiny.installed());
+    assert!(!installed());
+    let text = run(bytes.clone(), "ru", true, &progress).unwrap();
+    assert!(installed());
     assert_eq!(progress.load(Ordering::Relaxed), 100);
-    assert_eq!(
-        text,
-        Model::Tiny.run(bytes, "ru", false, &progress).unwrap()
-    );
+    assert_eq!(text, run(bytes, "ru", false, &progress).unwrap());
     let reference = list.lines().next().unwrap().split_once('\t').unwrap().1;
     let reference = words(reference);
     assert!(errors(&reference, &words(&text)) < reference.len());

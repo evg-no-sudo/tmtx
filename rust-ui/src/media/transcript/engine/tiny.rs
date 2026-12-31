@@ -57,11 +57,14 @@ pub(super) fn recognize(pcm: &[f32], language: &str) -> Result<String> {
             tinyasr::lid::Model::from_bytes(&unpack(&LID, 4_443_098)?).map_err(|_| BAD)?;
         lid.set_vad(&vad).map_err(|_| BAD)?;
         lid.set_threads(threads);
-        detected = lid.detect(pcm, &models.langs()).ok_or(NO_SPEECH)?.0;
+        detected = lid.detect(pcm, super::LANGUAGES).ok_or(NO_SPEECH)?.0;
         &detected
     } else {
         language
     };
+    if !super::LANGUAGES.contains(&lang) {
+        return Err(FAILED);
+    }
     let mut session =
         Transcription::new(&models, lang, tinyasr::DEFAULT_BEAM).map_err(|_| FAILED)?;
     let mut text = String::new();

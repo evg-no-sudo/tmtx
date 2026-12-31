@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod slots;
 #[cfg(windows)]
 use crate::windows::credentials as secrets;
 use matrix_sdk::{authentication::matrix::MatrixSession, ruma::exports::serde_json};
+pub use slots::Slot;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 #[cfg(unix)]
@@ -46,6 +48,7 @@ pub struct Profile {
     pub db: PathBuf,
     pub key: Zeroizing<String>,
     pub saved: Option<(String, MatrixSession)>,
+    slot: Slot,
     _lock: File,
     disposable: bool,
     root: PathBuf,
@@ -60,6 +63,7 @@ const EXISTS: &str =
 const DAMAGED: &str = gettext_noop!("Не удалось открыть сохранённый профиль.");
 #[cfg(unix)]
 fn secrets(
+    slot: Slot,
     action: &str,
     input: Option<&str>,
     mut cancelled: impl FnMut() -> bool,
@@ -70,7 +74,7 @@ fn secrets(
         cmd.arg("--label=TMTX");
     }
     let mut child = cmd
-        .args(["application", "dev.tmtx", "profile", "default"])
+        .args(["application", "dev.tmtx", "profile", &slot.name()])
         .env("LC_ALL", "C")
         .stderr(Stdio::piped())
         .stdin(Stdio::piped())
@@ -135,19 +139,17 @@ fn random_key() -> Option<Zeroizing<String>> {
         bytes.iter().map(|b| format!("{b:02x}")).collect(),
     ))
 }
-pub fn has_store() -> bool {
-    profile_dir().is_some_and(|home| {
-        home.join("store")
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_dir())
-    })
-}
 impl Profile {
-    pub fn open(mode: Mode, cancelled: impl FnMut() -> bool) -> Result<Self, &'static str> {
+    pub fn open(
+        slot: Slot,
+        mode: Mode,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<Self, &'static str> {
         let root = profile_dir().ok_or(crate::i18n::gettext(DAMAGED))?;
-        Self::open_at(root, mode, cancelled)
+        Self::open_at(slot, slot.root(root), mode, cancelled)
     }
     fn open_at(
+        slot: Slot,
         root: PathBuf,
         mode: Mode,
         cancelled: impl FnMut() -> bool,
@@ -197,7 +199,8 @@ impl Profile {
             {
                 return Err(crate::i18n::gettext(DAMAGED));
             }
-            let raw = secrets("lookup", None, cancelled)?.ok_or(crate::i18n::gettext(NOT_FOUND))?;
+            let raw =
+                secrets(slot, "lookup", None, cancelled)?.ok_or(crate::i18n::gettext(NOT_FOUND))?;
             let (key, url, session): (String, String, MatrixSession) =
                 serde_json::from_str(&raw).map_err(|_| crate::i18n::gettext(DAMAGED))?;
             if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -206,7 +209,7 @@ impl Profile {
             (Zeroizing::new(key), Some((url, session)))
         } else {
             if db.try_exists().map_err(|_| crate::i18n::gettext(DAMAGED))?
-                || secrets("lookup", None, cancelled)?.is_some()
+                || secrets(slot, "lookup", None, cancelled)?.is_some()
             {
                 return Err(crate::i18n::gettext(EXISTS));
             }
@@ -220,6 +223,7 @@ impl Profile {
             db,
             key,
             saved,
+            slot,
             _lock: lock,
             disposable: mode == Mode::Save,
             root,
@@ -227,12 +231,12 @@ impl Profile {
     }
     pub fn store(&mut self, url: &str, session: &MatrixSession) -> Option<()> {
         let text = Zeroizing::new(serde_json::to_string(&(&*self.key, url, session)).ok()?);
-        secrets("store", Some(&text), || false).ok()??;
+        secrets(self.slot, "store", Some(&text), || false).ok()??;
         self.disposable = false;
-        (secrets("lookup", None, || false).ok()?? == text).then_some(())
+        (secrets(self.slot, "lookup", None, || false).ok()?? == text).then_some(())
     }
     pub fn clear(&self) -> Option<()> {
-        secrets("clear", None, || false).ok()??;
+        secrets(self.slot, "clear", None, || false).ok()??;
         if self.db != self.root.join("store") {
             return None;
         }
@@ -309,7 +313,7 @@ fn windows_saved_session_roundtrip() {
     // the user's store, and keep the mock login endpoint on loopback.
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("Проверка TMTX");
-    let open = |mode| Profile::open_at(root.clone(), mode, || false);
+    let open = |mode| Profile::open_at(Slot::default(), root.clone(), mode, || false);
     let mut profile = open(Mode::Save).unwrap();
     assert!(open(Mode::Resume).is_err());
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -317,6 +321,8 @@ fn windows_saved_session_roundtrip() {
         .enable_all()
         .build()
         .unwrap();
+    let second = Slot::fresh().unwrap();
+    let open_second = |mode| Profile::open_at(second, second.root(root.clone()), mode, || false);
     let profile = runtime.block_on(async {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -348,6 +354,13 @@ fn windows_saved_session_roundtrip() {
         profile
             .store(&url, &client.matrix_auth().session().unwrap())
             .unwrap();
+        let mut extra = open_second(Mode::Save).unwrap();
+        assert_ne!(*profile.key, *extra.key);
+        let other_url = "https://other.invalid";
+        extra
+            .store(other_url, &client.matrix_auth().session().unwrap())
+            .unwrap();
+        drop(extra);
         drop(client);
         drop(profile);
         assert!(open(Mode::Save).is_err());
@@ -370,5 +383,12 @@ fn windows_saved_session_roundtrip() {
     runtime.shutdown_timeout(std::time::Duration::from_secs(2));
     profile.clear().unwrap();
     assert!(!profile.db.exists());
-    assert!(secrets("lookup", None, || false).unwrap().is_none());
+    let extra = open_second(Mode::Resume).unwrap();
+    assert_eq!(extra.saved.as_ref().unwrap().0, "https://other.invalid");
+    extra.clear().unwrap();
+    assert!(
+        secrets(Slot::default(), "lookup", None, || false)
+            .unwrap()
+            .is_none()
+    );
 }

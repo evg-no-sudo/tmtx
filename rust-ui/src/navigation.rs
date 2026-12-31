@@ -123,6 +123,14 @@ impl Preview {
             .show(ctx, |ui| {
                 appearance::glass(ui, self.appearance, width + panel_width, true);
                 ui.spacing_mut().item_spacing.y = 4.;
+                let logged_in = self.session.is_some() && !self.me.is_empty();
+                let extra = if !logged_in {
+                    0.
+                } else if compact {
+                    50.
+                } else {
+                    66.
+                };
                 for (idx, title, f) in [
                     (0, gettext!("Меню"), None),
                     (1, gettext!("Все"), Some(Filter::All)),
@@ -132,15 +140,18 @@ impl Preview {
                     (5, gettext!("Пространства"), None),
                     (6, gettext!("Настройки"), None),
                 ] {
-                    if idx == 6 {
-                        ui.add_space((ui.available_height() - 62.).max(0.));
-                    }
                     let height = if idx == 0 {
                         38.
                     } else {
-                        ((ui.max_rect().height() - 66.) / 6.)
+                        ((ui.max_rect().height() - 66. - extra) / 6.)
                             .clamp(35., if compact { 46. } else { 60. })
                     };
+                    if idx == 6 {
+                        ui.add_space((ui.available_height() - height - extra - 2.).max(0.));
+                        if logged_in {
+                            self.account_button(ui, width, extra - 4., c);
+                        }
+                    }
                     let (r, res) = ui.allocate_exact_size(vec2(width, height), Sense::click());
                     let active =
                         f == Some(self.nav.filter) || (idx == 5 && self.nav.space.is_some());

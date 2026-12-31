@@ -12,6 +12,13 @@ pub struct Panel {
 }
 
 impl Panel {
+    pub fn ringing(&self) -> bool {
+        self.incoming.is_some()
+            || self
+                .ring
+                .as_ref()
+                .is_some_and(|(_, until)| *until > tokio::time::Instant::now())
+    }
     pub fn button(
         &mut self,
         ui: &mut egui::Ui,
@@ -89,14 +96,14 @@ impl Preview {
                         ring: Some((key, expires)),
                         ..Default::default()
                     };
-                    crate::desktop::call_alert();
+                    crate::desktop::call_alert(self.account.background);
                 }
             }
             Status::Incoming(id, key, video) => {
                 self.calls.ring = None;
                 self.calls.incoming = Some((key, video));
                 self.calls.menu = Some(id);
-                crate::desktop::call_alert();
+                crate::desktop::call_alert(self.account.background);
             }
             Status::Active(id) => {
                 self.calls = Panel {

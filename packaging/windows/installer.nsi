@@ -39,7 +39,8 @@ Section
   File "${STAGE}/ffmpeg.exe"
   File "${STAGE}/gpgv.exe"
   File "${STAGE}/release.gpg"
-  File /nonfatal "${STAGE}/tmtx-speech-gpu.exe"
+  ; Remove the optional speech helper installed by older versions.
+  Delete "$INSTDIR\tmtx-speech-gpu.exe"
   File "${STAGE}/tmtx.exe"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\TMTX.lnk" "$INSTDIR\tmtx.exe"
