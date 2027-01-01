@@ -81,6 +81,16 @@ The first argument is the package revision. Use a new number for each release. D
 
 Keep `tmtx` identifiers, the `tmtx-v` tag prefix and the Secret Service attributes stable across display name changes. Test upgrades from an earlier package. Update both language versions of the release links, install examples and roadmap. Document which checks ran on target systems, which used APT simulation and which ran binaries on another distribution.
 
+## Publish a release
+
+Publish each regular build as **Latest**. Once the draft’s packages, signatures and checksums are verified, set `tag` to its exact release tag and run the following from the repository root.
+
+```bash
+gh release edit "${tag:?Set the release tag}" --draft=false --prerelease=false --latest
+gh api repos/evg-no-sudo/tmtx/releases/latest --jq .tag_name
+```
+
+Check that the returned tag matches the one you published. Reserve **Pre-release** for experimental builds and leave the current Latest in place. The [TMTX updater](rust-ui/src/updater.rs) can still offer a pre-release with a matching `tmtx-v` tag and signed package. Use a separate tag prefix for experiments outside the regular update channel.
 
 ## Translations
 
