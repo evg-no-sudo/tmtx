@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod directory;
 use super::*;
 use crate::dialogs::{header, sheet};
 use appearance::Colors;
@@ -11,6 +12,7 @@ use settings::{row, switch};
 enum Step {
     #[default]
     People,
+    Directory,
     Confirm,
     Members,
     Room,
@@ -22,6 +24,7 @@ pub struct Dialog {
     open: bool,
     step: Step,
     group: Group,
+    directory: directory::Directory,
     direct: Option<OwnedUserId>,
     query: String,
     serial: u64,
@@ -73,6 +76,10 @@ impl Dialog {
             self.reset_query();
             self.step = Step::Members;
             self.focus = true;
+            return;
+        }
+        if !members && row(ui, 7, gettext!("Публичные комнаты"), false, c) {
+            self.open_directory();
             return;
         }
         let edit = ui.add(
@@ -294,8 +301,9 @@ impl Dialog {
         let step = self.step;
         header(
             ui,
-            1,
+            if step == Step::Directory { 7 } else { 1 },
             match step {
+                Step::Directory => gettext!("Публичные комнаты"),
                 Step::People | Step::Confirm => gettext!("Новый чат"),
                 Step::Members => gettext!("Участники комнаты"),
                 Step::Room => gettext!("Создать комнату"),
@@ -314,6 +322,10 @@ impl Dialog {
         let mut ok = online;
         let mut next = false;
         match step {
+            Step::Directory => {
+                self.catalog(ui, session, avatars, me, c, online);
+                return;
+            }
             Step::People | Step::Members => {
                 self.people(ui, session, avatars, me, c);
                 if step == Step::Members {
@@ -378,7 +390,7 @@ impl Dialog {
                 self.error = None;
                 match step {
                     Step::People => self.open = false,
-                    Step::Confirm | Step::Members => {
+                    Step::Directory | Step::Confirm | Step::Members => {
                         self.reset_query();
                         self.step = Step::People;
                         self.group.invite.clear();
@@ -494,7 +506,10 @@ impl Preview {
         self.create.busy = false;
         match result {
             Err(e) => self.create.error = Some(e),
-            Ok((id, title, direct)) => {
+            Ok(network::create::Opened::Unencrypted(id)) => {
+                self.create.directory.mark_unencrypted(&id);
+            }
+            Ok(network::create::Opened::Chat(id, title, direct)) => {
                 self.create = Dialog {
                     serial: self.create.serial + 1,
                     ..Default::default()

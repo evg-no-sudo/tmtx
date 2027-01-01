@@ -279,17 +279,72 @@ msgstr "Video call"
 msgid "Очередь занята. Попробуйте ещё раз."
 msgstr "Queue busy. Try again."
 
-msgid "Создать комнату"
-msgstr "Create room"
-
-msgid "Имя или @user:server"
-msgstr "Name or @user:server"
+msgid "Вы в комнате"
+msgstr "Joined"
 
 msgid "Очередь занята. Повторите поиск."
 msgstr "Queue busy. Search again."
 
+msgid "Нет подключения"
+msgstr "Offline"
+
+msgid "Название, адрес или описание"
+msgstr "Name, address or topic"
+
+msgid "В каталоге пока нет комнат"
+msgstr "The directory is empty"
+
+msgid "Комнаты не найдены"
+msgstr "No rooms found"
+
+msgid "Закрыть"
+msgstr "Close"
+
+msgid "Назад"
+msgstr "Back"
+
 msgid "Поиск…"
 msgstr "Searching…"
+
+msgid "Повторить"
+msgstr "Retry"
+
+msgid "Показать ещё"
+msgstr "Show more"
+
+#, python-brace-format
+msgid "Участников — {0}"
+msgstr "Members — {0}"
+
+msgid "Ссылка скопирована"
+msgstr "Link copied"
+
+msgid "Скопировать ссылку"
+msgstr "Copy link"
+
+msgid "Вы в комнате. Здесь нет сквозного шифрования, поэтому чат доступен только в других клиентах Matrix."
+msgstr "You’re a member. This room has no end-to-end encryption. Use another Matrix client to open it."
+
+msgid "Свободный вход в эту комнату закрыт."
+msgstr "This room does not allow open access."
+
+msgid "Участники увидят ваш Matrix ID. Если в комнате нет сквозного шифрования, вы вступите в неё, но чат не появится в TMTX."
+msgstr "Members will see your Matrix ID. If this room lacks end-to-end encryption, you’ll join it but it won’t appear in TMTX."
+
+msgid "Открыть"
+msgstr "Open"
+
+msgid "Вступить"
+msgstr "Join"
+
+msgid "Создать комнату"
+msgstr "Create room"
+
+msgid "Публичные комнаты"
+msgstr "Public rooms"
+
+msgid "Имя или @user:server"
+msgstr "Name or @user:server"
 
 msgid "Поиск людей на сервере Matrix"
 msgstr "Search for people on the Matrix server"
@@ -370,12 +425,6 @@ msgstr "Address without # or server (optional)"
 msgid "Название, адрес и описание видны серверу."
 msgstr "The server sees the name, address and description."
 
-msgid "Нет подключения"
-msgstr "Offline"
-
-msgid "Назад"
-msgstr "Back"
-
 msgid "Начать чат"
 msgstr "Start chat"
 
@@ -403,9 +452,6 @@ msgstr "Cancel"
 #, python-brace-format
 msgid "Не отправлено «{0}»"
 msgstr "Not sent “{0}”"
-
-msgid "Повторить"
-msgstr "Retry"
 
 msgid "Убрать из очереди"
 msgstr "Remove from queue"
@@ -450,9 +496,6 @@ msgstr "Could not save"
 msgid "Завершаем работу…"
 msgstr "Shutting down…"
 
-msgid "Закрыть"
-msgstr "Close"
-
 msgid "Ключ восстановления"
 msgstr "Recovery key"
 
@@ -461,9 +504,6 @@ msgstr "Passphrase"
 
 msgid "Восстановление переписки"
 msgstr "Restore chat history"
-
-msgid "Доступная история всех чатов расшифруется автоматически."
-msgstr "Available history in all chats will be decrypted automatically."
 
 msgid "Введите фразу хранилища Matrix с сохранением пробелов. Пароль для входа не подходит."
 msgstr "Enter the Matrix storage passphrase including spaces. Your login password won’t work here."
@@ -875,9 +915,6 @@ msgstr "Backup key received."
 msgid "Хранилище открыто, но ключ активной резервной копии недоступен."
 msgstr "Storage opened, but the active backup key is unavailable."
 
-msgid "Не удалось открыть хранилище. Проверьте соединение и ключ или фразу."
-msgstr "Cannot open storage. Check your connection and key or passphrase."
-
 msgid "Ошибка поискового индекса"
 msgstr "Search index error"
 
@@ -949,10 +986,6 @@ msgstr "Load full history"
 msgid "К чату"
 msgstr "Back to chat"
 
-#, python-brace-format
-msgid "Не удалось расшифровать событий: {0}. {1}"
-msgstr "Undecrypted events · {0}. {1}"
-
 msgid "На этой странице нет текстовых сообщений."
 msgstr "No text messages on this page."
 
@@ -979,6 +1012,10 @@ msgstr "End-to-end encrypted"
 
 msgid "Демонстрация · без подключения к Matrix"
 msgstr "Demo · Offline"
+
+#, python-brace-format
+msgid "Не удалось расшифровать событий: {0}. {1}"
+msgstr "Undecrypted events · {0}. {1}"
 
 msgid "Начало переписки"
 msgstr "Start of conversation"
@@ -1341,6 +1378,12 @@ msgstr "Some history is unavailable. Retry after restoring keys or reconnecting.
 msgid "Индексация завершена"
 msgstr "Indexing complete"
 
+msgid "Сервер долго не отвечает"
+msgstr "Server response timed out"
+
+msgid "Не удалось загрузить каталог комнат. Возможно, сервер ограничил доступ."
+msgstr "Couldn’t load the room directory. The server may restrict access."
+
 msgid "Укажите название комнаты"
 msgstr "Enter a room name"
 
@@ -1349,9 +1392,6 @@ msgstr "Use Latin letters, digits and . _ - = in the address"
 
 msgid "Не удалось задать параметры комнаты"
 msgstr "Cannot set room options"
-
-msgid "Сервер долго не отвечает"
-msgstr "Server response timed out"
 
 msgid "Каталог недоступен. Введите полный Matrix ID."
 msgstr "Directory unavailable. Enter the full Matrix ID."
@@ -1365,14 +1405,23 @@ msgstr "Choose another user"
 msgid "Не удалось открыть чат. Проверьте Matrix ID и права на приглашение."
 msgstr "Cannot open chat. Check the Matrix ID and invite permissions."
 
+msgid "Не удалось вступить в комнату. Проверьте условия доступа."
+msgstr "Couldn’t join the room. Check the access requirements."
+
+msgid "Вы больше не в комнате. Обновите каталог."
+msgstr "You’re no longer a member. Refresh the directory."
+
+msgid "Зашифрованная комната пока недоступна."
+msgstr "Encrypted room not yet available."
+
+msgid "Не удалось проверить шифрование комнаты. Повторите попытку."
+msgstr "Couldn’t check room encryption. Try again."
+
 msgid "В локальную комнату можно пригласить только пользователей своего сервера."
 msgstr "Local rooms only accept users from your server."
 
 msgid "Не удалось создать комнату. Проверьте адрес комнаты и права на сервере."
 msgstr "Cannot create room. Check its address and server permissions."
-
-msgid "Зашифрованная комната пока недоступна."
-msgstr "Encrypted room not yet available."
 
 msgid "Голосовое сообщение"
 msgstr "Voice message"
@@ -1429,6 +1478,30 @@ msgstr "Cannot save chat settings on the server."
 
 msgid "История недоступна. Повторите попытку."
 msgstr "History unavailable. Try again."
+
+msgid "Проверьте формат ключа восстановления. Вставьте ключ целиком, без названия и кавычек."
+msgstr "Check the recovery key format. Paste the entire key without a label or quotation marks."
+
+msgid "Ключ или фраза не подходят для этого хранилища. Проверьте аккаунт и сервер."
+msgstr "The key or passphrase does not match this storage. Check the account and homeserver."
+
+msgid "Сервер не вернул данные хранилища. Проверьте настройки восстановления этого аккаунта в Element."
+msgstr "The server did not return storage information. Check this account’s recovery settings in Element."
+
+msgid "Ключ принят, но хранилище не соответствует текущей резервной копии. Проверьте копию на доверенном устройстве."
+msgstr "Key accepted, but this storage does not match the current backup. Check the backup on a trusted device."
+
+msgid "Хранилище открыто, но импорт ключей не завершён. Подтвердите устройство в другом сеансе."
+msgstr "Storage opened, but key import did not finish. Verify this device from another session."
+
+msgid "Ошибка запроса к серверу Matrix при восстановлении. Проверьте подключение и повторите попытку."
+msgstr "The Matrix server request failed during recovery. Check your connection and try again."
+
+msgid "Не удалось завершить восстановление. Проверьте настройки шифрования в доверенном сеансе."
+msgstr "Could not finish recovery. Check the encryption settings in a trusted session."
+
+msgid "Время ожидания восстановления истекло. Повторите попытку."
+msgstr "Recovery timed out. Try again."
 
 msgid "Очередь отправки недоступна."
 msgstr "Send queue unavailable."

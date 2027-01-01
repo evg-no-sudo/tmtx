@@ -42,6 +42,10 @@ An **!** replaces the number when an account needs attention. Open that account 
 
 Press **Ctrl+N** or click the pencil to search by name or Matrix ID. Confirm to open an existing encrypted conversation or invite someone to a new one. Choose **Create room** to set the room name, members, description, address and history access. Rooms are encrypted, invite-only by default and closed to guests. You can restrict membership to your server. Directory listing is a separate choice for open rooms.
 
+Select **Public rooms** in **Rooms** or the **Ctrl+N** window to search your current homeserver by name, address or topic. Select a room for details or to copy its link. Joining requires confirmation. If you join a room without end-to-end encryption, use another Matrix client to read it.
+
+If some messages are unavailable, hover over the encryption status under the chat title to see how many events still need keys and check recovery progress.
+
 The sidebar lists encrypted rooms you have joined. Pick a space above search to include rooms in its nested spaces. Choose **All spaces** and **All** to search all available chats. Right-click a chat to pin it, change notifications, mark it read, search or copy its name. Stars reflect the server's `m.favourite` tag.
 
 ## Messages and formatting
@@ -172,7 +176,7 @@ Starting with 0.1.0-29 the package is `tmtx`. Install it manually once when swit
 
 ## Debian packages for amd64
 
-For Debian 13, choose `tmtx_0.1.0-38-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 38 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
+For Debian 13, choose `tmtx_0.1.0-39-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 39 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
 
 ## Third-party components
 

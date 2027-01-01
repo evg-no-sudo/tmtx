@@ -140,7 +140,9 @@ impl Preview {
         let modal = sheet(ctx,"account-recovery",c).show(ctx, |ui| {
             ui.set_width(448.);
             header(ui,9,gettext!("Восстановление переписки"),c);
-            ui.colored_label(c.dim,gettext!("Доступная история всех чатов расшифруется автоматически."));
+            if !self.me.is_empty() {
+                ui.colored_label(c.accent, &self.me);
+            }
             ui.add_space(4.);
             let was=self.phrase;
             methods(ui,&mut self.phrase,c);
@@ -153,6 +155,11 @@ impl Preview {
             let submit=actions(ui,gettext!("Восстановить ключи"),!self.recovery.is_empty(),c)
                 || (field.lost_focus() && ui.input(|i|i.key_pressed(egui::Key::Enter)));
             if submit && !self.recovery.is_empty() && !close {
+                // Some editors add an invisible BOM or wrap marker when copying a key.
+                // A passphrase must reach the SDK verbatim.
+                if !self.phrase {
+                    self.recovery.retain(|c| !matches!(c, '\u{feff}' | '\u{200b}' | '\u{2060}'));
+                }
                 self.unlocking=self.session.as_ref().is_some_and(|s|s.request(Command::Recover(std::mem::take(&mut self.recovery))));
                 if !self.unlocking {self.notice.error(gettext!("Очередь занята"));}
                 close=true;
@@ -390,6 +397,9 @@ impl Preview {
         let modal = sheet(ctx, "welcome-recovery", c).show(ctx, |ui| {
             ui.set_width(424.);
             header(ui, 11, gettext!("Подтвердите устройство"), c);
+            if !self.me.is_empty() {
+                ui.colored_label(c.accent, &self.me);
+            }
             ui.label(gettext!(
                 "Выберите способ подтверждения, чтобы восстановить доступную историю чатов."
             ));

@@ -16,6 +16,10 @@ use matrix_sdk::ruma::{
     },
     serde::Raw,
 };
+use matrix_sdk::ruma::{
+    api::client::directory::get_public_rooms_filtered::v3 as directory,
+    directory::{PublicRoomsChunk, RoomTypeFilter},
+};
 use std::collections::BTreeSet;
 
 pub struct Person {
@@ -24,7 +28,64 @@ pub struct Person {
     pub name: String,
 }
 pub type Results = Result<Vec<Person>, &'static str>;
-pub type Started = Result<(Id, String, bool), &'static str>;
+pub enum Opened {
+    Chat(Id, String, bool),
+    Unencrypted(Id),
+}
+pub type Started = Result<Opened, &'static str>;
+
+pub struct Listing {
+    pub room: PublicRoomsChunk,
+    pub joined: bool,
+    pub unencrypted: bool,
+}
+pub type RoomResults = Result<(Vec<Listing>, Option<String>), &'static str>;
+
+fn room_request(query: &str, since: Option<String>) -> directory::Request {
+    let mut request = directory::Request::new();
+    request.limit = Some(20u32.into());
+    request.since = since;
+    request.filter.generic_search_term =
+        (!query.trim().is_empty()).then(|| query.trim().to_owned());
+    request.filter.room_types.push(RoomTypeFilter::Default);
+    request
+}
+
+pub async fn public_rooms(client: &Client, query: String, since: Option<String>) -> RoomResults {
+    let request = room_request(&query, since.clone());
+    let response = timeout(
+        Duration::from_secs(12),
+        client.public_rooms_filtered(request),
+    )
+    .await
+    .map_err(|_| gettext!("Сервер долго не отвечает"))?
+    .map_err(|_| {
+        gettext!("Не удалось загрузить каталог комнат. Возможно, сервер ограничил доступ.")
+    })?;
+    let rooms = response
+        .chunk
+        .into_iter()
+        .filter(|r| r.room_type.is_none())
+        .map(|room| {
+            let joined = client
+                .get_room(&room.room_id)
+                .filter(|r| r.state() == RoomState::Joined);
+            let unencrypted = joined.as_ref().is_some_and(|r| {
+                let state = r.encryption_state();
+                !state.is_unknown() && !state.is_encrypted()
+            });
+            Listing {
+                room,
+                joined: joined.is_some(),
+                unencrypted,
+            }
+        })
+        .collect();
+    let next = response
+        .next_batch
+        .filter(|t| !t.is_empty() && Some(t) != since.as_ref());
+    Ok((rooms, next))
+}
 
 #[derive(Default, Clone, Copy, PartialEq)]
 pub enum History {
@@ -48,6 +109,7 @@ pub struct Group {
 pub enum Start {
     Direct(OwnedUserId),
     Group(Group),
+    Public { id: Id, title: String, join: bool },
 }
 
 impl Group {
@@ -157,6 +219,31 @@ pub async fn start(client: &Client, request: Start) -> Started {
             };
             (room, user.to_string(), true)
         }
+        Start::Public { id, title, join } => {
+            // Always join by the listed ID, never by a potentially reassigned alias.
+            let room = match client
+                .get_room(&id)
+                .filter(|r| r.state() == RoomState::Joined)
+            {
+                Some(r) => r,
+                None if join => client.join_room_by_id(&id).await.map_err(|_| {
+                    gettext!("Не удалось вступить в комнату. Проверьте условия доступа.")
+                })?,
+                None => return Err(gettext!("Вы больше не в комнате. Обновите каталог.")),
+            };
+            if room.room_id() != id || room.is_space() || room.state() != RoomState::Joined {
+                return Err(gettext!("Зашифрованная комната пока недоступна."));
+            }
+            // publicRooms does not include encryption. The join can finish before sync.
+            let state = room.latest_encryption_state().await.map_err(|_| {
+                gettext!("Не удалось проверить шифрование комнаты. Повторите попытку.")
+            })?;
+            if !state.is_unknown() && !state.is_encrypted() {
+                return Ok(Opened::Unencrypted(id));
+            }
+            let direct = room.is_direct().await.unwrap_or(false);
+            (room, title, direct)
+        }
         Start::Group(g) => {
             if g.local && g.invite.iter().any(|u| u.server_name() != me.server_name()) {
                 return Err(gettext!(
@@ -173,7 +260,7 @@ pub async fn start(client: &Client, request: Start) -> Started {
     if room.state() != RoomState::Joined || !room.encryption_state().is_encrypted() {
         return Err(gettext!("Зашифрованная комната пока недоступна."));
     }
-    Ok((room.room_id().to_owned(), title, direct))
+    Ok(Opened::Chat(room.room_id().to_owned(), title, direct))
 }
 
 #[test]
@@ -224,4 +311,19 @@ fn room_policy_matches_controls_and_never_lists_private_rooms() {
         );
         assert_eq!(state("m.room.guest_access")["guest_access"], "forbidden");
     }
+}
+
+#[test]
+fn public_room_search_stays_on_the_current_homeserver() {
+    let first = room_request("  ", None);
+    assert!(first.server.is_none() && first.since.is_none());
+    assert_eq!(first.filter.generic_search_term, None);
+    assert_eq!(first.filter.room_types, [RoomTypeFilter::Default]);
+    let page = room_request("  #books:other.example  ", Some("cursor".into()));
+    assert!(page.server.is_none());
+    assert_eq!(
+        page.filter.generic_search_term.as_deref(),
+        Some("#books:other.example")
+    );
+    assert_eq!(page.since.as_deref(), Some("cursor"));
 }

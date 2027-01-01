@@ -294,6 +294,13 @@ impl Preview {
                         .hint_text(gettext!("Поиск чатов и сообщений")),
                 );
                 icon(ui, 7, search.rect.left_center() + vec2(15., 0.), 17., c.dim);
+                if self.nav.filter == Filter::Groups
+                    && self.online
+                    && self.session.is_some()
+                    && settings::row(ui, 7, gettext!("Публичные комнаты"), false, c)
+                {
+                    self.create.open_directory();
+                }
                 self.session_status(ui, c);
                 if !self.query.is_empty() || !self.global {
                     ui.horizontal(|ui| {

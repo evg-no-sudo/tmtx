@@ -899,6 +899,7 @@ impl Preview {
         match update {
             Update::Call(state) => self.call_status(state),
             Update::People(n, result) => self.create.results(n, result),
+            Update::PublicRooms(n, result) => self.create.public_results(n, result),
             Update::Started(result) => self.open_created(result),
             Update::KeyFile(result) => {
                 self.key_busy = false;
@@ -927,7 +928,7 @@ impl Preview {
             Update::Recovered(status) => {
                 self.unlocking = false;
                 match status {
-                    Some(true) => {
+                    Ok(true) => {
                         self.apply(Update::BackupReady(true));
                         self.sweep_new_rooms = true;
                         self.refresh_after_restore = true;
@@ -937,12 +938,10 @@ impl Preview {
                         }
                         self.notice.info(gettext!("Ключ резервной копии получен."));
                     }
-                    Some(false) => self.notice.error(gettext!(
+                    Ok(false) => self.notice.error(gettext!(
                         "Хранилище открыто, но ключ активной резервной копии недоступен."
                     )),
-                    None => self.notice.error(gettext!(
-                        "Не удалось открыть хранилище. Проверьте соединение и ключ или фразу."
-                    )),
+                    Err(message) => self.notice.error(message),
                 }
             }
             Update::BackupResumed => {
@@ -1989,16 +1988,7 @@ impl Preview {
                             .add_enabled(!room.loading, egui::Button::new(gettext!("К чату")))
                             .clicked();
                     });
-                    if !a.missing.0.is_empty() {
-                        ui.colored_label(
-                            c.warning,
-                            gettext!(
-                                "Не удалось расшифровать событий: {0}. {1}",
-                                a.missing.0.len(),
-                                room.key_hint(self.backup_ready)
-                            ),
-                        );
-                    } else if a.messages.is_empty() {
+                    if a.missing.0.is_empty() && a.messages.is_empty() {
                         ui.label(gettext!("На этой странице нет текстовых сообщений."));
                     }
                     if a.next.is_none() {
@@ -2014,16 +2004,6 @@ impl Preview {
                         room.close_history();
                     }
                 }
-                if room.archive.is_none() && !room.missing.0.is_empty() {
-                    ui.colored_label(
-                        c.warning,
-                        gettext!(
-                            "Не удалось расшифровать событий: {0}. {1}",
-                            room.missing.0.len(),
-                            room.key_hint(self.backup_ready)
-                        ),
-                    );
-                }
                 room.progress(ui);
                 if room.loading
                     && room.download.is_none()
@@ -2036,11 +2016,7 @@ impl Preview {
                     ui.max_rect().min - egui::vec2(16., 16.),
                     egui::vec2(ui.max_rect().width() + 32., 70.),
                 );
-                if room.download.is_none()
-                    && room.archive.is_none()
-                    && !room.loading
-                    && room.missing.0.is_empty()
-                {
+                if room.download.is_none() && room.archive.is_none() && !room.loading {
                     ui.painter().rect_filled(header, 0, c.base);
                 }
                 let (bar, _) = ui.allocate_exact_size(
@@ -2137,7 +2113,18 @@ impl Preview {
                         .truncate(),
                     );
                     if let Some(id) = room.id.as_ref().filter(|_| live) {
-                        response.on_hover_text(id.as_str());
+                        response.on_hover_ui(|ui| {
+                            ui.label(id.as_str());
+                            let missing = room.missing_count();
+                            if missing > 0 {
+                                ui.separator();
+                                ui.label(gettext!(
+                                    "Не удалось расшифровать событий: {0}. {1}",
+                                    missing,
+                                    room.key_hint(self.backup_ready)
+                                ));
+                            }
+                        });
                     }
                 });
                 if start {

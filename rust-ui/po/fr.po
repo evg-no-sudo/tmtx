@@ -279,17 +279,72 @@ msgstr "Appel vidéo"
 msgid "Очередь занята. Попробуйте ещё раз."
 msgstr "File occupée. Réessayez."
 
-msgid "Создать комнату"
-msgstr "Créer un salon"
-
-msgid "Имя или @user:server"
-msgstr "Nom ou @user:server"
+msgid "Вы в комнате"
+msgstr "Déjà membre"
 
 msgid "Очередь занята. Повторите поиск."
 msgstr "File occupée. Relancez la recherche."
 
+msgid "Нет подключения"
+msgstr "Hors ligne"
+
+msgid "Название, адрес или описание"
+msgstr "Nom, adresse ou sujet"
+
+msgid "В каталоге пока нет комнат"
+msgstr "Le répertoire est vide"
+
+msgid "Комнаты не найдены"
+msgstr "Aucun salon trouvé"
+
+msgid "Закрыть"
+msgstr "Fermer"
+
+msgid "Назад"
+msgstr "Retour"
+
 msgid "Поиск…"
 msgstr "Recherche…"
+
+msgid "Повторить"
+msgstr "Réessayer"
+
+msgid "Показать ещё"
+msgstr "Afficher plus"
+
+#, python-brace-format
+msgid "Участников — {0}"
+msgstr "Membres — {0}"
+
+msgid "Ссылка скопирована"
+msgstr "Lien copié"
+
+msgid "Скопировать ссылку"
+msgstr "Copier le lien"
+
+msgid "Вы в комнате. Здесь нет сквозного шифрования, поэтому чат доступен только в других клиентах Matrix."
+msgstr "Vous êtes membre. Ce salon n’est pas chiffré de bout en bout. Ouvrez-le dans un autre client Matrix."
+
+msgid "Свободный вход в эту комнату закрыт."
+msgstr "L’accès à ce salon est restreint."
+
+msgid "Участники увидят ваш Matrix ID. Если в комнате нет сквозного шифрования, вы вступите в неё, но чат не появится в TMTX."
+msgstr "Les membres verront votre identifiant Matrix. Si le salon n’est pas chiffré de bout en bout, vous le rejoindrez mais il n’apparaîtra pas dans TMTX."
+
+msgid "Открыть"
+msgstr "Ouvrir"
+
+msgid "Вступить"
+msgstr "Rejoindre"
+
+msgid "Создать комнату"
+msgstr "Créer un salon"
+
+msgid "Публичные комнаты"
+msgstr "Salons publics"
+
+msgid "Имя или @user:server"
+msgstr "Nom ou @user:server"
 
 msgid "Поиск людей на сервере Matrix"
 msgstr "Rechercher des personnes sur le serveur Matrix"
@@ -370,12 +425,6 @@ msgstr "Adresse sans # ni serveur (facultative)"
 msgid "Название, адрес и описание видны серверу."
 msgstr "Le serveur voit le nom, l’adresse et la description."
 
-msgid "Нет подключения"
-msgstr "Hors ligne"
-
-msgid "Назад"
-msgstr "Retour"
-
 msgid "Начать чат"
 msgstr "Discuter"
 
@@ -403,9 +452,6 @@ msgstr "Annuler"
 #, python-brace-format
 msgid "Не отправлено «{0}»"
 msgstr "Non envoyé « {0} »"
-
-msgid "Повторить"
-msgstr "Réessayer"
 
 msgid "Убрать из очереди"
 msgstr "Retirer de la file"
@@ -450,9 +496,6 @@ msgstr "Échec de l’enregistrement"
 msgid "Завершаем работу…"
 msgstr "Fermeture…"
 
-msgid "Закрыть"
-msgstr "Fermer"
-
 msgid "Ключ восстановления"
 msgstr "Clé de récupération"
 
@@ -461,9 +504,6 @@ msgstr "Phrase secrète"
 
 msgid "Восстановление переписки"
 msgstr "Restaurer l’historique"
-
-msgid "Доступная история всех чатов расшифруется автоматически."
-msgstr "L’historique disponible de toutes les discussions sera déchiffré automatiquement."
 
 msgid "Введите фразу хранилища Matrix с сохранением пробелов. Пароль для входа не подходит."
 msgstr "Saisissez la phrase secrète du stockage Matrix avec les espaces. Le mot de passe de connexion ne convient pas."
@@ -875,9 +915,6 @@ msgstr "Clé de sauvegarde reçue."
 msgid "Хранилище открыто, но ключ активной резервной копии недоступен."
 msgstr "Stockage ouvert, mais la clé de sauvegarde active est indisponible."
 
-msgid "Не удалось открыть хранилище. Проверьте соединение и ключ или фразу."
-msgstr "Stockage inaccessible. Vérifiez la connexion et la clé ou la phrase secrète."
-
 msgid "Ошибка поискового индекса"
 msgstr "Erreur d’index de recherche"
 
@@ -949,10 +986,6 @@ msgstr "Charger tout l’historique"
 msgid "К чату"
 msgstr "Retour au salon"
 
-#, python-brace-format
-msgid "Не удалось расшифровать событий: {0}. {1}"
-msgstr "Événements non déchiffrés · {0}. {1}"
-
 msgid "На этой странице нет текстовых сообщений."
 msgstr "Aucun message texte sur cette page."
 
@@ -979,6 +1012,10 @@ msgstr "Chiffrement de bout en bout"
 
 msgid "Демонстрация · без подключения к Matrix"
 msgstr "Démo · Hors ligne"
+
+#, python-brace-format
+msgid "Не удалось расшифровать событий: {0}. {1}"
+msgstr "Événements non déchiffrés · {0}. {1}"
 
 msgid "Начало переписки"
 msgstr "Début de la discussion"
@@ -1341,6 +1378,12 @@ msgstr "Historique incomplet. Réessayez après restauration des clés ou reconn
 msgid "Индексация завершена"
 msgstr "Indexation terminée"
 
+msgid "Сервер долго не отвечает"
+msgstr "Le serveur tarde à répondre"
+
+msgid "Не удалось загрузить каталог комнат. Возможно, сервер ограничил доступ."
+msgstr "Impossible de charger le répertoire des salons. Le serveur en limite peut-être l’accès."
+
 msgid "Укажите название комнаты"
 msgstr "Saisissez un nom de salon"
 
@@ -1349,9 +1392,6 @@ msgstr "Utilisez des lettres latines, des chiffres et . _ - = dans l’adresse"
 
 msgid "Не удалось задать параметры комнаты"
 msgstr "Configuration du salon impossible"
-
-msgid "Сервер долго не отвечает"
-msgstr "Le serveur tarde à répondre"
 
 msgid "Каталог недоступен. Введите полный Matrix ID."
 msgstr "Annuaire indisponible. Saisissez l’identifiant Matrix complet."
@@ -1365,14 +1405,23 @@ msgstr "Choisissez une autre personne"
 msgid "Не удалось открыть чат. Проверьте Matrix ID и права на приглашение."
 msgstr "Discussion inaccessible. Vérifiez l’identifiant Matrix et les droits d’invitation."
 
+msgid "Не удалось вступить в комнату. Проверьте условия доступа."
+msgstr "Impossible de rejoindre le salon. Vérifiez les conditions d’accès."
+
+msgid "Вы больше не в комнате. Обновите каталог."
+msgstr "Vous n’êtes plus membre. Actualisez le répertoire."
+
+msgid "Зашифрованная комната пока недоступна."
+msgstr "Salon chiffré indisponible pour le moment."
+
+msgid "Не удалось проверить шифрование комнаты. Повторите попытку."
+msgstr "Impossible de vérifier le chiffrement du salon. Réessayez."
+
 msgid "В локальную комнату можно пригласить только пользователей своего сервера."
 msgstr "Seuls les utilisateurs de votre serveur sont admis dans un salon local."
 
 msgid "Не удалось создать комнату. Проверьте адрес комнаты и права на сервере."
 msgstr "Création impossible. Vérifiez l’adresse et les droits sur le serveur."
-
-msgid "Зашифрованная комната пока недоступна."
-msgstr "Salon chiffré indisponible pour le moment."
 
 msgid "Голосовое сообщение"
 msgstr "Message vocal"
@@ -1429,6 +1478,30 @@ msgstr "Enregistrement des paramètres sur le serveur impossible."
 
 msgid "История недоступна. Повторите попытку."
 msgstr "Historique indisponible. Réessayez."
+
+msgid "Проверьте формат ключа восстановления. Вставьте ключ целиком, без названия и кавычек."
+msgstr "Vérifiez le format de la clé de récupération. Collez la clé entière sans libellé ni guillemets."
+
+msgid "Ключ или фраза не подходят для этого хранилища. Проверьте аккаунт и сервер."
+msgstr "La clé ou la phrase secrète ne correspond pas à ce coffre. Vérifiez le compte et le serveur."
+
+msgid "Сервер не вернул данные хранилища. Проверьте настройки восстановления этого аккаунта в Element."
+msgstr "Le serveur n’a pas fourni les informations du coffre. Vérifiez les paramètres de récupération de ce compte dans Element."
+
+msgid "Ключ принят, но хранилище не соответствует текущей резервной копии. Проверьте копию на доверенном устройстве."
+msgstr "Clé acceptée, mais le coffre ne correspond pas à la sauvegarde actuelle. Vérifiez la sauvegarde sur un appareil de confiance."
+
+msgid "Хранилище открыто, но импорт ключей не завершён. Подтвердите устройство в другом сеансе."
+msgstr "Le coffre est ouvert, mais l’importation des clés est incomplète. Vérifiez cet appareil depuis une autre session."
+
+msgid "Ошибка запроса к серверу Matrix при восстановлении. Проверьте подключение и повторите попытку."
+msgstr "La requête au serveur Matrix a échoué pendant la récupération. Vérifiez la connexion et réessayez."
+
+msgid "Не удалось завершить восстановление. Проверьте настройки шифрования в доверенном сеансе."
+msgstr "Impossible de terminer la récupération. Vérifiez les paramètres de chiffrement dans une session de confiance."
+
+msgid "Время ожидания восстановления истекло. Повторите попытку."
+msgstr "Le délai de récupération a expiré. Réessayez."
 
 msgid "Очередь отправки недоступна."
 msgstr "File d’envoi indisponible."

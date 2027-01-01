@@ -4,14 +4,15 @@
 
 [Download](README.md#download) · [User guide](rust-ui/README.md) · [Report an issue](https://github.com/evg-no-sudo/tmtx/issues)
 
-**[0.1.0-38](docs/qa/QA-0.1.0-38.md) · Linux public beta and Windows 10 and 11 test builds.** Multiple Matrix accounts can stay connected to different homeservers at once. TinyASR handles Russian and English transcription on the CPU.
+**[0.1.0-39](docs/qa/QA-0.1.0-39.md) · Linux public beta and Windows 10 and 11 test builds.** Search the public directory on your homeserver and join rooms. Hover over the encryption status for details about missing keys.
 
 [Release checks](#release-checks) · [Switching accounts](rust-ui/README.md#multiple-accounts) · [Speech settings](rust-ui/README.md#voice-messages)
 
 ## Next checks
 
-| Area | Verified in 0.1.0-38 | Next test |
+| Area | Verified in builds 38 and 39 | Next test |
 | --- | --- | --- |
+| Public rooms | On Linux we browsed a Synapse directory, searched in Cyrillic, joined a room and reopened it. | Check large directories and servers that limit directory access on Windows and Linux. |
 | Accounts | On Linux, two accounts with the same username on different homeservers exchanged encrypted messages with their respective peers. Windows tests covered profile storage and switching. | Repeat the two-server chat on Windows 10 and 11. Disconnect one server, send from both accounts and restart the app. |
 | Notifications | A background account received a message and its badge updated while another account was open. | Compare the switcher, avatar and tray counts after reading a chat, muting a room and signing out of one account. |
 | Voice | Tested the first download, reuse and offline transcription. Measured word errors on 16 Russian clips on Linux. The English check used one short recording. | Compare automatic and manual language selection on noisy, conversational speech on both platforms. Interrupt the model download and retry. |
@@ -66,6 +67,7 @@ Each row describes the indicated release. Engine selection and GPU acceleration 
 
 | Release | Result | Scope |
 | --- | --- | --- |
+| [0.1.0-39](docs/qa/QA-0.1.0-39.md) | Public room directory, encryption tooltips and more specific recovery errors. | Tested the directory with Synapse on Linux. Windows checks covered compilation and packaging. |
 | [0.1.0-38](docs/qa/QA-0.1.0-38.md) | Multiple accounts and local Russian and English transcription with TinyASR. | Two homeservers and device identity across an upgrade on Linux. Eight checks passed on each of Windows 10 and 11, including offline transcription. |
 | [0.1.0-37](docs/qa/QA-0.1.0-37.md) | TinyASR for local Russian transcription. | Compared [word errors, time and memory](docs/qa/speech-ru.md) on Linux and Windows 10 and 11. |
 | [0.1.0-36](docs/qa/QA-0.1.0-36.md) | Floating message field with attachment and emoji controls inside. | Checked multiline paste, button alignment and sending in narrow and wide windows. |

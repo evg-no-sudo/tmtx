@@ -106,6 +106,7 @@ pub enum Command {
     Call(crate::calls::Action),
     MentionMembers(Id),
     People(u64, String),
+    PublicRooms(u64, String, Option<String>),
     Start(create::Start),
     KeyFile(crate::key_file::Job),
     Find(u64, String, Vec<Id>),
@@ -162,6 +163,7 @@ pub enum Update {
     CachedPicture(crate::avatars::Source, crate::avatars::Picture),
     OfferRecovery,
     People(u64, create::Results),
+    PublicRooms(u64, create::RoomResults),
     Started(create::Started),
     KeyFile(crate::key_file::Outcome),
     BackupResumed,
@@ -170,7 +172,7 @@ pub enum Update {
         changed: bool,
     },
     PreviousBatch(Id, String),
-    Recovered(Option<bool>),
+    Recovered(Result<bool, &'static str>),
     ChatFlags(Id, Option<f64>, bool),
     Muted(Id, bool),
     KeysChecked(Id, bool),
@@ -989,17 +991,59 @@ async fn fetch_history(
     }
 }
 
+// SDK errors may include details of account data. Only pass known messages to the UI.
+fn recovery_error(error: matrix_sdk::encryption::recovery::RecoveryError) -> &'static str {
+    use matrix_sdk::encryption::{
+        recovery::RecoveryError as R, secret_storage::SecretStorageError as S,
+    };
+    use matrix_sdk_crypto::secret_storage::DecodeError as D;
+    match error {
+        R::SecretStorage(S::SecretStorageKey(
+            D::Prefix(..) | D::Parity(..) | D::Base58(_) | D::KeyLength(..),
+        )) => gettext!(
+            "Проверьте формат ключа восстановления. Вставьте ключ целиком, без названия и кавычек."
+        ),
+        R::SecretStorage(S::SecretStorageKey(D::Mac(_))) => {
+            gettext!("Ключ или фраза не подходят для этого хранилища. Проверьте аккаунт и сервер.")
+        }
+        R::SecretStorage(S::MissingKeyInfo { .. }) => gettext!(
+            "Сервер не вернул данные хранилища. Проверьте настройки восстановления этого аккаунта в Element."
+        ),
+        R::SecretStorage(S::InconsistentBackupDecryptionKey) => gettext!(
+            "Ключ принят, но хранилище не соответствует текущей резервной копии. Проверьте копию на доверенном устройстве."
+        ),
+        R::SecretStorage(S::MissingOrInvalidBackupDecryptionKey) => {
+            gettext!("Хранилище открыто, но ключ активной резервной копии недоступен.")
+        }
+        R::SecretStorage(S::ImportError { .. } | S::Decryption(_) | S::Verification(_)) => {
+            gettext!(
+                "Хранилище открыто, но импорт ключей не завершён. Подтвердите устройство в другом сеансе."
+            )
+        }
+        R::Sdk(matrix_sdk::Error::Http(_))
+        | R::SecretStorage(S::Sdk(matrix_sdk::Error::Http(_))) => gettext!(
+            "Ошибка запроса к серверу Matrix при восстановлении. Проверьте подключение и повторите попытку."
+        ),
+        _ => gettext!(
+            "Не удалось завершить восстановление. Проверьте настройки шифрования в доверенном сеансе."
+        ),
+    }
+}
+
 async fn unlock(client: &Client, key: Zeroizing<String>, post: &impl Fn(Update)) {
+    // recover_and_fix_backup can delete the server backup. A login must not reset it.
     let result = timeout(
         Duration::from_secs(60),
         client.encryption().recovery().recover(&key),
     )
     .await;
     drop(key);
-    let status = if matches!(result, Ok(Ok(()))) {
-        Some(client.encryption().backups().are_enabled().await)
-    } else {
-        None
+    let status = match result {
+        Ok(Ok(())) => Ok(client.encryption().backups().are_enabled().await),
+        Ok(Err(error)) => Err(recovery_error(error)),
+        Err(_) => Err(gettext!(
+            "Время ожидания восстановления истекло. Повторите попытку."
+        )),
     };
     post(Update::Recovered(status));
 }
@@ -1309,6 +1353,11 @@ async fn run(
                                 Some(Command::People(n,q))=>{
                                     let client=&client;
                                     directory=Some(Box::pin(async move {post(Update::People(n,create::people(client,q).await));}));
+                                    continue;
+                                }
+                                Some(Command::PublicRooms(n,q,since))=>{
+                                    let client=&client;
+                                    directory=Some(Box::pin(async move {post(Update::PublicRooms(n,create::public_rooms(client,q,since).await));}));
                                     continue;
                                 }
                                 Some(Command::Start(request))=>{
@@ -2159,6 +2208,30 @@ mod tests {
             matches!(&updates[0],Update::Reaction(_,_,target,key,user) if target == "$original" && key=="👍" && user=="@b:example.org")
         );
     }
+}
+
+#[test]
+fn recovery_errors_distinguish_bad_input_from_unavailable_backup() {
+    use matrix_sdk::encryption::{
+        recovery::RecoveryError, secret_storage::SecretStorageError as S,
+    };
+    use matrix_sdk_crypto::secret_storage::{DecodeError, SecretStorageKey};
+    let message = |e| recovery_error(RecoveryError::SecretStorage(e));
+    let key = SecretStorageKey::new();
+    let wrong = SecretStorageKey::new();
+    let Err(error) =
+        SecretStorageKey::from_account_data(&wrong.to_base58(), key.event_content().clone())
+    else {
+        panic!("different store accepted");
+    };
+    assert!(message(S::SecretStorageKey(error)).contains("аккаунт"));
+    assert!(message(S::SecretStorageKey(DecodeError::KeyLength(35, 1))).contains("формат"));
+    let missing = message(S::MissingKeyInfo {
+        key_id: Some("private-id".into()),
+    });
+    assert!(missing.contains("Сервер") && !missing.contains("private-id"));
+    assert!(message(S::InconsistentBackupDecryptionKey).contains("Ключ принят"));
+    assert!(message(S::MissingOrInvalidBackupDecryptionKey).contains("Хранилище открыто"));
 }
 
 #[test]

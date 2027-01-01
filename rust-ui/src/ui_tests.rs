@@ -78,6 +78,15 @@ impl Screen {
         }
         self.settle();
     }
+    fn hover_encryption(&mut self) {
+        // Leave time after a history button click before hovering the label.
+        self.settle();
+        let label = self.find("Сквозное шифрование");
+        self.frame(vec![Event::PointerMoved(label.center())]);
+        for _ in 0..40 {
+            self.frame(vec![]);
+        }
+    }
     fn jump_button(&self) -> Option<Rect> {
         self.ctx
             .read_response(egui::Id::new("chat-jump-to-latest"))
@@ -323,6 +332,12 @@ fn navigate_empty_history_and_return_to_live_chat() {
         s.settle();
         s.find("Начало доступной истории");
         assert!(
+            !s.text
+                .iter()
+                .any(|(t, _)| t.starts_with("Не удалось расшифровать"))
+        );
+        s.hover_encryption();
+        assert!(
             s.text
                 .iter()
                 .any(|(t, _)| t.starts_with("Не удалось расшифровать"))
@@ -353,7 +368,7 @@ fn recovery_phrase_is_not_trimmed_and_is_cleared_on_cancel() {
     s.app.session = Some(session);
     s.app.online = true;
     s.settle();
-    let phrase = "  Фраза  с пробелами  ";
+    let phrase = "  Фраза  с пробелами\u{200b}  ";
     s.left("Восстановить");
     s.left("Парольная фраза");
     s.app.recovery = Zeroizing::new(phrase.into());
@@ -436,7 +451,7 @@ fn late_keys_preserve_order_and_respect_redactions() {
 }
 
 #[test]
-fn missing_banner_disappears_when_live_text_arrives() {
+fn missing_keys_only_appear_in_header_tooltip_until_resolved() {
     for width in [720., 1200.] {
         let mut s = Screen::new(width, 700.);
         let id = Id::try_from("!r:example.org").unwrap();
@@ -444,13 +459,20 @@ fn missing_banner_disappears_when_live_text_arrives() {
         s.app.rooms[0].id = Some(id.clone());
         s.app.session = Some(session);
         s.app.online = true;
-        s.app.apply(Update::Undecrypted(id.clone(), "$m".into()));
         s.settle();
-        assert!(
+        let header = s.find("Сквозное шифрование");
+        let warning = |s: &Screen| {
             s.text
                 .iter()
-                .any(|(t, _)| t.starts_with("Не удалось расшифровать"))
-        );
+                .any(|(t, _)| t.starts_with("Не удалось расшифровать событий: 1."))
+        };
+        s.app.apply(Update::Undecrypted(id.clone(), "$m".into()));
+        s.settle();
+        assert_eq!(s.find("Сквозное шифрование"), header);
+        assert!(!warning(&s));
+        s.hover_encryption();
+        assert!(warning(&s));
+        s.find(id.as_str());
         s.app.apply(Update::Resolved(
             id.clone(),
             "$m".into(),
@@ -469,11 +491,8 @@ fn missing_banner_disappears_when_live_text_arrives() {
         ));
         s.settle();
         s.find("Получили ключ");
-        assert!(
-            !s.text
-                .iter()
-                .any(|(t, _)| t.starts_with("Не удалось расшифровать"))
-        );
+        s.find("!r:example.org");
+        assert!(!warning(&s));
     }
 }
 
@@ -1126,6 +1145,12 @@ fn verification_waits_for_backup_and_recovers_visible_room_once() {
             s.find("Не расшифровано · 1");
             assert!(rx.try_recv().is_err());
             assert!(
+                !s.text
+                    .iter()
+                    .any(|(t, _)| t.contains("Ключ резервной копии"))
+            );
+            s.hover_encryption();
+            assert!(
                 s.text
                     .iter()
                     .any(|(t, _)| t.contains("Ключ резервной копии"))
@@ -1225,7 +1250,7 @@ fn one_unlock_schedules_other_rooms_without_switching() {
     let b = s.app.rooms[1].id.clone().unwrap();
     s.app.apply(Update::Undecrypted(a.clone(), "$a".into()));
     s.app.apply(Update::Undecrypted(b.clone(), "$b".into()));
-    s.app.apply(Update::Recovered(Some(true)));
+    s.app.apply(Update::Recovered(Ok(true)));
     // Even rooms with a fully readable sync tail can have older missing sessions.
     let all: Vec<_> = s.app.rooms.iter().map(|r| r.id.clone().unwrap()).collect();
     for id in &all {
@@ -1352,6 +1377,28 @@ fn older_history_retries_when_channel_frees_and_stops_on_server_error() {
         rx.try_recv(),
         Ok(Command::History(_, Page::Prepend(None)))
     ));
+}
+
+#[test]
+fn recovery_identifies_the_active_account_and_cleans_pasted_key_only() {
+    let mut s = Screen::new(1000., 700.);
+    let (session, mut rx) = Session::fixture();
+    s.app.me = "@alex:work.example.org".into();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.offer_recovery = true;
+    s.settle();
+    s.find("@alex:work.example.org");
+    s.left("Ключ восстановления");
+    s.settle();
+    s.find("@alex:work.example.org");
+    s.app.recovery = Zeroizing::new("\u{feff}test\u{200b} key\u{2060}".into());
+    s.settle();
+    s.left("Восстановить ключи");
+    assert!(matches!(rx.try_recv(),Ok(Command::Recover(key)) if key.as_str()=="test key"));
+    assert!(s.app.recovery.is_empty());
+    s.app.apply(Update::Recovered(Err("recovery failed")));
+    assert!(!s.app.unlocking && s.app.notice.has_error("recovery failed"));
 }
 
 #[test]
@@ -3121,7 +3168,7 @@ fn resumed_backup_fetches_only_missing_keys_and_still_indexes() {
     p.request_visible_history();
     assert!(matches!(rx.try_recv(),Ok(Command::RoomKeys(id,_,_,true)) if id==missing));
     assert!(rx.try_recv().is_err());
-    p.apply(Update::Recovered(Some(true)));
+    p.apply(Update::Recovered(Ok(true)));
     assert!(p.rooms.iter().all(|r| r.sweep));
 }
 
@@ -3394,4 +3441,86 @@ fn loading_and_evicting_images_preserves_the_visible_message() {
         s.settle();
         assert!((before - s.find(&anchor).min.y).abs() < 1.);
     }
+}
+
+#[test]
+fn public_directory_filters_pages_and_requires_explicit_join() {
+    use matrix_sdk::ruma::{directory::PublicRoomsChunkInit, room_id};
+    use network::create::{Listing, Opened, Start};
+    let book = room_id!("!book:example.org").to_owned();
+    let item = |name: &str| {
+        let mut room = matrix_sdk::ruma::directory::PublicRoomsChunk::from(PublicRoomsChunkInit {
+            room_id: book.clone(),
+            num_joined_members: 5u32.into(),
+            world_readable: false,
+            guest_can_join: false,
+        });
+        room.name = Some(name.into());
+        room.topic = Some("Обсуждаем книги".into());
+        Listing {
+            room,
+            joined: false,
+            unencrypted: false,
+        }
+    };
+    let mut s = Screen::new(1000., 700.);
+    let (session, mut rx) = Session::fixture();
+    s.app.me = "@alex:example.org".into();
+    s.app.session = Some(session);
+    s.app.online = true;
+    s.app.backup_ready = true;
+    s.app.create.open();
+    s.settle();
+    s.left("Публичные комнаты");
+    s.find("example.org");
+    let Command::PublicRooms(first, q, None) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    assert!(q.is_empty());
+    s.app.apply(Update::PublicRooms(
+        first,
+        Ok((vec![item("Книжный клуб")], Some("page".into()))),
+    ));
+    s.settle();
+    s.left("Показать ещё");
+    let Command::PublicRooms(page, _, Some(token)) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    assert_eq!(token, "page");
+    s.left("Название, адрес или описание");
+    s.frame(vec![Event::Text("книж".into())]);
+    for _ in 0..28 {
+        s.frame(vec![]);
+    }
+    let Command::PublicRooms(search, q, None) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    assert_eq!(q, "книж");
+    s.app.apply(Update::PublicRooms(
+        page,
+        Ok((vec![item("Устарело")], None)),
+    ));
+    s.app.apply(Update::PublicRooms(search, Ok((vec![], None))));
+    s.settle();
+    s.left("Книжный клуб");
+    s.find("Обсуждаем книги");
+    assert!(rx.try_recv().is_err());
+    s.left("Назад");
+    s.find("книж");
+    s.left("Книжный клуб");
+    s.left("Вступить");
+    assert!(
+        matches!(rx.try_recv(), Ok(Command::Start(Start::Public {id,join:true,..})) if id==book)
+    );
+    s.app
+        .apply(Update::Started(Ok(Opened::Unencrypted(book.clone()))));
+    s.settle();
+    assert!(s.app.by_id(&book).is_none());
+    assert!(
+        !s.text
+            .iter()
+            .any(|(t, _)| t == "Вступить" || t == "Открыть")
+    );
+    s.left("Назад");
+    s.find("Вы в комнате");
 }

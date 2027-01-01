@@ -366,20 +366,93 @@ msgstr ""
 msgid "Очередь занята. Попробуйте ещё раз."
 msgstr ""
 
+#: create/directory.rs
+msgid "Вы в комнате"
+msgstr ""
+
+#: create.rs create/directory.rs
+msgid "Очередь занята. Повторите поиск."
+msgstr ""
+
+#: create.rs create/directory.rs
+msgid "Нет подключения"
+msgstr ""
+
+#: create/directory.rs
+msgid "Название, адрес или описание"
+msgstr ""
+
+#: create/directory.rs
+msgid "В каталоге пока нет комнат"
+msgstr ""
+
+#: create/directory.rs
+msgid "Комнаты не найдены"
+msgstr ""
+
+#: create/directory.rs dialogs.rs
+msgid "Закрыть"
+msgstr ""
+
+#: create.rs create/directory.rs message_menu.rs
+msgid "Назад"
+msgstr ""
+
+#: create.rs create/directory.rs search.rs
+msgid "Поиск…"
+msgstr ""
+
+#: create/directory.rs delivery.rs media/player/controls.rs
+msgid "Повторить"
+msgstr ""
+
+#: create/directory.rs
+msgid "Показать ещё"
+msgstr ""
+
+#: create/directory.rs
+#, python-brace-format
+msgid "Участников — {0}"
+msgstr ""
+
+#: create/directory.rs
+msgid "Ссылка скопирована"
+msgstr ""
+
+#: create/directory.rs
+msgid "Скопировать ссылку"
+msgstr ""
+
+#: create/directory.rs
+msgid "Вы в комнате. Здесь нет сквозного шифрования, поэтому чат доступен только в других клиентах Matrix."
+msgstr ""
+
+#: create/directory.rs
+msgid "Свободный вход в эту комнату закрыт."
+msgstr ""
+
+#: create/directory.rs
+msgid "Участники увидят ваш Matrix ID. Если в комнате нет сквозного шифрования, вы вступите в неё, но чат не появится в TMTX."
+msgstr ""
+
+#: create/directory.rs
+msgid "Открыть"
+msgstr ""
+
+#: create/directory.rs
+msgid "Вступить"
+msgstr ""
+
 #: create.rs
 msgid "Создать комнату"
 msgstr ""
 
+#: create.rs navigation.rs
+msgid "Публичные комнаты"
+msgstr ""
+
 #: create.rs
 msgid "Имя или @user:server"
-msgstr ""
-
-#: create.rs
-msgid "Очередь занята. Повторите поиск."
-msgstr ""
-
-#: create.rs search.rs
-msgid "Поиск…"
 msgstr ""
 
 #: create.rs
@@ -488,14 +561,6 @@ msgid "Название, адрес и описание видны сервер�
 msgstr ""
 
 #: create.rs
-msgid "Нет подключения"
-msgstr ""
-
-#: create.rs message_menu.rs
-msgid "Назад"
-msgstr ""
-
-#: create.rs
 msgid "Начать чат"
 msgstr ""
 
@@ -530,10 +595,6 @@ msgstr ""
 #: delivery.rs
 #, python-brace-format
 msgid "Не отправлено «{0}»"
-msgstr ""
-
-#: delivery.rs media/player/controls.rs
-msgid "Повторить"
 msgstr ""
 
 #: delivery.rs
@@ -594,10 +655,6 @@ msgid "Завершаем работу…"
 msgstr ""
 
 #: dialogs.rs
-msgid "Закрыть"
-msgstr ""
-
-#: dialogs.rs
 msgid "Ключ восстановления"
 msgstr ""
 
@@ -607,10 +664,6 @@ msgstr ""
 
 #: dialogs.rs
 msgid "Восстановление переписки"
-msgstr ""
-
-#: dialogs.rs
-msgid "Доступная история всех чатов расшифруется автоматически."
 msgstr ""
 
 #: dialogs.rs
@@ -1153,12 +1206,8 @@ msgstr ""
 msgid "Ключ резервной копии получен."
 msgstr ""
 
-#: main.rs
+#: main.rs network.rs
 msgid "Хранилище открыто, но ключ активной резервной копии недоступен."
-msgstr ""
-
-#: main.rs
-msgid "Не удалось открыть хранилище. Проверьте соединение и ключ или фразу."
 msgstr ""
 
 #: main.rs
@@ -1256,11 +1305,6 @@ msgid "К чату"
 msgstr ""
 
 #: main.rs
-#, python-brace-format
-msgid "Не удалось расшифровать событий: {0}. {1}"
-msgstr ""
-
-#: main.rs
 msgid "На этой странице нет текстовых сообщений."
 msgstr ""
 
@@ -1294,6 +1338,11 @@ msgstr ""
 
 #: main.rs
 msgid "Демонстрация · без подключения к Matrix"
+msgstr ""
+
+#: main.rs
+#, python-brace-format
+msgid "Не удалось расшифровать событий: {0}. {1}"
 msgstr ""
 
 #: main.rs
@@ -1775,6 +1824,14 @@ msgid "Индексация завершена"
 msgstr ""
 
 #: network/create.rs
+msgid "Сервер долго не отвечает"
+msgstr ""
+
+#: network/create.rs
+msgid "Не удалось загрузить каталог комнат. Возможно, сервер ограничил доступ."
+msgstr ""
+
+#: network/create.rs
 msgid "Укажите название комнаты"
 msgstr ""
 
@@ -1784,10 +1841,6 @@ msgstr ""
 
 #: network/create.rs
 msgid "Не удалось задать параметры комнаты"
-msgstr ""
-
-#: network/create.rs
-msgid "Сервер долго не отвечает"
 msgstr ""
 
 #: network/create.rs
@@ -1807,15 +1860,27 @@ msgid "Не удалось открыть чат. Проверьте Matrix ID �
 msgstr ""
 
 #: network/create.rs
+msgid "Не удалось вступить в комнату. Проверьте условия доступа."
+msgstr ""
+
+#: network/create.rs
+msgid "Вы больше не в комнате. Обновите каталог."
+msgstr ""
+
+#: network/create.rs
+msgid "Зашифрованная комната пока недоступна."
+msgstr ""
+
+#: network/create.rs
+msgid "Не удалось проверить шифрование комнаты. Повторите попытку."
+msgstr ""
+
+#: network/create.rs
 msgid "В локальную комнату можно пригласить только пользователей своего сервера."
 msgstr ""
 
 #: network/create.rs
 msgid "Не удалось создать комнату. Проверьте адрес комнаты и права на сервере."
-msgstr ""
-
-#: network/create.rs
-msgid "Зашифрованная комната пока недоступна."
 msgstr ""
 
 #: network/jobs.rs
@@ -1890,6 +1955,38 @@ msgstr ""
 
 #: network.rs
 msgid "История недоступна. Повторите попытку."
+msgstr ""
+
+#: network.rs
+msgid "Проверьте формат ключа восстановления. Вставьте ключ целиком, без названия и кавычек."
+msgstr ""
+
+#: network.rs
+msgid "Ключ или фраза не подходят для этого хранилища. Проверьте аккаунт и сервер."
+msgstr ""
+
+#: network.rs
+msgid "Сервер не вернул данные хранилища. Проверьте настройки восстановления этого аккаунта в Element."
+msgstr ""
+
+#: network.rs
+msgid "Ключ принят, но хранилище не соответствует текущей резервной копии. Проверьте копию на доверенном устройстве."
+msgstr ""
+
+#: network.rs
+msgid "Хранилище открыто, но импорт ключей не завершён. Подтвердите устройство в другом сеансе."
+msgstr ""
+
+#: network.rs
+msgid "Ошибка запроса к серверу Matrix при восстановлении. Проверьте подключение и повторите попытку."
+msgstr ""
+
+#: network.rs
+msgid "Не удалось завершить восстановление. Проверьте настройки шифрования в доверенном сеансе."
+msgstr ""
+
+#: network.rs
+msgid "Время ожидания восстановления истекло. Повторите попытку."
 msgstr ""
 
 #: network.rs

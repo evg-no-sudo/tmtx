@@ -279,17 +279,72 @@ msgstr "Videoanruf"
 msgid "Очередь занята. Попробуйте ещё раз."
 msgstr "Warteschlange voll. Erneut versuchen."
 
-msgid "Создать комнату"
-msgstr "Raum erstellen"
-
-msgid "Имя или @user:server"
-msgstr "Name oder @user:server"
+msgid "Вы в комнате"
+msgstr "Beigetreten"
 
 msgid "Очередь занята. Повторите поиск."
 msgstr "Warteschlange voll. Erneut suchen."
 
+msgid "Нет подключения"
+msgstr "Offline"
+
+msgid "Название, адрес или описание"
+msgstr "Name, Adresse oder Thema"
+
+msgid "В каталоге пока нет комнат"
+msgstr "Das Verzeichnis ist leer"
+
+msgid "Комнаты не найдены"
+msgstr "Keine Räume gefunden"
+
+msgid "Закрыть"
+msgstr "Schließen"
+
+msgid "Назад"
+msgstr "Zurück"
+
 msgid "Поиск…"
 msgstr "Suche läuft…"
+
+msgid "Повторить"
+msgstr "Erneut versuchen"
+
+msgid "Показать ещё"
+msgstr "Mehr anzeigen"
+
+#, python-brace-format
+msgid "Участников — {0}"
+msgstr "Mitglieder — {0}"
+
+msgid "Ссылка скопирована"
+msgstr "Link kopiert"
+
+msgid "Скопировать ссылку"
+msgstr "Link kopieren"
+
+msgid "Вы в комнате. Здесь нет сквозного шифрования, поэтому чат доступен только в других клиентах Matrix."
+msgstr "Du bist Mitglied. Dieser Raum ist nicht Ende-zu-Ende-verschlüsselt. Öffne ihn in einem anderen Matrix-Client."
+
+msgid "Свободный вход в эту комнату закрыт."
+msgstr "Dieser Raum ist nicht frei zugänglich."
+
+msgid "Участники увидят ваш Matrix ID. Если в комнате нет сквозного шифрования, вы вступите в неё, но чат не появится в TMTX."
+msgstr "Mitglieder sehen deine Matrix-ID. Ohne Ende-zu-Ende-Verschlüsselung trittst du dem Raum bei, er wird aber in TMTX nicht angezeigt."
+
+msgid "Открыть"
+msgstr "Öffnen"
+
+msgid "Вступить"
+msgstr "Beitreten"
+
+msgid "Создать комнату"
+msgstr "Raum erstellen"
+
+msgid "Публичные комнаты"
+msgstr "Öffentliche Räume"
+
+msgid "Имя или @user:server"
+msgstr "Name oder @user:server"
 
 msgid "Поиск людей на сервере Matrix"
 msgstr "Personen auf dem Matrix-Server suchen"
@@ -370,12 +425,6 @@ msgstr "Adresse ohne # und Server (optional)"
 msgid "Название, адрес и описание видны серверу."
 msgstr "Der Server sieht Name, Adresse und Beschreibung."
 
-msgid "Нет подключения"
-msgstr "Offline"
-
-msgid "Назад"
-msgstr "Zurück"
-
 msgid "Начать чат"
 msgstr "Chat starten"
 
@@ -403,9 +452,6 @@ msgstr "Abbrechen"
 #, python-brace-format
 msgid "Не отправлено «{0}»"
 msgstr "Nicht gesendet „{0}“"
-
-msgid "Повторить"
-msgstr "Erneut versuchen"
 
 msgid "Убрать из очереди"
 msgstr "Aus Warteschlange entfernen"
@@ -450,9 +496,6 @@ msgstr "Speichern fehlgeschlagen"
 msgid "Завершаем работу…"
 msgstr "Wird beendet…"
 
-msgid "Закрыть"
-msgstr "Schließen"
-
 msgid "Ключ восстановления"
 msgstr "Wiederherstellungsschlüssel"
 
@@ -461,9 +504,6 @@ msgstr "Passphrase"
 
 msgid "Восстановление переписки"
 msgstr "Chatverlauf wiederherstellen"
-
-msgid "Доступная история всех чатов расшифруется автоматически."
-msgstr "Der verfügbare Verlauf aller Chats wird automatisch entschlüsselt."
 
 msgid "Введите фразу хранилища Matrix с сохранением пробелов. Пароль для входа не подходит."
 msgstr "Passphrase des Matrix-Speichers mit Leerzeichen eingeben. Das Anmeldepasswort funktioniert hier nicht."
@@ -875,9 +915,6 @@ msgstr "Sicherungsschlüssel erhalten."
 msgid "Хранилище открыто, но ключ активной резервной копии недоступен."
 msgstr "Speicher geöffnet, aber der aktive Sicherungsschlüssel fehlt."
 
-msgid "Не удалось открыть хранилище. Проверьте соединение и ключ или фразу."
-msgstr "Speicher nicht zugänglich. Verbindung und Schlüssel oder Passphrase prüfen."
-
 msgid "Ошибка поискового индекса"
 msgstr "Suchindexfehler"
 
@@ -949,10 +986,6 @@ msgstr "Gesamten Verlauf laden"
 msgid "К чату"
 msgstr "Zum Chat"
 
-#, python-brace-format
-msgid "Не удалось расшифровать событий: {0}. {1}"
-msgstr "Nicht entschlüsselt · {0}. {1}"
-
 msgid "На этой странице нет текстовых сообщений."
 msgstr "Keine Textnachrichten auf dieser Seite."
 
@@ -979,6 +1012,10 @@ msgstr "Ende-zu-Ende-verschlüsselt"
 
 msgid "Демонстрация · без подключения к Matrix"
 msgstr "Demo · Offline"
+
+#, python-brace-format
+msgid "Не удалось расшифровать событий: {0}. {1}"
+msgstr "Nicht entschlüsselt · {0}. {1}"
 
 msgid "Начало переписки"
 msgstr "Beginn des Chats"
@@ -1341,6 +1378,12 @@ msgstr "Verlauf unvollständig. Nach Schlüsselwiederherstellung oder erneuter V
 msgid "Индексация завершена"
 msgstr "Indizierung abgeschlossen"
 
+msgid "Сервер долго не отвечает"
+msgstr "Server antwortet nicht rechtzeitig"
+
+msgid "Не удалось загрузить каталог комнат. Возможно, сервер ограничил доступ."
+msgstr "Das Raumverzeichnis konnte nicht geladen werden. Der Server schränkt möglicherweise den Zugriff ein."
+
 msgid "Укажите название комнаты"
 msgstr "Raumnamen eingeben"
 
@@ -1349,9 +1392,6 @@ msgstr "Für die Adresse lateinische Buchstaben, Ziffern und . _ - = verwenden"
 
 msgid "Не удалось задать параметры комнаты"
 msgstr "Raumeinstellungen nicht übernommen"
-
-msgid "Сервер долго не отвечает"
-msgstr "Server antwortet nicht rechtzeitig"
 
 msgid "Каталог недоступен. Введите полный Matrix ID."
 msgstr "Verzeichnis nicht verfügbar. Vollständige Matrix-ID eingeben."
@@ -1365,14 +1405,23 @@ msgstr "Andere Person wählen"
 msgid "Не удалось открыть чат. Проверьте Matrix ID и права на приглашение."
 msgstr "Chat nicht verfügbar. Matrix-ID und Einladungsrechte prüfen."
 
+msgid "Не удалось вступить в комнату. Проверьте условия доступа."
+msgstr "Beitritt fehlgeschlagen. Prüfe die Zugangsbedingungen."
+
+msgid "Вы больше не в комнате. Обновите каталог."
+msgstr "Du bist nicht mehr Mitglied. Aktualisiere das Verzeichnis."
+
+msgid "Зашифрованная комната пока недоступна."
+msgstr "Verschlüsselter Raum noch nicht verfügbar."
+
+msgid "Не удалось проверить шифрование комнаты. Повторите попытку."
+msgstr "Die Verschlüsselung des Raums konnte nicht geprüft werden. Versuche es erneut."
+
 msgid "В локальную комнату можно пригласить только пользователей своего сервера."
 msgstr "Lokale Räume erlauben nur Nutzer deines Servers."
 
 msgid "Не удалось создать комнату. Проверьте адрес комнаты и права на сервере."
 msgstr "Raumerstellung fehlgeschlagen. Adresse und Serverrechte prüfen."
-
-msgid "Зашифрованная комната пока недоступна."
-msgstr "Verschlüsselter Raum noch nicht verfügbar."
 
 msgid "Голосовое сообщение"
 msgstr "Sprachnachricht"
@@ -1429,6 +1478,30 @@ msgstr "Chat-Einstellungen nicht auf dem Server gespeichert."
 
 msgid "История недоступна. Повторите попытку."
 msgstr "Verlauf nicht verfügbar. Erneut versuchen."
+
+msgid "Проверьте формат ключа восстановления. Вставьте ключ целиком, без названия и кавычек."
+msgstr "Prüfe das Format des Wiederherstellungsschlüssels. Füge den ganzen Schlüssel ohne Bezeichnung und Anführungszeichen ein."
+
+msgid "Ключ или фраза не подходят для этого хранилища. Проверьте аккаунт и сервер."
+msgstr "Der Schlüssel oder die Passphrase passt nicht zu diesem Speicher. Prüfe Konto und Heimserver."
+
+msgid "Сервер не вернул данные хранилища. Проверьте настройки восстановления этого аккаунта в Element."
+msgstr "Der Server hat keine Speicherinformationen geliefert. Prüfe die Wiederherstellungseinstellungen dieses Kontos in Element."
+
+msgid "Ключ принят, но хранилище не соответствует текущей резервной копии. Проверьте копию на доверенном устройстве."
+msgstr "Schlüssel akzeptiert. Der Speicher passt jedoch nicht zur aktuellen Sicherung. Prüfe die Sicherung auf einem vertrauenswürdigen Gerät."
+
+msgid "Хранилище открыто, но импорт ключей не завершён. Подтвердите устройство в другом сеансе."
+msgstr "Der Speicher wurde geöffnet, aber der Schlüsselimport ist unvollständig. Verifiziere dieses Gerät in einer anderen Sitzung."
+
+msgid "Ошибка запроса к серверу Matrix при восстановлении. Проверьте подключение и повторите попытку."
+msgstr "Die Anfrage an den Matrix-Server ist bei der Wiederherstellung fehlgeschlagen. Prüfe die Verbindung und versuche es erneut."
+
+msgid "Не удалось завершить восстановление. Проверьте настройки шифрования в доверенном сеансе."
+msgstr "Die Wiederherstellung konnte nicht abgeschlossen werden. Prüfe die Verschlüsselungseinstellungen in einer vertrauenswürdigen Sitzung."
+
+msgid "Время ожидания восстановления истекло. Повторите попытку."
+msgstr "Zeitüberschreitung bei der Wiederherstellung. Versuche es erneut."
 
 msgid "Очередь отправки недоступна."
 msgstr "Sendewarteschlange nicht verfügbar."

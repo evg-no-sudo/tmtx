@@ -10,7 +10,7 @@
 Multiple Matrix accounts in one window. Encrypted chats, local search and offline voice transcription.</p>
 
 <p align="center">
-  <a href="#download"><strong>Download 0.1.0-38</strong></a> ·
+  <a href="#download"><strong>Download 0.1.0-39</strong></a> ·
   <a href="INSTALL.md">Linux</a> ·
   <a href="docs/windows.md">Windows</a> ·
   <a href="rust-ui/README.md">User guide</a> ·
@@ -25,17 +25,17 @@ Multiple Matrix accounts in one window. Encrypted chats, local search and offlin
 
 [Light theme](docs/chat-light.png) · [Dark theme](docs/chat-dark.png) · [Account switcher](docs/accounts.png)
 
-## What's new in 0.1.0-38
+## What's new in 0.1.0-39
 
-**[Work and personal accounts](rust-ui/README.md#multiple-accounts)** can stay connected to different homeservers at the same time. Click the avatar above Settings and choose **Add account**. Switch accounts without losing your draft. The badge on the avatar counts unread notifications on your other accounts.
-
-**[Voice transcription](rust-ui/README.md#voice-messages)** now uses TinyASR exclusively. Choose Russian, English or **Detect automatically** in **Settings → Language → Speech recognition**. First use requires a 37.4 MiB download. If you already have TinyASR, the app reuses it.
+- Browse the public directory of your homeserver from **Rooms** or **Ctrl+N**.
+- Hover over **End-to-end encrypted** under the chat title to check for missing keys. The warning no longer takes up space above the conversation.
+- Recovery shows the active account and distinguishes input errors from problems with the backup.
 
 ## Download
 
 **Linux x86_64 · public beta.** On 0.1.0-29 or later, use **Settings → Updates** to keep your profile. On 0.1.0-28 or earlier, [install manually](INSTALL.md) and sign in again. Have a trusted device or recovery key ready.
 
-| Platform | Package 0.1.0-38 |
+| Platform | Package 0.1.0-39 |
 | --- | --- |
 | Windows 10 and 11 x64 · testing | [Installer][setup] · [Portable ZIP][zip] |
 | Linux Mint 22.x, including 22.3 | [DEB · Ubuntu 24.04][mint22] |
@@ -46,7 +46,7 @@ Multiple Matrix accounts in one window. Encrypted chats, local search and offlin
 
 **[Windows 10 and 11 x64](docs/windows.md) · test builds.** The installed app supports in-app updates. Update the ZIP manually. Both downloads have detached GPG signatures. The app and installer lack Authenticode signatures.
 
-[Verify and install on Linux](INSTALL.md) · [Release notes and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-38) · [Test report](docs/qa/QA-0.1.0-38.md)
+[Verify and install on Linux](INSTALL.md) · [Release notes and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-39) · [Test report](docs/qa/QA-0.1.0-39.md)
 
 ## Get started
 
@@ -55,6 +55,8 @@ TMTX follows your system language. Choose English, Russian, German, Spanish or F
 1. Open **TMTX**. Enter your Matrix homeserver's HTTPS address, username and password. To try the interface without an account, run `tmtx --demo`.
 2. Verify this device from a trusted session or enter a recovery key. History loads in the background. Older messages require the corresponding room keys.
 3. Pick a chat or press **Ctrl+N** to find someone by name or Matrix ID. You can also create a room, invite people and set history access.
+
+Open **Rooms → Public rooms** or **Ctrl+N → Public rooms** to browse the current account’s homeserver directory. Search by name, address or topic, then select a room to review it before joining. Membership is visible to other participants. Only end-to-end encrypted chats appear in TMTX, even if you join an unencrypted room.
 
 ## Everyday use
 
@@ -78,12 +80,12 @@ TMTX follows your system language. Choose English, Russian, German, Spanish or F
 - [User guide](rust-ui/README.md) · [Roadmap and known issues](ROADMAP.md) · [Building and contributing](CONTRIBUTING.md)
 - TMTX uses eframe and the Matrix Rust SDK. [GPL-3.0-or-later](rust-ui/LICENSE) · [Third-party components](rust-ui/README.md#third-party-components)
 
-[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-38/tmtx_0.1.0-38-ubuntu24.04_amd64.deb
-[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-38/tmtx_0.1.0-38-ubuntu26.04_amd64.deb
-[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-38/tmtx_0.1.0-38-debian12_amd64.deb
-[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-38/tmtx_0.1.0-38-debian13_amd64.deb
-[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-38/tmtx_0.1.0-38-debian10_amd64.deb
-[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-38/tmtx_0.1.0-38-debian11_amd64.deb
-[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-38/tmtx-0.1.0-38-x86_64.pkg.tar.zst
-[setup]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-38/tmtx-0.1.0-38-windows-x64.exe
-[zip]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-38/tmtx-0.1.0-38-windows-x64.zip
+[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-ubuntu24.04_amd64.deb
+[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-ubuntu26.04_amd64.deb
+[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-debian12_amd64.deb
+[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-debian13_amd64.deb
+[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-debian10_amd64.deb
+[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-debian11_amd64.deb
+[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx-0.1.0-39-x86_64.pkg.tar.zst
+[setup]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx-0.1.0-39-windows-x64.exe
+[zip]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx-0.1.0-39-windows-x64.zip

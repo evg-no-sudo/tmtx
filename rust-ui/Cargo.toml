@@ -33,6 +33,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
 matrix-sdk = { version = "=0.21.0", default-features = false, features = ["e2e-encryption","bundled-sqlite","experimental-widgets","unstable-msc4354"] }
+matrix-sdk-crypto = "=0.21.0"
 ruma-html = "0.10"
 rustls = { version = "0.23.49", default-features = false, features = ["ring"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "sync", "time"] }
@@ -48,7 +49,6 @@ zbus = {version="6.9",default-features=false,features=["tokio"]}
 
 [dev-dependencies]
 tokio-tungstenite = "0.29"
-matrix-sdk-crypto = "=0.21.0"
 
 # Preserve binary-only paste requests that upstream's text path discards.
 [patch.crates-io]
