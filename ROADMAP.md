@@ -4,30 +4,23 @@
 
 [Download](README.md#download) · [User guide](rust-ui/README.md) · [Report an issue](https://github.com/evg-no-sudo/tmtx/issues)
 
-**Current stage — public beta for Linux.** The priority is reliable everyday messaging across restarts, connection changes and session recovery.
+**[0.1.0-38](docs/qa/QA-0.1.0-38.md) · Linux public beta and Windows 10 and 11 test builds.** Multiple Matrix accounts can stay connected to different homeservers at once. TinyASR handles Russian and English transcription on the CPU.
 
-## Release checks
+[Release checks](#release-checks) · [Switching accounts](rust-ui/README.md#multiple-accounts) · [Speech settings](rust-ui/README.md#voice-messages)
 
-| Release | Result | Scope |
+## Next checks
+
+| Area | Verified in 0.1.0-38 | Next test |
 | --- | --- | --- |
-| [0.1.0-38](docs/qa/QA-0.1.0-38.md) | Multiple accounts across Matrix homeservers. Local Russian and English transcription with TinyASR. | Checked encrypted messaging, background delivery, account switching and session recovery on Linux. |
-| [0.1.0-37](docs/qa/QA-0.1.0-37.md) | TinyASR for local Russian transcription. | Compared [word errors, time and memory](docs/qa/speech-ru.md) on Linux and Windows 10 and 11. |
-| [0.1.0-36](docs/qa/QA-0.1.0-36.md) | Floating message field with attachment and emoji controls inside. | Checked multiline paste, button alignment and sending in narrow and wide windows. |
-| [0.1.0-35](docs/qa/QA-0.1.0-35.md) | Stable scrolling as images load and automatic GPU or CPU selection for local transcription. | Checked text position in 35- and 500-message chats, Intel Arc A380 acceleration and CPU fallback on Linux. |
-| [0.1.0-34](docs/qa/QA-0.1.0-34.md) | Display names, scrolling after a reaction and Enter to send attachments. | Tested receipt and reaction menus, draft retention and scroll position in short and long chats. |
-| [0.1.0-33](docs/qa/QA-0.1.0-33.md) | Track update progress and choose when to restart. Saved sessions skip repeated full key recovery. | Checked restart with a signed package and compared key requests on a local Synapse server. |
-| [0.1.0-32](docs/qa/QA-0.1.0-32.md) | Mention room members with `@` and search by name or Matrix ID. | Mouse and keyboard selection, multiple mentions and delivery between TMTX clients in an encrypted room. |
-| [0.1.0-31](docs/qa/QA-0.1.0-31.md) | The jump button counts new messages while you browse history. | Checked encrypted chat, muted notifications, redactions and returning from the archive. |
-| [0.1.0-30](docs/qa/QA-0.1.0-30.md) | Jump to the latest message, record voice messages, transcribe locally and choose from five interface languages. | Checked scrolling, draft retention, voice exchange with Element Desktop and local transcription. |
-| [0.1.0-29](docs/qa/QA-0.1.0-29.md) | Package and executable renamed to `tmtx`. The new profile leaves the previous one intact. | One-time [manual installation](INSTALL.md). Separate profiles tested, Mint packages launched on virtual X11 and Wayland displays. |
-| [0.1.0-28](docs/qa/QA-0.1.0-28.md) | The desktop app is now TMTX. An existing session kept its device ID and private read receipt preference. | Isolated X11 sessions with a local Matrix server and keyring. |
-| [0.1.0-27](docs/qa/QA-0.1.0-27.md) | Fixed Cyrillic input with IBus and scrollbar overlap on avatars. 150 tests passed. | Mint 22.3 X11, including binaries from four Debian packages. |
-| [0.1.0-26](docs/qa/QA-0.1.0-26.md) | Messages survived disconnection and a saved session restart. Checked private and public receipts and group read status. | Local Synapse and test accounts. |
-| [0.1.0-25](docs/qa/QA-0.1.0-25.md) | Exchanged text, Markdown, files, images, audio and video in both directions. Checked notifications and tray behavior. | Debian 10 and 12 on virtual KDE X11 displays. Wayland startup only. |
+| Accounts | On Linux, two accounts with the same username on different homeservers exchanged encrypted messages with their respective peers. Windows tests covered profile storage and switching. | Repeat the two-server chat on Windows 10 and 11. Disconnect one server, send from both accounts and restart the app. |
+| Notifications | A background account received a message and its badge updated while another account was open. | Compare the switcher, avatar and tray counts after reading a chat, muting a room and signing out of one account. |
+| Voice | Tested the first download, reuse and offline transcription. Measured word errors on 16 Russian clips on Linux. The English check used one short recording. | Compare automatic and manual language selection on noisy, conversational speech on both platforms. Interrupt the model download and retry. |
 
-## Next update · windows, input and notifications
+**Acceptance checks.** The second account stays online when the first server goes down. After reconnection, each queued message arrives once from the right account. Reading one account leaves the other account’s notifications intact. Once installed, TinyASR works offline across account switches without another download.
 
-- [ ] Check built-in microphones, Bluetooth headsets, input switching and denied microphone access. Test Russian and English detection on noisy voice messages.
+## Window behavior, input and devices
+
+- [ ] Check built-in microphones, Bluetooth headsets, input switching and denied microphone access.
 - [ ] Fix the 29-pixel downward shift when restoring a window from the tray on Plasma 5.14 and 5.27 under X11. Plasma 5.14 also shifted it right by four pixels.
 - [ ] Check typing immediately after Enter, layout switching, multiline paste and search in Cinnamon and Plasma on X11 and Wayland.
 - [ ] Test panel restarts, missing tray support, notification counts at the end of a conversation and when browsing older history.
@@ -63,6 +56,27 @@
 
 **Stickers and custom emoji.** Test interoperability across clients and homeservers before defining server requirements and pack management.
 
-**Windows.** The [x64 test build](docs/windows.md) includes a per-user installer, tray notifications, voice recording, inline playback, local transcription and signed update verification. Next, test physical audio devices and an upgrade from a published package.
+**Windows.** Test an in-place upgrade of the [x64 installer edition](docs/windows.md) with multiple saved sessions and check physical audio devices.
 
 Priorities may change. The stable Linux release does not depend on stickers or Windows.
+
+## Release checks
+
+Each row describes the indicated release. Engine selection and GPU acceleration apply to older versions.
+
+| Release | Result | Scope |
+| --- | --- | --- |
+| [0.1.0-38](docs/qa/QA-0.1.0-38.md) | Multiple accounts and local Russian and English transcription with TinyASR. | Two homeservers and device identity across an upgrade on Linux. Eight checks passed on each of Windows 10 and 11, including offline transcription. |
+| [0.1.0-37](docs/qa/QA-0.1.0-37.md) | TinyASR for local Russian transcription. | Compared [word errors, time and memory](docs/qa/speech-ru.md) on Linux and Windows 10 and 11. |
+| [0.1.0-36](docs/qa/QA-0.1.0-36.md) | Floating message field with attachment and emoji controls inside. | Checked multiline paste, button alignment and sending in narrow and wide windows. |
+| [0.1.0-35](docs/qa/QA-0.1.0-35.md) | Stable scrolling as images load and automatic GPU or CPU selection for local transcription. | Checked text position in 35- and 500-message chats, Intel Arc A380 acceleration and CPU fallback on Linux. |
+| [0.1.0-34](docs/qa/QA-0.1.0-34.md) | Display names, scrolling after a reaction and Enter to send attachments. | Tested receipt and reaction menus, draft retention and scroll position in short and long chats. |
+| [0.1.0-33](docs/qa/QA-0.1.0-33.md) | Track update progress and choose when to restart. Saved sessions skip repeated full key recovery. | Checked restart with a signed package and compared key requests on a local Synapse server. |
+| [0.1.0-32](docs/qa/QA-0.1.0-32.md) | Mention room members with `@` and search by name or Matrix ID. | Mouse and keyboard selection, multiple mentions and delivery between TMTX clients in an encrypted room. |
+| [0.1.0-31](docs/qa/QA-0.1.0-31.md) | The jump button counts new messages while you browse history. | Checked encrypted chat, muted notifications, redactions and returning from the archive. |
+| [0.1.0-30](docs/qa/QA-0.1.0-30.md) | Jump to the latest message, record voice messages, transcribe locally and choose from five interface languages. | Checked scrolling, draft retention, voice exchange with Element Desktop and local transcription. |
+| [0.1.0-29](docs/qa/QA-0.1.0-29.md) | Package and executable renamed to `tmtx`. The new profile leaves the previous one intact. | One-time [manual installation](INSTALL.md). Separate profiles tested, Mint packages launched on virtual X11 and Wayland displays. |
+| [0.1.0-28](docs/qa/QA-0.1.0-28.md) | The desktop app is now TMTX. An existing session kept its device ID and private read receipt preference. | Isolated X11 sessions with a local Matrix server and keyring. |
+| [0.1.0-27](docs/qa/QA-0.1.0-27.md) | Fixed Cyrillic input with IBus and scrollbar overlap on avatars. 150 tests passed. | Mint 22.3 X11, including binaries from four Debian packages. |
+| [0.1.0-26](docs/qa/QA-0.1.0-26.md) | Messages survived disconnection and a saved session restart. Checked private and public receipts and group read status. | Local Synapse and test accounts. |
+| [0.1.0-25](docs/qa/QA-0.1.0-25.md) | Exchanged text, Markdown, files, images, audio and video in both directions. Checked notifications and tray behavior. | Debian 10 and 12 on virtual KDE X11 displays. Wayland startup only. |

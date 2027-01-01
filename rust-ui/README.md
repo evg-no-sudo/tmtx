@@ -2,9 +2,9 @@
 
 # TMTX user guide
 
-TMTX is a Matrix desktop client for Linux on X11 and Wayland. For a first look, use a test account or run `tmtx --demo` without connecting to Matrix.
+TMTX runs on Linux (X11 and Wayland) and [Windows 10 and 11 x64](https://github.com/evg-no-sudo/tmtx/blob/main/docs/windows.md). Linux is in public beta. Windows builds are for testing. Run `tmtx --demo` for an offline preview.
 
-[Installation](https://github.com/evg-no-sudo/tmtx/blob/main/INSTALL.md) · [Messages](#messages-and-formatting) · [Search](#local-search) · [Files](#attachments-and-playback) · [Recovery](#verify-a-device-and-restore-keys) · [Updates](#updates)
+[Installation](https://github.com/evg-no-sudo/tmtx/blob/main/INSTALL.md) · [Accounts](#multiple-accounts) · [Voice](#voice-messages) · [Messages](#messages-and-formatting) · [Search](#local-search) · [Files](#attachments-and-playback) · [Recovery](#verify-a-device-and-restore-keys) · [Updates](#updates)
 
 ## Language
 
@@ -24,7 +24,19 @@ After sync, choose a chat. The app starts with the logo in the conversation area
 
 Click the avatar above Settings or open **Settings → Account → Accounts**. Choose **Add account**, enter the homeserver address and sign in. Verify each new session separately. To return without signing in, select **Accounts** on the sign-in screen.
 
-The switcher shows full Matrix IDs and unread counts. All sessions receive messages in the background. The tray badge shows the total. Each account keeps its open chat and drafts when you switch. On restart, TMTX reconnects saved sessions and selects the last active saved account. Signing out in Settings ends only the selected session.
+**Switching.** If the names match, check the homeserver in the full Matrix ID below each name. Click the account you want. Each account keeps its own open conversation, drafts and outgoing queue. Switching stops media playback. Finish or cancel a voice recording before switching.
+
+**Notifications.** Connected accounts keep receiving messages in the background. In this [example](https://github.com/evg-no-sudo/tmtx/blob/main/docs/accounts.png), the personal account is open and the work account has one unread notification.
+
+| Where to look | What the badge counts |
+| --- | --- |
+| Avatar above Settings | Notifications on your other accounts |
+| Row in the account switcher | Notifications on that account |
+| TMTX tray icon | Notifications across all accounts |
+
+An **!** replaces the number when an account needs attention. Open that account to check for a sign-in issue, a device verification request or an incoming call.
+
+**Restarting and signing out.** On restart, TMTX reconnects saved sessions and selects the last active saved account. Temporary sessions require another sign-in. Save important drafts separately before restarting. To sign out of one account, switch to it and sign out in Settings. Other accounts stay connected.
 
 ## Chats and spaces
 
@@ -84,17 +96,19 @@ Choose **Full history** to load all available pages for one room. Pause stops af
 
 ## Voice messages
 
-With the message field empty, hold the microphone to record and release to send. Slide left to discard or up to lock recording. You can also click once to record hands-free. Stop to preview, then send or delete. Escape cancels the recording. The maximum length is 15 minutes. TMTX sends Ogg/Opus audio with Matrix voice metadata. Source builds need `parec` from PulseAudio utilities and `opus-tools`. Local transcription uses system `ffmpeg` and accepts voice messages up to 15 minutes long in Ogg, WebM, M4A, AAC, MP3, FLAC and WAV formats.
+With the message field empty, hold the microphone to record and release to send. Slide left to discard or up to lock recording. You can also click once to record hands-free. Stop to preview, then send or delete. Escape cancels the recording. The maximum length is 15 minutes. TMTX sends Ogg/Opus audio with Matrix voice metadata. On Linux, recording requires `parec` from PulseAudio utilities and `opus-tools`. Transcription uses the system `ffmpeg`. Windows packages include FFmpeg and require microphone access for desktop apps to record. Local transcription accepts voice messages up to 15 minutes long in Ogg, WebM, M4A, AAC, MP3, FLAC and WAV formats.
 
 Click the small waveform and **A** next to the download arrow to transcribe a voice message. Click again to collapse the text. Transcription stays local. TinyASR uses the CPU. TMTX keeps up to 32 transcripts in memory and never posts them to the chat. The audio must be available to the client. Check important details against the recording.
 
-In **Settings → Language → Speech recognition**, choose Russian, English or automatic detection. You can also follow the interface language when it is Russian or English. Automatic detection picks one of the two languages per recording. A previously selected unsupported language falls back to automatic detection. The TinyASR download is 37.4 MiB.
+In **Settings → Language → Speech recognition**, select Russian or English, or choose **Detect automatically** to pick one of those two languages per recording. The initial setting is **Interface language** for Russian and English interfaces and automatic detection for other interfaces. Previously selected unsupported languages also fall back to automatic detection.
+
+Starting with 0.1.0-38, TinyASR is the only engine. All accounts under the same OS user share one 37.4 MiB download. TMTX reuses an existing TinyASR pack and leaves old model files on disk.
 
 On first use, approve the download from Hugging Face. TMTX checks each file against its SHA-256 digest and reuses it after restart. Models are stored in `$XDG_DATA_HOME/tmtx/models`, normally `~/.local/share/tmtx/models`, or `%LOCALAPPDATA%\TMTX\models` on Windows.
 
 ## Attachments and playback
 
-Click the paperclip and choose **Photo or video** for PNG, JPEG, MP4, M4V, WebM or MOV, or **File** for any file, including audio. The system file picker uses Zenity, included as a package dependency. You can also drag files into the window.
+Click the paperclip and choose **Photo or video** for PNG, JPEG, MP4, M4V, WebM or MOV, or **File** for any file, including audio. On Linux the system file picker uses Zenity, included as a package dependency. You can also drag files into the window.
 
 Opening the menu leaves the clipboard untouched. Choose **Paste from clipboard** or press **Ctrl+V** or **Shift+Insert** in the message field to paste. The clipboard accepts `image/png` and `text/uri-list`. On Wayland this depends on compositor support or XWayland. On GNOME without XWayland, install `wl-clipboard` for images and files.
 
@@ -104,7 +118,7 @@ In the attachment preview, press **Enter** to send the files or **Esc** to cance
 
 TMTX checks file extensions and headers for audio and video. Recognized media use `m.audio` or `m.video`. Other files use `m.file`. Click play or the video to download it fully and play inline. Click again to pause, drag the slider to seek, use the speaker to mute and the down arrow to save. Switching chats, hiding the window in the tray or starting another recording stops playback.
 
-Debian 10 and 11 use system `libmpv.so.1`. Other builds use `libmpv.so.2`. Mint and Debian 12–13 packages depend on `libmpv2`, Arch and CachyOS on `mpv`. Decrypted data reaches the player through an anonymous in-memory file descriptor. If a codec is unavailable, save the original for an external player.
+Debian 10 and 11 use system `libmpv.so.1`. Other Linux builds use `libmpv.so.2`. Mint and Debian 12–13 packages depend on `libmpv2`, Arch and CachyOS on `mpv`. On Linux, decrypted data reaches the player through an anonymous in-memory file descriptor. Windows packages include libmpv. If a codec is unavailable, save the original for an external player.
 
 PNG and JPEG previews up to 8 MiB with known sizes can load automatically. Click the thumbnail or eye icon to open the viewer. Use the arrow keys to browse, scroll or double-click to zoom, drag to pan, **0** to reset, **F11** for full screen, **Ctrl+C** to copy, **Ctrl+S** to save and **Esc** to close. Manual downloads support up to 24 MiB. Choose a new full path. Saved files are unencrypted. The saved profile's encrypted media cache targets 128 MiB after cleanup. The SQLite file may be larger. Temporary sessions use memory.
 
@@ -112,11 +126,11 @@ PNG and JPEG previews up to 8 MiB with known sizes can load automatically. Click
 
 Background notifications show **New message** without names, room titles or message content. Notification rules determine the tray count, capped visually at 99+. Reading the end of an active chat updates it after server confirmation. Background sync and browsing older history do not clear it. Marking a chat read from the list uses a private receipt.
 
-Closing the window normally hides it in the tray when available. To change this, toggle **Settings → Notifications → Close to tray**. The tray requires StatusNotifierItem. GNOME may need AppIndicator. Without a tray, closing exits. Choose **Quit** to quit. Hiding keeps sync running. Lock the desktop to protect the open session.
+Closing the window normally hides it in the tray when available. To change this, toggle **Settings → Notifications → Close to tray**. On Linux the tray requires StatusNotifierItem. GNOME may need AppIndicator. Without a tray, closing exits. Choose **Quit** to quit. Hiding keeps sync running. Lock the desktop to protect the open session.
 
 ## Appearance and avatars
 
-Open settings from the login screen or the bottom of the sidebar. Six palettes support light and dark modes and five saturation levels. Toggle the gradient and pattern separately. Display preferences live in `$XDG_CONFIG_HOME/tmtx/appearance`, usually under `~/.config`. They survive logout.
+Open settings from the login screen or the bottom of the sidebar. Six palettes support light and dark modes and five saturation levels. Toggle the gradient and pattern separately. On Linux, display preferences live in `$XDG_CONFIG_HOME/tmtx/appearance`, usually under `~/.config`. They survive logout.
 
 Room photos take priority over profile photos. TMTX can fetch originals up to 2 MiB if thumbnails fail. PNG, JPEG, GIF and WebP are supported with one frame for animations. Missing photos use initials or the room icon. Hover over a group member's name to see their Matrix ID.
 
@@ -149,6 +163,8 @@ Calls are experimental. Click the phone icon and choose a method. Keep TMTX runn
 The local page at `127.0.0.1` must connect within 45 seconds. Do not share its one-time address. Refreshing will not resume the call. The Matrix password and access token stay out of the browser. End the call from the tab or the phone button in TMTX.
 
 ## Updates
+
+On Windows the installer edition supports in-app updates. For the ZIP edition, download and extract the new archive manually. The instructions below cover Linux packages.
 
 TMTX checks GitHub releases once at startup outside demo mode. For a manual check, open **Settings → Updates → Check for updates**. The updater matches `tmtx-v` releases to your package target and verifies the signature before requesting authorization and before installation. During download, the progress bar shows the percentage and data transferred. Once installation succeeds, choose **Restart** or **Later**. If you defer, you can restart from **Settings → Updates**. Save drafts before restarting. A temporary session requires another sign-in.
 

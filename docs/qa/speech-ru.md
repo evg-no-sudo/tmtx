@@ -2,7 +2,9 @@
 
 # Russian voice messages · TinyASR and Whisper
 
-TMTX now picks [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) for Russian speech unless the user has selected a model. On this sample it was faster, used less memory and made fewer word errors on each system. **Settings → Language → Speech recognition** also offers Whisper Base and Small.
+**Historical comparison for [0.1.0-37](QA-0.1.0-37.md).** On this sample, [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) was faster, used less memory and made fewer word errors on all three systems.
+
+[0.1.0-38](QA-0.1.0-38.md) uses only TinyASR on the CPU. The [transcription settings](../../rust-ui/README.md#voice-messages) control the language. A repeat Linux run with Russian selected gave the same 8 edits across 223 words (3.59% WER).
 
 | System | Model | Time, s | Peak MiB | Edits | WER |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -29,6 +31,8 @@ Time covers all 16 recordings, totaling 127.26 seconds. WER is the number of wor
 - ¹ The separate Intel Arc A380 run required the Vulkan worker for each clip. Memory is the highest sum of client test and worker RSS sampled every 20 ms. Shared pages may be counted twice. Video memory is excluded. We did not test Windows GPUs.
 
 ## Repeat the comparison
+
+The commands below require the [0.1.0-37 source tree](https://github.com/evg-no-sudo/tmtx/tree/tmtx-v0.1.0-37). For the current client, use the [TinyASR checks](../../CONTRIBUTING.md#tinyasr).
 
 Download test.tsv and audio/test.tar.gz from the linked split. Run the [fixture script](../../scripts/rust/speech-fixtures.py) with Python 3 and FFmpeg with libopus. Approve each model download in TMTX and run each model in a separate process. Use a test executable without a sibling GPU worker for the CPU runs.
 

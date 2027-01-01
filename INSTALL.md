@@ -2,13 +2,17 @@
 
 # Install TMTX on Linux
 
-[Choose a package](README.md#download) · [User guide](rust-ui/README.md) · [Known issues](ROADMAP.md)
+[Windows 10 and 11](docs/windows.md) · [Choose a package](README.md#download) · [User guide](rust-ui/README.md) · [Known issues](ROADMAP.md)
 
 The package, command and window identifier are all `tmtx`. Look for **TMTX** in the application menu. Packages target Linux x86_64.
 
 ## Updating from 0.1.0-29 or later
 
 Check for updates in **Settings → Updates**. The package name remains `tmtx` and your profile stays in place.
+
+Stay signed in when updating from 0.1.0-37. TMTX keeps the original profile in place. Our Linux upgrade test confirmed that the Matrix device ID stayed the same. After the update, click the avatar above Settings to [add another account](rust-ui/README.md#multiple-accounts).
+
+For [voice transcription](rust-ui/README.md#voice-messages), TMTX reuses an existing TinyASR pack. If you previously used only Whisper, approve the 37.4 MiB TinyASR download on first transcription. Recording and playback work without a model.
 
 ## Switching from 0.1.0-28 or earlier
 

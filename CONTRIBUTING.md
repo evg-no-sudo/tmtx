@@ -4,7 +4,9 @@
 
 ## Report a problem
 
-Check [existing issues](https://github.com/evg-no-sudo/tmtx/issues) and the [roadmap](ROADMAP.md) before [opening an issue](https://github.com/evg-no-sudo/tmtx/issues/new). Include the version, package, distribution, desktop, X11 or Wayland, steps to reproduce, expected result and actual result. For input problems include the keyboard layout and input method. For messaging include the room type and the other client's version.
+Check [existing issues](https://github.com/evg-no-sudo/tmtx/issues) and the [roadmap](ROADMAP.md) before [opening an issue](https://github.com/evg-no-sudo/tmtx/issues/new). Include the TMTX version, operating system, package, steps to reproduce, expected result and actual result. On Linux, specify the desktop and X11 or Wayland. On Windows, specify installer or ZIP. For input problems include the keyboard layout and input method. For messaging include the room type and the other client's version.
+
+For account issues, include how many accounts were connected, whether they shared a homeserver, which account was active and where any incorrect badge appeared. For TinyASR, include the spoken language, recognition setting and whether the download or transcription failed. Keep personal recordings private.
 
 Use a test account. Remove personal data, IDs, server addresses and credentials from logs and screenshots. Never attach tokens, recovery keys, exports or profile data.
 
@@ -36,11 +38,30 @@ cargo test --manifest-path rust-ui/Cargo.toml --locked
 
 Install FFmpeg or set `TMTX_TEST_FFMPEG` to its executable path. The voice container test skips codec checks when FFmpeg is unavailable.
 
-Run local networking tests with `cargo test --manifest-path rust-ui/Cargo.toml --locked -- --ignored`. After building, run `bash rust-ui/tests/ibus-x11.sh release/rust/tmtx` to check Cyrillic input. It requires Xvfb, xauth, D-Bus, IBus with XIM, setxkbmap, xdotool, xclip, libXtst and the ru_RU.UTF-8 locale.
+On Linux, use filters to run the local networking checks separately from tests that require audio fixtures.
+
+```bash
+cargo test --manifest-path rust-ui/Cargo.toml --locked --bin tmtx -- --ignored avatars::loopback calls::rtc
+```
+
+After building, run `bash rust-ui/tests/ibus-x11.sh release/rust/tmtx` to check Cyrillic input. It requires Xvfb, xauth, D-Bus, IBus with XIM, setxkbmap, xdotool, xclip, libXtst and the ru_RU.UTF-8 locale.
 
 Explain what changed and how you verified it. For UI work, include light and dark screenshots with sample data.
 
+### TinyASR
+
+Use a separate test profile and download TinyASR in the client. Prepare the [speech fixtures](scripts/rust/speech-fixtures.py) in a `clips` directory. Each line of `ru.tsv` contains an Ogg/Opus filename and reference text separated by a tab. Each clip needs a matching `.pcm` file with the same base name (16 kHz, mono, s16le).
+
+```bash
+export TMTX_SPEECH_FIXTURES="$PWD/clips"
+cargo test --manifest-path rust-ui/Cargo.toml --locked --bin tmtx -- --ignored tinyasr_auto_russian compare_russian_voice
+```
+
+The first check uses the first Opus clip for automatic language detection. The second measures word errors across all PCM clips with Russian selected. Adding `--nocapture` prints transcripts. The separate `tinyasr_first_download_and_reuse` test needs network access and a fresh model directory. Keep your everyday profile intact.
+
 ## Build packages
+
+[Windows x64 cross-build](docs/windows.md#cross-build-on-linux) · [0.1.0-38 release checks](docs/qa/QA-0.1.0-38.md)
 
 ```bash
 bash scripts/rust/build-rust.sh

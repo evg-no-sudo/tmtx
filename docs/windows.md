@@ -1,8 +1,36 @@
+**English** · [Русский](windows.ru.md)
+
 # TMTX on Windows x64
 
-This test build shares the Linux 0.1.0-38 client, UI and Matrix SDK. The installer and app do not have Authenticode signatures. Use a disposable account for testing.
+TMTX 0.1.0-38 is a test build for Windows 10 and 11 x64. Use test accounts. The app and installer do not have Authenticode signatures.
+
+[Download](../README.md#download) · [Release files and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-38) · [User guide](../rust-ui/README.md) · [Test report](qa/QA-0.1.0-38.md)
+
+| Choose | Installation | Updates |
+| --- | --- | --- |
+| Installer (.exe) | Current user, Start menu shortcut | Settings → Updates |
+| ZIP | Extract the whole folder and launch `tmtx.exe` | Download and extract the new archive manually |
+
+Both editions store saved sessions under the Windows user profile. Copying the ZIP folder to a second computer does not transfer your accounts.
+
+## Before installation
+
+Download the matching `.sig` alongside the package. The ZIP signature covers the archive. The installer signature covers one line of [SHA256SUMS-0.1.0-38](https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-38/SHA256SUMS-0.1.0-38) containing the installer hash and filename. To verify it, calculate the line from the downloaded installer with its original filename. Use lowercase SHA-256, two spaces, the filename and a single LF.
+
+The [Linux instructions](../INSTALL.md#2-verify-the-signature) identify the project key and fingerprint. With the verified key saved as `tmtx.asc` in a fresh directory, use the relevant command in Bash with GNU coreutils and GnuPG. Stop if verification fails.
+
+```bash
+gpg --batch --dearmor -o tmtx.gpg tmtx.asc
+base=tmtx-0.1.0-38-windows-x64
+# Installer
+sha256sum "$base.exe" | gpgv --keyring ./tmtx.gpg "$base.exe.sig" -
+# ZIP
+gpgv --keyring ./tmtx.gpg "$base.zip.sig" "$base.zip"
+```
 
 ## Install and run
+
+Click the avatar above Settings and select **Add account** to connect another homeserver. Each session has its own credentials. The [account switcher](../rust-ui/README.md#multiple-accounts) shows unread counts per account. The tray icon counts notifications across accounts.
 
 The setup program installs for the current user under `%LOCALAPPDATA%\Programs\TMTX\<version>` and adds a Start menu shortcut. For the ZIP edition, extract the entire folder and run `tmtx.exe`. Run `tmtx.exe --demo` for an offline preview.
 
@@ -10,7 +38,7 @@ The setup program installs for the current user under `%LOCALAPPDATA%\Programs\T
 - The close button hides the app in the notification area by default. Click the tray icon to restore the chat or use **Quit** in its context menu. If Explorer cannot register the icon, the close button exits. Change this in **Settings → Notifications**.
 - The tray icon counts unread notifications up to 99+. Background notifications omit message content. Windows notification settings can suppress them.
 - Use the microphone next to the empty composer to record a voice message. Enable microphone access for desktop apps in Windows. The app uses WinMM and bundled FFmpeg to produce Ogg/Opus.
-- The player uses bundled libmpv. Transcription runs locally. TinyASR runs on the CPU. Choose Russian, English or automatic detection. On first use, approve the TinyASR download under `%LOCALAPPDATA%\TMTX\models`. Calls use the default browser.
+- The player uses bundled libmpv. Transcription runs locally. TinyASR runs on the CPU. Choose Russian, English or **Detect automatically** in **Settings → Language → Speech recognition**. All accounts share the 37.4 MiB TinyASR download under `%LOCALAPPDATA%\TMTX\models`. Calls use the default browser.
 - Preferences are in `%APPDATA%\tmtx`. Profiles are under `%LOCALAPPDATA%\TMTX`. The original profile keeps its Windows Credential Manager entry `TMTX/Matrix/v1`. Each additional account uses a separate directory and a separate credential entry with the same opaque profile ID. The uninstaller preserves saved sessions. To remove a session, switch to that account and sign out.
 
 ## Cross-build on Linux
@@ -41,7 +69,11 @@ Run the test executable alongside the bundled runtime files with `--test-threads
 
 Set `TMTX_TEST_SLOW_LOGIN=1` to exercise a 150-second server delay instead of one second in `login_respects_server_retry_and_reports_rejection`. The loopback server requests a delay, then rejects the dummy credentials. The test checks that the SDK waited and the client reported the rejection.
 
-Run the remaining tests separately with `--ignored --test-threads=1` on a disposable desktop with an audio input and output. Set `TMTX_MATRIX_FIXTURES` to a private fixture directory and use a temporary LOCALAPPDATA with verified TinyASR files. For the offline speech test set `TMTX_SPEECH_FIXTURES` to a directory with a Russian Opus clip and a ru.tsv file containing the filename and reference text separated by a tab. Fixtures include a Russian sample.ogg, video.mp4, image.png, report.txt, a CA certificate, a client certificate and key, and qa.json with server, password and room for two test accounts named alpha and beta. The server requires client TLS and both users must belong to the same encrypted room. The signature test uses a separate sign folder containing gpgv.exe, a test release.gpg and test.sig for the manifest of a file named tmtx-0.1.0-34-windows-x64.exe containing the seven bytes `fixture`. Keep all test credentials and models out of the installation package.
+Select individual tests by name with `<test-name> --ignored --test-threads=1` on a disposable desktop with an audio input and output. Set `TMTX_MATRIX_FIXTURES` to a private fixture directory and use a temporary LOCALAPPDATA with verified TinyASR files for offline recognition. The [first-download test](../CONTRIBUTING.md#tinyasr) requires a separate empty model directory and network access. For the offline speech test set `TMTX_SPEECH_FIXTURES` to a directory with a Russian Opus clip and a ru.tsv file containing the filename and reference text separated by a tab. Fixtures include a Russian sample.ogg, video.mp4, image.png, report.txt, a CA certificate, a client certificate and key, and qa.json with server, password and room for two test accounts named alpha and beta. The server requires client TLS and both users must belong to the same encrypted room. The signature test uses a separate sign folder containing gpgv.exe, a test release.gpg and test.sig for the manifest of a file named tmtx-0.1.0-34-windows-x64.exe containing the seven bytes `fixture`. Keep all test credentials and models out of the installation package.
+
+### Test build 0.1.0-38
+
+On Windows 10 and 11 x64 VMs, seven account, profile and language checks passed per system, along with an offline Russian Opus test using the packaged FFmpeg runtime. The [two-server messaging test](qa/QA-0.1.0-38.md) ran on Linux. We still need to repeat it on Windows. The following sections describe earlier interoperability tests.
 
 ### Test build 0.1.0-33
 
