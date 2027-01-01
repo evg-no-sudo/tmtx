@@ -61,7 +61,7 @@ The first check uses the first Opus clip for automatic language detection. The s
 
 ## Build packages
 
-[Windows x64 cross-build](docs/windows.md#cross-build-on-linux) · [0.1.0-39 release checks](docs/qa/QA-0.1.0-39.md)
+[Windows x64 cross-build](docs/windows.md#cross-build-on-linux) · [0.1.0-40 release checks](docs/qa/QA-0.1.0-40.md)
 
 ```bash
 bash scripts/rust/build-rust.sh
@@ -71,9 +71,9 @@ The script runs tests and builds the client and installer in the `dev` profile u
 
 | Target | Example | Requirements |
 | --- | --- | --- |
-| Mint 22.x and 27 | `bash scripts/rust/package-rust-mint.sh 39` | dpkg-deb, desktop-file-validate and a compatible glibc baseline |
-| Arch Linux and CachyOS | `bash scripts/rust/package-rust-arch.sh 39` | makepkg, pacman, bsdtar |
-| Debian 12 | `bash scripts/rust/package-rust-debian.sh 39 12` | dpkg-deb, desktop-file-validate, matching Debian or `DEBIAN_SYSROOT` |
+| Mint 22.x and 27 | `bash scripts/rust/package-rust-mint.sh 40` | dpkg-deb, desktop-file-validate and a compatible glibc baseline |
+| Arch Linux and CachyOS | `bash scripts/rust/package-rust-arch.sh 40` | makepkg, pacman, bsdtar |
+| Debian 12 | `bash scripts/rust/package-rust-debian.sh 40 12` | dpkg-deb, desktop-file-validate, matching Debian or `DEBIAN_SYSROOT` |
 
 Prefer building on each target distribution. Use a separate build directory per target. Check glibc and libstdc++ symbol versions with the target loader.
 

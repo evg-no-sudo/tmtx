@@ -4,7 +4,7 @@
 
 [Download](README.md#download) · [User guide](rust-ui/README.md) · [Report an issue](https://github.com/evg-no-sudo/tmtx/issues)
 
-**[0.1.0-39](docs/qa/QA-0.1.0-39.md) · Linux public beta and Windows 10 and 11 test builds.** Search the public directory on your homeserver and join rooms. Hover over the encryption status for details about missing keys.
+**[0.1.0-40](docs/qa/QA-0.1.0-40.md) · Linux public beta and Windows 10 and 11 test builds.** On Cinnamon Wayland, the window menu stays open after a quick right-click on the title bar. This works in both normal and maximized windows.
 
 [Release checks](#release-checks) · [Switching accounts](rust-ui/README.md#multiple-accounts) · [Speech settings](rust-ui/README.md#voice-messages)
 
@@ -67,6 +67,7 @@ Each row describes the indicated release. Engine selection and GPU acceleration 
 
 | Release | Result | Scope |
 | --- | --- | --- |
+| [0.1.0-40](docs/qa/QA-0.1.0-40.md) | Window menu on Cinnamon Wayland. | Checked short and repeated clicks, dismissal and restoring the window size. |
 | [0.1.0-39](docs/qa/QA-0.1.0-39.md) | Public room directory, encryption tooltips and more specific recovery errors. | Tested the directory with Synapse on Linux. Windows checks covered compilation and packaging. |
 | [0.1.0-38](docs/qa/QA-0.1.0-38.md) | Multiple accounts and local Russian and English transcription with TinyASR. | Two homeservers and device identity across an upgrade on Linux. Eight checks passed on each of Windows 10 and 11, including offline transcription. |
 | [0.1.0-37](docs/qa/QA-0.1.0-37.md) | TinyASR for local Russian transcription. | Compared [word errors, time and memory](docs/qa/speech-ru.md) on Linux and Windows 10 and 11. |

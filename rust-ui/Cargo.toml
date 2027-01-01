@@ -54,6 +54,8 @@ tokio-tungstenite = "0.29"
 [patch.crates-io]
 glutin-winit = { path = "vendor/glutin-winit" }
 egui-winit = { path = "vendor/egui-winit" }
+# Keep the Wayland window menu anchored to the actual title bar click.
+sctk-adwaita = { path = "vendor/sctk-adwaita" }
 
 # Reduce resident code size without rebuilding every dependency in release mode.
 [profile.dev.package.egui]

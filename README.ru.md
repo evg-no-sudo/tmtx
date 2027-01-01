@@ -10,7 +10,7 @@
 Несколько аккаунтов Matrix в одном окне. Зашифрованная переписка, локальный поиск и расшифровка голосовых без сети.</p>
 
 <p align="center">
-  <a href="#скачать"><strong>Скачать 0.1.0-39</strong></a> ·
+  <a href="#скачать"><strong>Скачать 0.1.0-40</strong></a> ·
   <a href="INSTALL.ru.md">Linux</a> ·
   <a href="docs/windows.ru.md">Windows</a> ·
   <a href="rust-ui/README.ru.md">Руководство</a> ·
@@ -25,17 +25,15 @@
 
 [Светлая тема](docs/chat-light.ru.png) · [Тёмная тема](docs/chat-dark.ru.png) · [Переключение аккаунтов](docs/accounts.ru.png)
 
-## Что нового в 0.1.0-39
+## Что нового в 0.1.0-40
 
-- В **«Комнатах»** и в окне **Ctrl+N** появился каталог публичных комнат вашего сервера.
-- Сведения о недостающих ключах больше не занимают строку над перепиской. Наведите указатель на **«Сквозное шифрование»** под названием чата, чтобы посмотреть подробности.
-- При восстановлении видно, для какого аккаунта вы вводите ключ. Подсказки помогут отличить ошибку ввода от проблемы с резервной копией.
+В Cinnamon на Wayland меню окна остаётся открытым после короткого щелчка правой кнопкой мыши по заголовку. Это работает и в обычном, и в развёрнутом окне.
 
 ## Скачать
 
 **Linux x86_64 · публичная бета.** С версии 0.1.0-29 обновляйтесь через «Настройки → Обновления». Профиль сохранится. Для версии 0.1.0-28 и более ранних нужна [ручная установка](INSTALL.ru.md) и новый вход. Заранее подготовьте ключ восстановления или доверенное устройство.
 
-| Система | Пакет 0.1.0-39 |
+| Система | Пакет 0.1.0-40 |
 | --- | --- |
 | Windows 10 и 11 x64 · тестовая версия | [Установщик][setup] · [ZIP][zip] |
 | Linux Mint 22.x, включая 22.3 | [DEB · Ubuntu 24.04][mint22] |
@@ -46,7 +44,7 @@
 
 **[Windows 10 и 11 x64](docs/windows.ru.md) · тестовые сборки.** Установщик поддерживает обновления, ZIP обновляется вручную. Есть отдельные подписи GPG. Подписи Authenticode пока нет.
 
-[Установка и проверка подписи в Linux](INSTALL.ru.md) · [Выпуск и подписи](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-39) · [Отчёт о проверке](docs/qa/QA-0.1.0-39.ru.md)
+[Установка и проверка подписи в Linux](INSTALL.ru.md) · [Выпуск и подписи](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-40) · [Отчёт о проверке](docs/qa/QA-0.1.0-40.ru.md)
 
 ## Первые шаги
 
@@ -80,12 +78,12 @@ TMTX использует язык системы. На экране входа 
 - [Руководство пользователя](rust-ui/README.ru.md) · [План развития и известные проблемы](ROADMAP.ru.md) · [Сборка и участие](CONTRIBUTING.ru.md)
 - Клиент на Rust использует eframe и Matrix Rust SDK. Лицензия [GPL-3.0-or-later](rust-ui/LICENSE). [Сторонние компоненты](rust-ui/README.ru.md#сторонние-компоненты).
 
-[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-ubuntu24.04_amd64.deb
-[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-ubuntu26.04_amd64.deb
-[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-debian12_amd64.deb
-[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-debian13_amd64.deb
-[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-debian10_amd64.deb
-[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-debian11_amd64.deb
-[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx-0.1.0-39-x86_64.pkg.tar.zst
-[setup]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx-0.1.0-39-windows-x64.exe
-[zip]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx-0.1.0-39-windows-x64.zip
+[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx_0.1.0-40-ubuntu24.04_amd64.deb
+[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx_0.1.0-40-ubuntu26.04_amd64.deb
+[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx_0.1.0-40-debian12_amd64.deb
+[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx_0.1.0-40-debian13_amd64.deb
+[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx_0.1.0-40-debian10_amd64.deb
+[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx_0.1.0-40-debian11_amd64.deb
+[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx-0.1.0-40-x86_64.pkg.tar.zst
+[setup]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx-0.1.0-40-windows-x64.exe
+[zip]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx-0.1.0-40-windows-x64.zip

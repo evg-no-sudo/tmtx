@@ -176,12 +176,14 @@ Starting with 0.1.0-29 the package is `tmtx`. Install it manually once when swit
 
 ## Debian packages for amd64
 
-For Debian 13, choose `tmtx_0.1.0-39-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 39 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
+For Debian 13, choose `tmtx_0.1.0-40-debian13_amd64.deb`. Build with `bash scripts/rust/package-rust-debian.sh 40 13` on the target release or set `DEBIAN_SYSROOT` for cross-version linking. See [build instructions](https://github.com/evg-no-sudo/tmtx/blob/main/CONTRIBUTING.md). Packages for Debian 10 and 11 are for compatibility testing. Use a maintained system for regular messaging.
 
 ## Third-party components
 
 The emoji picker includes seven categories and 3,736 Unicode options. Sheets `emoji/1.png` through `emoji/8.png` come from [Telegram Desktop resources](https://github.com/telegramdesktop/tdesktop/tree/bd702c452113f5bca52843154c809dc882ba0b81/Telegram/Resources/emoji). Cells were reduced from 72 to 36 pixels. Update the images together with `table.txt` and `sections.txt` from the codegen_emoji table for lib_ui 632ae6ac4e1750900bbb2f40241b2e60eea00cef.
 
 Verification and reaction images use Noto Color Emoji (Google, SIL Open Font License 1.1). The modified egui-winit 0.32.3 in `vendor/egui-winit` uses Apache-2.0. Changes in `src/lib.rs` cover binary clipboard data, the Cinnamon window identifier and IBus commits without preedit.
+
+Wayland window decorations use a [modified sctk-adwaita 0.10.1](vendor/sctk-adwaita/ORIGIN.md) (MIT) with the Cantarell fallback font (SIL Open Font License 1.1).
 
 Open Sans Regular and SemiBold — digitized data copyright © 2010–2011 Google Corporation. Licensed under the Apache License 2.0 (see vendor/egui-winit/LICENSE-APACHE).

@@ -10,7 +10,7 @@
 Multiple Matrix accounts in one window. Encrypted chats, local search and offline voice transcription.</p>
 
 <p align="center">
-  <a href="#download"><strong>Download 0.1.0-39</strong></a> ·
+  <a href="#download"><strong>Download 0.1.0-40</strong></a> ·
   <a href="INSTALL.md">Linux</a> ·
   <a href="docs/windows.md">Windows</a> ·
   <a href="rust-ui/README.md">User guide</a> ·
@@ -25,17 +25,15 @@ Multiple Matrix accounts in one window. Encrypted chats, local search and offlin
 
 [Light theme](docs/chat-light.png) · [Dark theme](docs/chat-dark.png) · [Account switcher](docs/accounts.png)
 
-## What's new in 0.1.0-39
+## What's new in 0.1.0-40
 
-- Browse the public directory of your homeserver from **Rooms** or **Ctrl+N**.
-- Hover over **End-to-end encrypted** under the chat title to check for missing keys. The warning no longer takes up space above the conversation.
-- Recovery shows the active account and distinguishes input errors from problems with the backup.
+On Cinnamon Wayland, the window menu stays open after a quick right-click on the title bar. This works in both normal and maximized windows.
 
 ## Download
 
 **Linux x86_64 · public beta.** On 0.1.0-29 or later, use **Settings → Updates** to keep your profile. On 0.1.0-28 or earlier, [install manually](INSTALL.md) and sign in again. Have a trusted device or recovery key ready.
 
-| Platform | Package 0.1.0-39 |
+| Platform | Package 0.1.0-40 |
 | --- | --- |
 | Windows 10 and 11 x64 · testing | [Installer][setup] · [Portable ZIP][zip] |
 | Linux Mint 22.x, including 22.3 | [DEB · Ubuntu 24.04][mint22] |
@@ -46,7 +44,7 @@ Multiple Matrix accounts in one window. Encrypted chats, local search and offlin
 
 **[Windows 10 and 11 x64](docs/windows.md) · test builds.** The installed app supports in-app updates. Update the ZIP manually. Both downloads have detached GPG signatures. The app and installer lack Authenticode signatures.
 
-[Verify and install on Linux](INSTALL.md) · [Release notes and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-39) · [Test report](docs/qa/QA-0.1.0-39.md)
+[Verify and install on Linux](INSTALL.md) · [Release notes and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-40) · [Test report](docs/qa/QA-0.1.0-40.md)
 
 ## Get started
 
@@ -80,12 +78,12 @@ Open **Rooms → Public rooms** or **Ctrl+N → Public rooms** to browse the cur
 - [User guide](rust-ui/README.md) · [Roadmap and known issues](ROADMAP.md) · [Building and contributing](CONTRIBUTING.md)
 - TMTX uses eframe and the Matrix Rust SDK. [GPL-3.0-or-later](rust-ui/LICENSE) · [Third-party components](rust-ui/README.md#third-party-components)
 
-[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-ubuntu24.04_amd64.deb
-[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-ubuntu26.04_amd64.deb
-[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-debian12_amd64.deb
-[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-debian13_amd64.deb
-[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-debian10_amd64.deb
-[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx_0.1.0-39-debian11_amd64.deb
-[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx-0.1.0-39-x86_64.pkg.tar.zst
-[setup]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx-0.1.0-39-windows-x64.exe
-[zip]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/tmtx-0.1.0-39-windows-x64.zip
+[mint22]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx_0.1.0-40-ubuntu24.04_amd64.deb
+[mint27]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx_0.1.0-40-ubuntu26.04_amd64.deb
+[deb12]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx_0.1.0-40-debian12_amd64.deb
+[deb13]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx_0.1.0-40-debian13_amd64.deb
+[deb10]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx_0.1.0-40-debian10_amd64.deb
+[deb11]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx_0.1.0-40-debian11_amd64.deb
+[arch]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx-0.1.0-40-x86_64.pkg.tar.zst
+[setup]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx-0.1.0-40-windows-x64.exe
+[zip]: https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/tmtx-0.1.0-40-windows-x64.zip

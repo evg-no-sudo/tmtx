@@ -2,9 +2,9 @@
 
 # TMTX on Windows x64
 
-TMTX 0.1.0-39 is a test build for Windows 10 and 11 x64. Use test accounts. The app and installer do not have Authenticode signatures.
+TMTX 0.1.0-40 is a test build for Windows 10 and 11 x64. Use test accounts. The app and installer do not have Authenticode signatures.
 
-[Download](../README.md#download) · [Release files and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-39) · [User guide](../rust-ui/README.md) · [Test report](qa/QA-0.1.0-39.md)
+[Download](../README.md#download) · [Release files and signatures](https://github.com/evg-no-sudo/tmtx/releases/tag/tmtx-v0.1.0-40) · [User guide](../rust-ui/README.md) · [Test report](qa/QA-0.1.0-40.md)
 
 | Choose | Installation | Updates |
 | --- | --- | --- |
@@ -15,13 +15,13 @@ Both editions store saved sessions under the Windows user profile. Copying the Z
 
 ## Before installation
 
-Download the matching `.sig` alongside the package. The ZIP signature covers the archive. The installer signature covers one line of [SHA256SUMS-0.1.0-39](https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-39/SHA256SUMS-0.1.0-39) containing the installer hash and filename. To verify it, calculate the line from the downloaded installer with its original filename. Use lowercase SHA-256, two spaces, the filename and a single LF.
+Download the matching `.sig` alongside the package. The ZIP signature covers the archive. The installer signature covers one line of [SHA256SUMS-0.1.0-40](https://github.com/evg-no-sudo/tmtx/releases/download/tmtx-v0.1.0-40/SHA256SUMS-0.1.0-40) containing the installer hash and filename. To verify it, calculate the line from the downloaded installer with its original filename. Use lowercase SHA-256, two spaces, the filename and a single LF.
 
 The [Linux instructions](../INSTALL.md#2-verify-the-signature) identify the project key and fingerprint. With the verified key saved as `tmtx.asc` in a fresh directory, use the relevant command in Bash with GNU coreutils and GnuPG. Stop if verification fails.
 
 ```bash
 gpg --batch --dearmor -o tmtx.gpg tmtx.asc
-base=tmtx-0.1.0-39-windows-x64
+base=tmtx-0.1.0-40-windows-x64
 # Installer
 sha256sum "$base.exe" | gpgv --keyring ./tmtx.gpg "$base.exe.sig" -
 # ZIP
@@ -48,7 +48,7 @@ Use Rust 1.96 with the x86_64-pc-windows-gnu standard library, MinGW-w64 POSIX G
 ```bash
 export CARGO_PROFILE_DEV_DEBUG=0
 bash scripts/rust/build-windows.sh
-bash scripts/rust/package-windows.sh 0.1.0-39 /path/to/runtime
+bash scripts/rust/package-windows.sh 0.1.0-40 /path/to/runtime
 ```
 
 With older MinGW headers missing the thread power throttling definitions, set the following compatibility flags before building.
@@ -71,7 +71,7 @@ Set `TMTX_TEST_SLOW_LOGIN=1` to exercise a 150-second server delay instead of on
 
 Select individual tests by name with `<test-name> --ignored --test-threads=1` on a disposable desktop with an audio input and output. Set `TMTX_MATRIX_FIXTURES` to a private fixture directory and use a temporary LOCALAPPDATA with verified TinyASR files for offline recognition. The [first-download test](../CONTRIBUTING.md#tinyasr) requires a separate empty model directory and network access. For the offline speech test set `TMTX_SPEECH_FIXTURES` to a directory with a Russian Opus clip and a ru.tsv file containing the filename and reference text separated by a tab. Fixtures include a Russian sample.ogg, video.mp4, image.png, report.txt, a CA certificate, a client certificate and key, and qa.json with server, password and room for two test accounts named alpha and beta. The server requires client TLS and both users must belong to the same encrypted room. The signature test uses a separate sign folder containing gpgv.exe, a test release.gpg and test.sig for the manifest of a file named tmtx-0.1.0-34-windows-x64.exe containing the seven bytes `fixture`. Keep all test credentials and models out of the installation package.
 
-### Test build 0.1.0-39
+### Test build 0.1.0-40
 
 We cross-compiled the Windows x64 app and tests and verified package contents and signatures. We did not run this build on Windows.
 

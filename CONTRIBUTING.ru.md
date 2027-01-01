@@ -63,7 +63,7 @@ cargo test --manifest-path rust-ui/Cargo.toml --locked --bin tmtx -- --ignored t
 
 ## Собрать пакеты
 
-[Сборка для Windows x64](docs/windows.md#cross-build-on-linux) · [Проверки выпуска 0.1.0-39](docs/qa/QA-0.1.0-39.ru.md)
+[Сборка для Windows x64](docs/windows.md#cross-build-on-linux) · [Проверки выпуска 0.1.0-40](docs/qa/QA-0.1.0-40.ru.md)
 
 ```bash
 bash scripts/rust/build-rust.sh
@@ -73,9 +73,9 @@ bash scripts/rust/build-rust.sh
 
 | Цель | Пример команды | Что потребуется |
 | --- | --- | --- |
-| Mint 22.x и 27 | `bash scripts/rust/package-rust-mint.sh 39` | dpkg-deb, desktop-file-validate, сборка с совместимой glibc для обеих систем |
-| Arch Linux и CachyOS | `bash scripts/rust/package-rust-arch.sh 39` | makepkg, pacman, bsdtar |
-| Debian 12 | `bash scripts/rust/package-rust-debian.sh 39 12` | dpkg-deb, desktop-file-validate, окружение целевого Debian или `DEBIAN_SYSROOT` |
+| Mint 22.x и 27 | `bash scripts/rust/package-rust-mint.sh 40` | dpkg-deb, desktop-file-validate, сборка с совместимой glibc для обеих систем |
+| Arch Linux и CachyOS | `bash scripts/rust/package-rust-arch.sh 40` | makepkg, pacman, bsdtar |
+| Debian 12 | `bash scripts/rust/package-rust-debian.sh 40 12` | dpkg-deb, desktop-file-validate, окружение целевого Debian или `DEBIAN_SYSROOT` |
 
 Собирайте каждый пакет в окружении целевой версии. Разделяйте каталоги сборки для разных систем. Проверяйте версии символов glibc и libstdc++ с загрузчиком целевой системы.
 
